@@ -8,10 +8,12 @@ import socket
 import sys
 
 from roboareal.states import validate
+from roboareal.backends.wire import frame as pack_message, requests
 
 
 def main():
-    wire = os.fdopen(os.dup(1), "w", buffering=1)
+    binary = "--binary" in sys.argv
+    wire = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     import gymnasium as gym
     import mani_skill.envs
@@ -19,6 +21,11 @@ def main():
     from PIL import Image
     import torch
 
+    slot = None
+    if "--rgb-dir" in sys.argv:
+        slot = int(sys.argv[sys.argv.index("--slot")+1])
+        path = os.path.join(sys.argv[sys.argv.index("--rgb-dir")+1],str(slot))
+        shared = np.memmap(path, dtype=np.uint8, mode="w+", shape=(512,512,3))
     envs = {}
     cache = {}
     native = "--pose" in sys.argv
@@ -85,13 +92,13 @@ def main():
         return env.agent.tcp.pose.p[0].cpu().numpy()
 
     try:
-        for line in sys.stdin:
-            cmd = json.loads(line)
+        for cmd in (requests(sys.stdin.buffer) if binary else map(json.loads,sys.stdin)):
             op = cmd["op"]
             if op in ("restore", "reset"):
                 if op == "restore":
                     frame = cmd.get("state") or cache[cmd["key"]]
                     validate(frame, cmd["key"])
+                    cache.pop(cmd["key"], None)
                     cache[cmd["key"]] = frame
                     if len(cache) > 16:
                         del cache[next(iter(cache))]
@@ -139,8 +146,14 @@ def main():
                 if native:
                     obs = env.get_obs()
                     rgb = obs["sensor_data"]["base_camera"]["rgb"][0].cpu().numpy()
-                    result.update(base=base64.b64encode(rgb.tobytes()).decode(),
-                                  qpos=obs["agent"]["qpos"][0].tolist(), task=current)
+                    if slot is None:
+                        result.update(base=base64.b64encode(rgb.tobytes()).decode())
+                    else:
+                        if shared.shape != rgb.shape:
+                            raise ValueError("Unexpected camera shape")
+                        shared[:] = rgb
+                        result.update(rgb_slot=slot)
+                    result.update(qpos=obs["agent"]["qpos"][0].tolist(), task=current)
             elif op == "chunk":
                 actions = np.array(cmd["actions"], dtype=np.float32)
                 if not native or terminal or actions.shape != (10,7) or not np.isfinite(actions).all():
@@ -153,7 +166,7 @@ def main():
                     if terminal:
                         break
                 result = dict(success=success, terminal=terminal, reward=reward, tcp=tcp().tolist(),
-                              count=i+1, elapsed=int(env.elapsed_steps.item()))
+                              count=i+1, elapsed=int(env.elapsed_steps.item()), last_reward=float(r.item()))
             elif op == "execute":
                 if terminal:
                     raise ValueError("No action allowed after termination")
@@ -172,10 +185,12 @@ def main():
                     if terminal:
                         break
                 result = dict(success=success, terminal=terminal, reward=reward, tcp=tcp().tolist(),
-                              count=i+1, elapsed=int(env.elapsed_steps.item()))
+                              count=i+1, elapsed=int(env.elapsed_steps.item()), last_reward=float(r.item()))
             else:
                 raise ValueError("Unknown request")
-            wire.write(json.dumps(result, allow_nan=False) + "\n")
+            payload = pack_message(result) if binary else (json.dumps(result,allow_nan=False)+"\n").encode()
+            wire.write(payload)
+            wire.flush()
     finally:
         for item in envs.values():
             item.close()

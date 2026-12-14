@@ -1,0 +1,8 @@
+{
+  "harness": "uni_robot_agent",
+  "physics": "cpu",
+  "adaptive": false,
+  "concurrent_groups": 2,
+  "train_seeds": [17,18,19,20,21,22,23,24],
+  "eval_every": 6
+}

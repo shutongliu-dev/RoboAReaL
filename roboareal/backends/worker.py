@@ -5,6 +5,8 @@ import json
 import shlex
 from pathlib import Path
 
+from .wire import frame, length, unpack
+
 
 def worker_command(python, root, module, *, gpu, host=None, arguments=()):
     argv = ["env", "-u", "PYTHONPATH", f"PYTHONPATH={root}", f"CUDA_VISIBLE_DEVICES={gpu}",
@@ -15,9 +17,11 @@ def worker_command(python, root, module, *, gpu, host=None, arguments=()):
 
 
 class SimulatorWorker:
-    """Single-episode JSON-lines channel. Large observations travel over stdout."""
+    """Single-episode JSON-lines or framed MessagePack channel."""
 
-    def __init__(self, command, log: Path, timeout):
+    def __init__(self, command, log: Path, timeout, *, binary=False):
+        self.binary = binary
+        self.sent = self.received = 0
         self.command = command
         self.log = log
         self.timeout = timeout
@@ -32,12 +36,19 @@ class SimulatorWorker:
 
     async def exchange(self, action):
         async with asyncio.timeout(self.timeout):
-            self.process.stdin.write((json.dumps(action) + "\n").encode())
+            data = frame(action) if self.binary else (json.dumps(action) + "\n").encode()
+            self.sent += len(data)
+            self.process.stdin.write(data)
             await self.process.stdin.drain()
-            line = await self.process.stdout.readline()
+            if self.binary:
+                header = await self.process.stdout.readexactly(4)
+                line = await self.process.stdout.readexactly(length(header))
+            else:
+                line = await self.process.stdout.readline()
+            self.received += len(line)+(4 if self.binary else 0)
         if not line:
             raise OSError(f"Simulator worker returned EOF. See {self.log}")
-        response = json.loads(line)
+        response = unpack(line) if self.binary else json.loads(line)
         if "error" in response:
             raise RuntimeError(f"Simulator rejected a request: {response['error']}")
         return response

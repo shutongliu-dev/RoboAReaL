@@ -68,12 +68,13 @@ class ExecutionDAG:
                 return result
             finally:
                 end = time.monotonic()
+                end_ns = time.time_ns()
                 async with self.lock:
                     self.free.update(demand)
                     self.history[kind].append(end - start)
                     self.lock.notify_all()
                 record = dict(node=name, kind=kind, deps=list(depends), resources=demand, worker=worker,
-                              created=created, queued=queued, start=start, end=end, ok=ok,
+                              created=created, queued=queued, start=start, end=end, end_ns=end_ns, ok=ok,
                               wait_s=start-queued, service_s=end-start)
                 self.events.append(record)
                 if self.trace:
@@ -83,9 +84,12 @@ class ExecutionDAG:
         self.tasks[name] = asyncio.create_task(execute(), name=name)
         return self.tasks[name]
 
-    async def drain(self):
-        results = await asyncio.gather(*self.tasks.values(), return_exceptions=True)
-        self.tasks.clear()
+    async def drain(self, prefix=None):
+        # Never clear another rollout's graph while it is still adding descendants.
+        owned = {n:t for n,t in self.tasks.items() if prefix is None or n.startswith(prefix)}
+        results = await asyncio.gather(*owned.values(), return_exceptions=True)
+        for name in owned:
+            del self.tasks[name]
         for r in results:
             if isinstance(r, BaseException):
                 raise r

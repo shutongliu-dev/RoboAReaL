@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--rgb-dir",type=Path)
     args = parser.parse_args()
     wire = os.fdopen(os.dup(1), "w", buffering=1)
     os.dup2(2, 1)
@@ -32,13 +33,20 @@ def main():
     if norm is None or cfg.model.action_horizon != 10:
         raise ValueError("Invalid normalization or action horizon")
     policy = policy_config.create_trained_policy(cfg, args.checkpoint, norm_stats=norm, sample_kwargs={"num_steps": 10})
+    slots = {}
     for line in sys.stdin:
         request = json.loads(line)
         if request["op"] == "ping":
             result = {"ready": True}
         else:
             obs = request["observation"]
-            rgb = np.frombuffer(base64.b64decode(obs["base"]), dtype=np.uint8).reshape(512,512,3)
+            if args.rgb_dir:
+                slot = int(obs["rgb_slot"])
+                if slot not in slots:
+                    slots[slot] = np.memmap(args.rgb_dir / str(slot),dtype=np.uint8,mode="r",shape=(512,512,3))
+                rgb = slots[slot]
+            else:
+                rgb = np.frombuffer(base64.b64decode(obs["base"]), dtype=np.uint8).reshape(512,512,3)
             native = make_policy_observation({"sensor_data":{"base_camera":{"rgb":rgb}},
                                              "agent":{"qpos":np.array(obs["qpos"], dtype=np.float32)}}, obs["task"])
             # Branch-local sampling is independent of scheduling and worker order.

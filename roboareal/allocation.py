@@ -10,14 +10,24 @@ from .trajectory import group_advantages
 class Statistics:
     groups: int = 0
     valid: int = 0
+    mixed_success: int = 0
     samples: int = 0
     successes: int = 0
     mean: float = 0.
     m2: float = 0.
     seconds: float = 0.
 
+    recent: float = 0.
+    progress: float = 0.
+
     def add(self, rewards, successes, seconds):
+        outcome = sum(successes) / len(successes)
+        if not self.groups:
+            self.recent = outcome
+        self.recent += .35*(outcome-self.recent)
+        self.progress = abs(self.recent - (self.successes+sum(successes))/(self.samples+len(successes)))
         self.groups += 1
+        self.mixed_success += int(any(successes) and not all(successes))
         self.valid += int(max(rewards) > min(rewards))
         self.seconds += seconds
         for r, success in zip(rewards, successes, strict=True):
@@ -29,6 +39,7 @@ class Statistics:
 
     def report(self):
         return {**asdict(self), "success": self.successes / max(1, self.samples),
+                "mixed_success_probability": self.mixed_success / max(1,self.groups),
                 "reward_variance": self.m2 / max(1, self.samples-1),
                 "valid_probability": self.valid / max(1, self.groups),
                 "cost_per_sample": self.seconds / max(1, self.samples)}
@@ -46,6 +57,8 @@ class Allocator:
             raise ValueError("Need a nonempty state space and positive exploration")
         self.states = dict(states)
         self.exploration = exploration
+        self.track_progress = False
+        self.binary_focus = 0.
         if not 0 <= coverage <= 1-exploration:
             raise ValueError("Coverage must leave the exploration floor intact")
         self.coverage = coverage
@@ -65,6 +78,9 @@ class Allocator:
         t = self.by_task[self.states[key]]
         prior = (1+t.valid)/(2+t.groups)
         valid = (s.valid+2*prior)/(s.groups+2)
+        mixed_prior = (1+t.mixed_success)/(2+t.groups)
+        mixed = (s.mixed_success+2*mixed_prior)/(s.groups+2)
+        valid = (1-self.binary_focus)*valid + self.binary_focus*mixed
         cost = (s.seconds + 2 * (t.seconds / t.samples if t.samples else 1.)) / (s.samples + 2)
         return valid, max(.0001, cost)
 
@@ -73,10 +89,12 @@ class Allocator:
         for k, target in self.target.items():
             valid, cost = self.forecast(k)
             weights[k] = target * valid / cost
+            if self.track_progress:
+                weights[k] *= 1 + self.by_state[k].progress + self.by_task[self.states[k]].progress
         total = sum(weights.values())
         # Spend part of the adaptive mass on unseen states until the first pass is
         # complete. No deterministic forced draws with zero support for other states.
-        unseen = {k for k, stats in self.by_state.items() if not stats.samples}
+        unseen = {k for k in self.target if not self.by_state[k].samples}
         missing = math.fsum(self.target[k] for k in unseen)
         reserve = self.coverage if missing else 0.
         q = {k: self.exploration * p + (1-self.exploration-reserve) * weights[k] / total

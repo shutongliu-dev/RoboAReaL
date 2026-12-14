@@ -4,6 +4,7 @@ from contextlib import AsyncExitStack
 import hashlib
 import math
 import sys
+import tempfile
 from pathlib import Path
 import time
 
@@ -60,7 +61,7 @@ class Arena:
     def __init__(self, root, args, *, adaptive=True):
         self.root, self.args = Path(root), args
         self.root.mkdir(exist_ok=True, parents=True)
-        self.store = StateStore(self.root / "states")
+        self.store = StateStore(getattr(args, "state_root", self.root / "states"))
         self.stack = AsyncExitStack()
         self.headless = bool(getattr(args, "cpu_workers", None))
         self.nodes = getattr(args, "nodes", None) or [
@@ -75,6 +76,10 @@ class Arena:
         self.capacity = dict(physics=n, render=n, vlm=n, cap=n, motion=n, transfer=n, vla=1)
         if self.headless:
             self.capacity["observe_state"] = n
+        self.binary = getattr(args,"binary",False)
+        self.shared = getattr(args,"shared_rgb",False)
+        if self.shared and (not getattr(args,"pose",False) or any(n.get("host") for n in self.nodes)):
+            raise ValueError("Shared RGB requires colocated pose workers")
         self.vla = None
         for device in self.devices:
             self.capacity[device] = 1
@@ -84,14 +89,18 @@ class Arena:
     async def __aenter__(self):
         try:
             workers = []
+            if self.shared:
+                self.rgb_dir = Path(self.stack.enter_context(tempfile.TemporaryDirectory(dir="/dev/shm")))
             for i, node in enumerate(self.nodes):
                 command = worker_command(node.get("python", self.args.maniskill_python),
                                          node.get("root") or Path(__file__).resolve().parents[2],
                                          "recipes.rua.worker", gpu="" if self.headless else node["gpu"], host=node.get("host"),
                                          arguments=(["--cpu"] if getattr(self.args, "physics", "cuda") == "cpu" else [])
                                          + (["--headless"] if self.headless else [])
-                                         + (["--pose"] if getattr(self.args, "pose", False) else []))
-                worker = SimulatorWorker(command, self.root / f"worker-{i}.log", self.args.episode_timeout)
+                                         + (["--pose"] if getattr(self.args, "pose", False) else [])
+                                         + (["--binary"] if self.binary else [])
+                                         + (["--rgb-dir",self.rgb_dir,"--slot",i] if self.shared else []))
+                worker = SimulatorWorker(command, self.root / f"worker-{i}.log", self.args.episode_timeout,binary=self.binary)
                 workers.append(await self.stack.enter_async_context(worker))
             self.fleet = Fleet(workers)
             return self
@@ -106,7 +115,8 @@ class Arena:
         if not getattr(self.args, "pose", False):
             raise ValueError("The ManiSkill PI05 checkpoint requires pd_ee_delta_pose")
         command = worker_command(python, Path(__file__).resolve().parents[2], "recipes.rua.pi05",
-                                 gpu=gpu, arguments=["--source", source, "--checkpoint", checkpoint])
+                                 gpu=gpu, arguments=["--source", source, "--checkpoint", checkpoint]
+                                 + (["--rgb-dir",self.rgb_dir] if self.shared else []))
         self.vla = await self.stack.enter_async_context(SimulatorWorker(command, self.root / "pi05.log", 240))
         await self.vla.exchange(dict(op="ping"))
 
@@ -160,6 +170,9 @@ class Arena:
 
             previous = submit("restore", "transfer" if fork else "physics", load, hardware=True)
             tools, context, ack = await graph.tasks[previous]
+            if hasattr(policy, "run_episode"):
+                return await policy.run_episode(self, state, identity, seed, capture, i, w, submit,
+                                                previous, tools, context, ack, start, fork)
             actions, traces, images, decisions = [], [], [], []
             parent = key
             for t in range(horizon):

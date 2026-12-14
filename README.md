@@ -110,11 +110,9 @@ VARIANT=adaptive bash recipes/rua/train.sh --steps 12
 
 The trainer creates a zero-delta LoRA adapter from the local model's tensor shapes. To continue an interrupted run, repeat the command with `--resume`. To seed a new experiment from a native checkpoint, pass `--initial /path/to/checkpoint`. For a different harness, supply an importable factory to `python -m roboareal.trainer` under torchrun.
 
-**Verification status.** CPU physics, adapter initialization and recorded visual training batches have been checked independently. A fresh online GPU training run with the new recorder remains to be verified.
+**Live GPU validation.** Qwen3.5-9B completed 18 native updates on the independent contact recipe. Greedy task success on fresh seeds increased from 0/32 to 16/32. All 16 successes started at table height. The harder hovering state remains unsolved on that checkpoint. A separate Uni-Robot-Agent session run exercised two vLLM replicas, MCP and OpenPI. See the [training and profiling study](docs/rua-gpu.md) for commands, negative results and limits.
 
 ## Benchmarks
-
-### Sampling and training
 
 ## Integrations
 

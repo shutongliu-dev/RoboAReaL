@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 from statistics import mean
 
+from roboareal.timeline import overlap
+
 
 def read(file):
     return json.loads(file.read_text())
@@ -59,6 +61,8 @@ def training(root):
                            reason=decision["reason"]))
     n = sum(g["size"] for g in groups)
     valid = sum(g["valid_pairs"] for g in groups)
+    informative = sum(g["valid_pairs"] > 0 for g in groups)
+    mixed = sum(g["binary_pairs"] > 0 for g in groups)
     binary = sum(g["binary_pairs"] for g in groups)
     trained = [g for g in groups if g["trained"]]
     if len(trained) != len(updates) or any(not g["valid_pairs"] for g in trained):
@@ -78,13 +82,14 @@ def training(root):
         held[point["step"]] = cases
     return dict(experiment=root.name, configuration=config["backend_options"], initial=result["initial"]["weight_sha256"],
                 groups=groups, episodes=n, pairs=n//2, valid_pairs=valid, updates=len(updates),
+                valid_groups=informative, valid_groups_h=3600*informative/seconds,
+                binary_groups=mixed, binary_groups_h=3600*mixed/seconds,
                 binary_pairs=binary, binary_pairs_h=3600*binary/seconds,
                 trained_states=len({g["state"] for g in trained}),
                 trained_valid_pairs=sum(g["valid_pairs"] for g in trained),
                 max_lag=max(u["lag"] for u in updates),
-                overlap_s=sum(max(0,min(a["optimizer_finished_ns"], b["rollout_completed_ns"])
-                                 -max(a["training_started_ns"], b["rollout_admitted_ns"]))
-                              for a in updates for b in updates)/1e9,
+                overlap_s=overlap([(a["training_started_ns"],a["optimizer_finished_ns"]) for a in updates],
+                                  [(b["rollout_admitted_ns"],b["rollout_completed_ns"]) for b in updates])/1e9,
                 calls=sum(g["calls"] for g in groups), unique_states=len({g["state"] for g in groups}),
                 seconds=seconds, sampling_seconds=samples, sampling_episodes_h=3600*n/samples,
                 episodes_h=n*3600/seconds, valid_pairs_h=valid*3600/seconds, updates_h=len(updates)*3600/seconds,
@@ -92,7 +97,7 @@ def training(root):
                 accuracy=accuracy, held=held, stage_profile=read(profile_dir/"profile.json"),
                 online=read(profile_dir/"online.json"),
                 gpu=utilization(root.with_suffix(".gpu"),start/1e9,end/1e9),
-                tokens=sum(u["masks"]["response_tokens"] for u in updates),
+                tokens=sum(u["masks"].get("trained_tokens",u["masks"]["response_tokens"]) for u in updates),
                 first_update_s=(updates[0]["publication"]["routing_committed_ns"]-start)/1e9)
 
 

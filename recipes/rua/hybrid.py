@@ -29,12 +29,18 @@ async def run(args):
         # Keep the native pose controller for all branches including scripted tools.
         states = ["PushCube-v1/17/hover", "PullCube-v1/18/hover"]
         reports = {}
-        for name in ("warm", "serial", "parallel"):
+        if args.repeats < 1:
+            raise ValueError("Need a positive repetition count")
+        trials = [("warm","warm")]
+        for j in range(args.repeats):
+            order = ("serial","parallel") if j%2==0 else ("parallel","serial")
+            trials.extend((mode,mode if j==0 else f"{mode}-{j}") for mode in order)
+        for mode, name in trials:
             tag = name + "-branch"
             offset, start = len(arena.graph.events), time.monotonic()
             async def sample(i):
                 return await arena.branch(states[i], tag+str(i), 42+i, Route(), capture=True, required=i)
-            rows = await asyncio.gather(*(sample(i) for i in range(2))) if name == "parallel" else [
+            rows = await asyncio.gather(*(sample(i) for i in range(2))) if mode == "parallel" else [
                 await sample(i) for i in range(2)]
             await arena.graph.drain()
             dt = time.monotonic()-start
@@ -50,11 +56,19 @@ async def run(args):
         reports["restored"] = dict(pci=[source["pci"],dest["pci"]], error=dest["restore_error"],
                                     outcome_match=dest["task_success"] == source["task_success"],
                                     elapsed_match=dest["elapsed"] == source["elapsed"])
+        from statistics import median
+        reports["median_s"] = {mode:median(reports[name]["seconds"] for m,name in trials if mode==m)
+                               for mode in ("serial","parallel")}
+        reports["transport"] = dict(binary=args.binary, shared_rgb=args.shared_rgb,
+            sim_rx_bytes=sum(w.received for w in arena.fleet.workers), actor_tx_bytes=arena.vla.sent)
         (root / "summary.json").write_text(json.dumps(reports,indent=2))
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--repeats",type=int,default=1)
+    p.add_argument("--binary",action="store_true")
+    p.add_argument("--shared-rgb",action="store_true")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--render-gpus", type=int, nargs=2, required=True)
     p.add_argument("--vla-gpu", type=int, required=True)

@@ -1,4 +1,5 @@
 """Immutable, portable checkpoints at quiescent Agent decisions, independent of the trainer."""
+from collections import OrderedDict
 import hashlib
 import json
 from pathlib import Path
@@ -29,7 +30,12 @@ def validate(frame, key):
 class StateStore:
     """Independent forks read fresh copies. No pickle or host-side model references."""
 
-    def __init__(self, root):
+    def __init__(self, root, *, cache_bytes=16 << 20):
+        if cache_bytes < 0:
+            raise ValueError("Negative cache size")
+        self.limit, self.used = cache_bytes, 0
+        self.cache = OrderedDict()
+        self.hits = self.misses = self.evictions = 0
         self.root = Path(root)
         self.root.mkdir(exist_ok=True, parents=True)
 
@@ -54,9 +60,32 @@ class StateStore:
         return key
 
     def load(self, key):
-        frame = json.loads(self.path(key).read_bytes())
+        path = self.path(key)
+        stat = path.stat()
+        version = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        if key in self.cache:
+            old, data = self.cache.pop(key)
+            if old == version:
+                self.cache[key] = old, data
+                self.hits += 1
+                return json.loads(data)
+            self.used -= len(data)
+        self.misses += 1
+        data = path.read_bytes()
+        frame = json.loads(data)
         validate(frame, key)
+        if len(data) <= self.limit:
+            while self.used + len(data) > self.limit:
+                _, (_, removed) = self.cache.popitem(last=False)
+                self.used -= len(removed)
+                self.evictions += 1
+            self.cache[key] = version, data
+            self.used += len(data)
         return frame
+
+    def cache_stats(self):
+        return dict(bytes=self.used, budget=self.limit, hits=self.hits, misses=self.misses,
+                    evictions=self.evictions, entries=len(self.cache))
 
     def export(self, key):
         return zlib.compress(canonical(self.load(key)))

@@ -1,0 +1,6269 @@
+{
+  "training": [
+    {
+      "run": "smoke3",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 2e-05,
+      "requested_steps": 2,
+      "committed_steps": 2,
+      "complete": true,
+      "seconds": 69.64887239800001,
+      "groups": 2,
+      "episodes": 8,
+      "episodes_per_hour": 413.5027461094546,
+      "valid_groups": 2,
+      "valid_groups_per_hour": 103.37568652736365,
+      "binary_mixed_pairs": 2,
+      "pairs": 4,
+      "mixed_pairs_per_hour": 103.37568652736365,
+      "per_version": {
+        "0": {
+          "groups": 2,
+          "informative": 2,
+          "tools": {}
+        }
+      },
+      "updates_per_hour": 103.37568652736365,
+      "last_commit_s": 69.64887239800001,
+      "assigned_depths": {
+        "0": 2
+      },
+      "successes": 2,
+      "model_calls": 15,
+      "mcp_calls": 0,
+      "tools": {},
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 30,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 0,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 65.587121123,
+          "lag": 0,
+          "digest": "1a4d55bfb7bcd256597754fdfb9adfe5c7533cf5e26c1a9aa21f4452ba0e272a",
+          "mae": 0.039710644632577896,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 69.64887239800001,
+          "lag": 1,
+          "digest": "e21d59e01db6563d970e05e89e5409191594ee55706b02365e18626e4284e8b1",
+          "mae": 0.01646447367966175,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {},
+      "accuracy": {
+        "points": [
+          {
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 1,
+            "revision": 1,
+            "seconds": 65.58747235,
+            "gpu_hours": 0.036437484638888885,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 2,
+            "revision": 2,
+            "seconds": 69.64924731,
+            "gpu_hours": 0.038694026283333335,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      }
+    },
+    {
+      "run": "program1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.0005,
+      "requested_steps": 24,
+      "committed_steps": 24,
+      "complete": true,
+      "seconds": 256.08792606500003,
+      "groups": 30,
+      "episodes": 120,
+      "episodes_per_hour": 1686.9206082380865,
+      "valid_groups": 24,
+      "valid_groups_per_hour": 337.3841216476173,
+      "binary_mixed_pairs": 8,
+      "pairs": 60,
+      "mixed_pairs_per_hour": 112.4613738825391,
+      "per_version": {
+        "0": {
+          "groups": 3,
+          "informative": 3,
+          "tools": {
+            "pull": 60,
+            "push": 13,
+            "lower": 1
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 31
+          }
+        },
+        "2": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 13,
+            "pull": 1
+          }
+        },
+        "3": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 30
+          }
+        },
+        "4": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 12
+          }
+        },
+        "5": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 13,
+            "pull": 18
+          }
+        },
+        "6": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 24,
+            "pull": 6
+          }
+        },
+        "7": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 9,
+            "pull": 10
+          }
+        },
+        "8": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 28,
+            "pull": 14
+          }
+        },
+        "9": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "push": 44
+          }
+        },
+        "10": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 16,
+            "pull": 16
+          }
+        },
+        "11": {
+          "groups": 2,
+          "informative": 2,
+          "tools": {
+            "pull": 17,
+            "push": 44
+          }
+        },
+        "12": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 29,
+            "pull": 17
+          }
+        },
+        "13": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 19,
+            "push": 5
+          }
+        },
+        "14": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 9,
+            "push": 21
+          }
+        },
+        "15": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 31
+          }
+        },
+        "16": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 14,
+            "push": 4
+          }
+        },
+        "17": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 15,
+            "pull": 15
+          }
+        },
+        "18": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 10,
+            "push": 8
+          }
+        },
+        "19": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 49,
+            "pull": 7
+          }
+        },
+        "20": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 13,
+            "push": 18
+          }
+        },
+        "21": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 16,
+            "pull": 12
+          }
+        }
+      },
+      "updates_per_hour": 337.3841216476173,
+      "last_commit_s": 256.08792606500003,
+      "assigned_depths": {
+        "0": 30
+      },
+      "successes": 34,
+      "model_calls": 637,
+      "mcp_calls": 0,
+      "tools": {
+        "pull": 258,
+        "push": 473,
+        "lower": 1
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 2005,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 0,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 29.606652474,
+          "lag": 0,
+          "digest": "f143c98b80db0ad46fabfe86c37872086b8b9d615e5474aa48b12c5a1daf2b73",
+          "mae": 0.024676499888300896,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 37.874329010000004,
+          "lag": 1,
+          "digest": "b47ad768772e7c7150aad063f45c4e105a032ab2d2c794655253889ca0f9802f",
+          "mae": 0.03472958877682686,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 48.058859073,
+          "lag": 2,
+          "digest": "2bfd954aff65ef71c4394063c0cdda54ecba0c2b2c13dd2dd5b123c5700d2363",
+          "mae": 0.026866357773542404,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 59.72109673600001,
+          "lag": 2,
+          "digest": "33022148ebcead81a757ed4178c36aefedb74a1541b026be45368e98a0abaa78",
+          "mae": 0.014617905020713806,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 5,
+          "seconds": 65.41277762600001,
+          "lag": 2,
+          "digest": "32fe8ef29f792b44232d3e34b7a9ef61eb05b4c42a7967bb3deda1a8b6c44048",
+          "mae": 0.021180925890803337,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 6,
+          "seconds": 77.129443294,
+          "lag": 2,
+          "digest": "d13d5f16cf25f7aec7fa9d5a0162c7b8131e7e97274c4b5d39ad427ecf38af42",
+          "mae": 0.05840866640210152,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 7,
+          "seconds": 83.94828356000001,
+          "lag": 2,
+          "digest": "f2f74f572977e4fcd7351357640efa008f20afc0e39c7e5946590d2098a4fbed",
+          "mae": 0.036505281925201416,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 8,
+          "seconds": 93.372287322,
+          "lag": 2,
+          "digest": "88167befcf9a478b33be7f9fa3a9ed70024c66682311486948214a81f7c5825f",
+          "mae": 0.10754436254501343,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 9,
+          "seconds": 99.87268315200001,
+          "lag": 2,
+          "digest": "6a10a1ac67c4e87542c68826fb92c7fd3b069cf0f028fc7d36fcff121bcac8f0",
+          "mae": 0.09714081883430481,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 10,
+          "seconds": 105.61119305000001,
+          "lag": 2,
+          "digest": "3164fcc01780fed0e2c6a1dd0137dfaf284f30fa13e8ca47326ff08a72bd6dcf",
+          "mae": 0.14648808538913727,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 11,
+          "seconds": 113.567571267,
+          "lag": 2,
+          "digest": "26351b2d0c66ee863c29161a06bd481596e03e566e490534704fec1fa33d66c7",
+          "mae": 0.10740787535905838,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 12,
+          "seconds": 127.76242430200001,
+          "lag": 1,
+          "digest": "3875cd807254e81ffa593c4504a61e4c4182755f99eb8958eabd995e7b7125b6",
+          "mae": 0.06884214282035828,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 13,
+          "seconds": 138.99642550500002,
+          "lag": 1,
+          "digest": "39c11d1f57431f6f529efd949606e49fee2789331609eb43035d3288616cee07",
+          "mae": 0.03769763931632042,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 14,
+          "seconds": 150.420322867,
+          "lag": 2,
+          "digest": "b55466e9070a3f1661808ba2eb9a4ec407ac24b39518ae83c850be2ff2e4b192",
+          "mae": 0.040442224591970444,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 15,
+          "seconds": 161.57890084500002,
+          "lag": 2,
+          "digest": "bb43730f7bef85545905157b058f8997b228afe759b1deade105811eb4296f21",
+          "mae": 0.0836167261004448,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 16,
+          "seconds": 171.75587198600002,
+          "lag": 2,
+          "digest": "5f65f783e543c4157e3796ac40a63257e0596ad36ecbab8451b3989bd088ffc1",
+          "mae": 0.0482858307659626,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 17,
+          "seconds": 182.251014868,
+          "lag": 2,
+          "digest": "a6fb981ebfcdfa19c5e413c00a0a54d9e946a3254b61984203761375b094a794",
+          "mae": 0.054932013154029846,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 18,
+          "seconds": 194.471249085,
+          "lag": 2,
+          "digest": "13ea36a56e108ef95a1ad9fe7f58b4e70f4e5ad2750a2e32ed38e53dfdb9e8a2",
+          "mae": 0.06476075202226639,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 19,
+          "seconds": 201.7657478,
+          "lag": 2,
+          "digest": "2c688da20ce4deb13132edecc4756e8cd4a14120863bf2337d08db4f0818fe88",
+          "mae": 0.05897434428334236,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 20,
+          "seconds": 213.26276772100002,
+          "lag": 2,
+          "digest": "28ceac0810001ef7d60725a4534e1398a8d28a5366e27d1c3b01290211527e3a",
+          "mae": 0.0485115684568882,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 21,
+          "seconds": 220.86507389000002,
+          "lag": 2,
+          "digest": "070d500c18387d54430b56ebe1565f8b15a1ca6d14eda87dfd7955053d5be850",
+          "mae": 0.024376414716243744,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 22,
+          "seconds": 232.070297863,
+          "lag": 2,
+          "digest": "37ef29e68255bcd5853a7b9e69970479c618d35cce485e25d0a8c44259713d8b",
+          "mae": 0.03891514241695404,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 23,
+          "seconds": 244.34146107,
+          "lag": 2,
+          "digest": "9ca3dd61e342839008ba1ba74a31ed0e84f9f08d726756b81fb0495f92281c41",
+          "mae": 0.06963080912828445,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 24,
+          "seconds": 256.08792606500003,
+          "lag": 2,
+          "digest": "b3d4edd42a8a2bd7b735376530749fae0aff8ae977634ff152a596ee3c77e1c4",
+          "mae": 0.01863148622214794,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {},
+      "accuracy": {
+        "points": [
+          {
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 6,
+            "revision": 6,
+            "seconds": 77.12985124,
+            "gpu_hours": 0.0856998347111111,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 12,
+            "revision": 12,
+            "seconds": 127.762833993,
+            "gpu_hours": 0.14195870443666667,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 18,
+            "revision": 18,
+            "seconds": 194.471985267,
+            "gpu_hours": 0.21607998363,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 24,
+            "revision": 24,
+            "seconds": 256.088344916,
+            "gpu_hours": 0.2845426054622222,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      }
+    },
+    {
+      "run": "tree1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.0005,
+      "requested_steps": 24,
+      "committed_steps": 24,
+      "complete": true,
+      "seconds": 199.37868214600002,
+      "groups": 44,
+      "episodes": 124,
+      "episodes_per_hour": 2238.955515179464,
+      "valid_groups": 25,
+      "valid_groups_per_hour": 451.40232160876286,
+      "binary_mixed_pairs": 1,
+      "pairs": 62,
+      "mixed_pairs_per_hour": 18.056092864350514,
+      "per_version": {
+        "0": {
+          "groups": 5,
+          "informative": 3,
+          "tools": {
+            "pull": 56,
+            "push": 22
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 5
+          }
+        },
+        "2": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 32
+          }
+        },
+        "3": {
+          "groups": 1,
+          "informative": 0,
+          "tools": {
+            "push": 25,
+            "pull": 2
+          }
+        },
+        "4": {
+          "groups": 3,
+          "informative": 2,
+          "tools": {
+            "push": 35,
+            "pull": 11
+          }
+        },
+        "5": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "pull": 12,
+            "push": 4
+          }
+        },
+        "6": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 24,
+            "pull": 8
+          }
+        },
+        "7": {
+          "groups": 4,
+          "informative": 1,
+          "tools": {
+            "pull": 41,
+            "push": 21
+          }
+        },
+        "8": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 7,
+            "pull": 6
+          }
+        },
+        "9": {
+          "groups": 2,
+          "informative": 2,
+          "tools": {
+            "pull": 21,
+            "push": 23
+          }
+        },
+        "10": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 3,
+            "pull": 13
+          }
+        },
+        "11": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 28,
+            "push": 4
+          }
+        },
+        "12": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "push": 4,
+            "pull": 8
+          }
+        },
+        "13": {
+          "groups": 1,
+          "informative": 0,
+          "tools": {
+            "push": 12,
+            "pull": 3
+          }
+        },
+        "14": {
+          "groups": 4,
+          "informative": 3,
+          "tools": {
+            "pull": 42,
+            "push": 7
+          }
+        },
+        "15": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 13,
+            "push": 3
+          }
+        },
+        "16": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 15,
+            "pull": 16
+          }
+        },
+        "17": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 11,
+            "push": 5
+          }
+        },
+        "18": {
+          "groups": 3,
+          "informative": 1,
+          "tools": {
+            "push": 13,
+            "pull": 16
+          }
+        },
+        "19": {
+          "groups": 1,
+          "informative": 0,
+          "tools": {
+            "pull": 23,
+            "push": 1
+          }
+        },
+        "20": {
+          "groups": 3,
+          "informative": 2,
+          "tools": {
+            "pull": 25,
+            "push": 37
+          }
+        },
+        "21": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 7,
+            "pull": 6
+          }
+        },
+        "23": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 17,
+            "push": 11,
+            "lower": 1
+          }
+        }
+      },
+      "updates_per_hour": 433.3462287444123,
+      "last_commit_s": 199.37868214600002,
+      "assigned_depths": {
+        "0": 26,
+        "1": 12,
+        "2": 3,
+        "3": 3
+      },
+      "successes": 27,
+      "model_calls": 585,
+      "mcp_calls": 0,
+      "tools": {
+        "pull": 378,
+        "push": 320,
+        "lower": 1
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 1437,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 0,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 26.394269194000003,
+          "lag": 0,
+          "digest": "a1394b729bae46d9a4f602c06087c6b1f9f1a1f81ba00fcddabb354fa43d040a",
+          "mae": 0.02699539251625538,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 35.576425429000004,
+          "lag": 1,
+          "digest": "a65a0d1f2b747cf567e2d436260c12c8cb54c6810b74652e665399cf7c8e6c14",
+          "mae": 0.026486685499548912,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 45.215944824000005,
+          "lag": 2,
+          "digest": "e5036122a50aa6f2838a54c75b362168ef824f50ad8f608cc459c096309ac037",
+          "mae": 0.03237085044384003,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 48.726740575,
+          "lag": 2,
+          "digest": "39b1e953f5597520087d6928d6d1e5af5264def9bd6bd5a2f349f376c882ff94",
+          "mae": 0.022245345637202263,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 5,
+          "seconds": 59.546446145000004,
+          "lag": 2,
+          "digest": "c1901979f7ae527f55f89999ef635733ebda1cabb8bd2badd794f9573cb34822",
+          "mae": 0.025074420496821404,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 6,
+          "seconds": 65.381456463,
+          "lag": 1,
+          "digest": "e01ea9eadd0912c672b919276f73c75745ec4dc78109b8782e95500aa76ff263",
+          "mae": 0.03411560133099556,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 7,
+          "seconds": 69.115511006,
+          "lag": 2,
+          "digest": "e77cd4e5ffdb4f3a8af4c72a849fe4b6b5f6265abaa01d8e552cbbccdfc072e5",
+          "mae": 0.01008656993508339,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 8,
+          "seconds": 76.71500756600001,
+          "lag": 1,
+          "digest": "a6ecad6fad951364fe66fc0db28b98332e3dd8ad8defe2a4462be8ddb8352773",
+          "mae": 0.03157811239361763,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 9,
+          "seconds": 87.866517879,
+          "lag": 1,
+          "digest": "ec83f5e95a50f9811213208cc1e85478c59b2869eaee8b46772d6281fb68ba01",
+          "mae": 0.04767746850848198,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 10,
+          "seconds": 93.801108962,
+          "lag": 1,
+          "digest": "20a606778e0c0c4373d2a3743c969ed1746320ea0fdf0e73d42760d8588a6d9b",
+          "mae": 0.06724373996257782,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 11,
+          "seconds": 102.49603951600001,
+          "lag": 1,
+          "digest": "96ca9fd3dc86f61438bed4f23d0e77bf8c234be2f91d282ee8691870bf88f655",
+          "mae": 0.022730719298124313,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 12,
+          "seconds": 110.27711220600001,
+          "lag": 2,
+          "digest": "4d6f6813d73859434a6649ff1b7ab13c2d8134f1ee182dbc5b506365b9bd7a7a",
+          "mae": 0.07227016985416412,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 13,
+          "seconds": 115.72611219100001,
+          "lag": 2,
+          "digest": "1a017a4d87370f892957c170d5a7bd2f9c66919167d8635fdbc0e5f817b09ad1",
+          "mae": 0.09316390007734299,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 14,
+          "seconds": 126.505374121,
+          "lag": 2,
+          "digest": "5ab2c07b3e2a2a9f4c0d0fb7739b3a035c37ee5c0f52a29f25da8c86d824c715",
+          "mae": 0.04468180239200592,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 15,
+          "seconds": 135.70445866400001,
+          "lag": 0,
+          "digest": "cf3430793b0d43c498082704085908113bdbec683f1a353518a9191a9309030b",
+          "mae": 0.012228695675730705,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 16,
+          "seconds": 140.567854326,
+          "lag": 1,
+          "digest": "cfa7c4dfdf3c1d6ab5093925a98fc558c2f832ba31f2f74a28cdf29c86fa7546",
+          "mae": 0.05637119710445404,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 17,
+          "seconds": 146.284098411,
+          "lag": 2,
+          "digest": "9bba458a9ded5acf581f4fed15440f27a812cc9ca720beeaf6c09405f728e742",
+          "mae": 0.03870296850800514,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 18,
+          "seconds": 152.794401024,
+          "lag": 2,
+          "digest": "65e4577c372917ec2b5caab5e4d1f2227234b93b115addc36b560d490878c431",
+          "mae": 0.0459519699215889,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 19,
+          "seconds": 159.802352896,
+          "lag": 2,
+          "digest": "ed84acce3fcaff1344f2396711aeced3f9ce88dd345cf4d7433de86f082cc1d4",
+          "mae": 0.03241082280874252,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 20,
+          "seconds": 166.145823239,
+          "lag": 2,
+          "digest": "b40846619c81e01909375e37756ca33396f7097551b7b8e269b93d54f3717720",
+          "mae": 0.03559238836169243,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 21,
+          "seconds": 170.87934584700002,
+          "lag": 2,
+          "digest": "7d62df59a18b284dea710d5f9e592f58b7bf08656d7278b83f5aac5292cf59d6",
+          "mae": 0.030844954773783684,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 22,
+          "seconds": 177.336463538,
+          "lag": 1,
+          "digest": "140b058cd9fa8b61b5f32ef4e2ebb12ef68d65d50792c8e109af3d49c3971f38",
+          "mae": 0.056013233959674835,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 23,
+          "seconds": 182.76646334,
+          "lag": 1,
+          "digest": "fa00bcfc0d082296bab5f8510ab2dc0bb89852be21a789155bf344e6afba5147",
+          "mae": 0.057936232537031174,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 24,
+          "seconds": 199.37868214600002,
+          "lag": 0,
+          "digest": "97aef7ef923ad75af6061c9446a7734404824b406bbd452ca927e7a1d923261d",
+          "mae": 0.02209589071571827,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {},
+      "accuracy": {
+        "points": [
+          {
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 6,
+            "revision": 6,
+            "seconds": 65.381856649,
+            "gpu_hours": 0.07264650738777778,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 12,
+            "revision": 12,
+            "seconds": 110.277487999,
+            "gpu_hours": 0.12253054222111111,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 18,
+            "revision": 18,
+            "seconds": 152.794793082,
+            "gpu_hours": 0.16977199231333334,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          },
+          {
+            "step": 24,
+            "revision": 24,
+            "seconds": 199.379082006,
+            "gpu_hours": 0.22153231334,
+            "hits": 4,
+            "n": 8,
+            "accuracy": 0.5
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      }
+    },
+    {
+      "run": "precision1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.0005,
+      "requested_steps": 24,
+      "committed_steps": 24,
+      "complete": true,
+      "seconds": 263.91620755,
+      "groups": 35,
+      "episodes": 140,
+      "episodes_per_hour": 1909.6970386122084,
+      "valid_groups": 24,
+      "valid_groups_per_hour": 327.3766351906643,
+      "binary_mixed_pairs": 2,
+      "pairs": 70,
+      "mixed_pairs_per_hour": 27.281386265888692,
+      "per_version": {
+        "0": {
+          "groups": 4,
+          "informative": 3,
+          "tools": {
+            "pull": 15,
+            "push": 125,
+            "lower": 1
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 17,
+            "pull": 1
+          }
+        },
+        "2": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 39,
+            "pull": 1
+          }
+        },
+        "3": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 16
+          }
+        },
+        "4": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 26,
+            "lower": 2,
+            "pull": 8
+          }
+        },
+        "5": {
+          "groups": 1,
+          "informative": 0,
+          "tools": {
+            "push": 16
+          }
+        },
+        "6": {
+          "groups": 2,
+          "informative": 2,
+          "tools": {
+            "push": 61,
+            "pull": 3
+          }
+        },
+        "7": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 22,
+            "pull": 6
+          }
+        },
+        "8": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 29,
+            "pull": 3
+          }
+        },
+        "9": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 56
+          }
+        },
+        "10": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 26,
+            "pull": 11,
+            "lower": 1
+          }
+        },
+        "11": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 14,
+            "push": 24,
+            "lower": 1
+          }
+        },
+        "12": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 33,
+            "pull": 1,
+            "lower": 1
+          }
+        },
+        "13": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 34,
+            "pull": 21,
+            "lower": 2
+          }
+        },
+        "14": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 23,
+            "push": 6,
+            "lower": 1
+          }
+        },
+        "15": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 26,
+            "push": 11,
+            "lower": 1
+          }
+        },
+        "16": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 18,
+            "push": 22
+          }
+        },
+        "17": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "pull": 56,
+            "push": 4
+          }
+        },
+        "18": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "pull": 54,
+            "lower": 1,
+            "push": 4
+          }
+        },
+        "19": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "pull": 77,
+            "push": 3
+          }
+        },
+        "20": {
+          "groups": 3,
+          "informative": 2,
+          "tools": {
+            "pull": 116,
+            "push": 4
+          }
+        },
+        "21": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "pull": 79,
+            "push": 1
+          }
+        },
+        "22": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 29,
+            "push": 3
+          }
+        }
+      },
+      "updates_per_hour": 327.3766351906643,
+      "last_commit_s": 263.91620755,
+      "assigned_depths": {
+        "0": 35
+      },
+      "successes": 30,
+      "model_calls": 726,
+      "mcp_calls": 0,
+      "tools": {
+        "pull": 562,
+        "push": 582,
+        "lower": 11
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 3327,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 0,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 39.440336288000005,
+          "lag": 0,
+          "digest": "0b1af60125d854551de775e5e4d2f6303f67a7515f8782c3df7b7be380fe6ec2",
+          "mae": 0.0297300536185503,
+          "packing_mae": 0.5020489692687988,
+          "fallback": true
+        },
+        {
+          "step": 2,
+          "seconds": 52.607605225,
+          "lag": 1,
+          "digest": "8d5b05d69c4575560c8102f41559e5d1f69fcecffe630652c24cb6a2d3051c53",
+          "mae": 0.02110663615167141,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 64.573329501,
+          "lag": 2,
+          "digest": "d02f50bf0b8c2e37d3938e91deab6094908bc3dcb5971ea581a14ba82294eea5",
+          "mae": 0.04046696797013283,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 70.504670441,
+          "lag": 2,
+          "digest": "1a30cbe9ea3f55e324d871633d04c3aa9c35cfeab8064b37693a13d79843d9a4",
+          "mae": 0.016849689185619354,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 5,
+          "seconds": 83.748068688,
+          "lag": 2,
+          "digest": "009ab66bd1aad434627a0672d03237176d5bb434bcced0a6d6bfd044aa2dc090",
+          "mae": 0.028327032923698425,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 6,
+          "seconds": 88.973006001,
+          "lag": 2,
+          "digest": "f95bf050ba249d2ec7c8ac3937b5d904db5731470df35c42389d6dee23375510",
+          "mae": 0.012580152601003647,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 7,
+          "seconds": 102.43301042300001,
+          "lag": 2,
+          "digest": "f1f26c98c474cadc0cb56c1819bafe14b7a617d5fe25e00f5697fd0d726397bb",
+          "mae": 0.05169681832194328,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 8,
+          "seconds": 110.76769151200001,
+          "lag": 1,
+          "digest": "3790375d3d643e3e4452efd9699bb3164cda8963908a68a2d187a4396dea83bf",
+          "mae": 0.010590060614049435,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 9,
+          "seconds": 118.609178756,
+          "lag": 2,
+          "digest": "d62f3405ac5368fad239e5f1912937e643760c2592072225f6cabf73f6344662",
+          "mae": 0.027299316599965096,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 10,
+          "seconds": 126.90558802700001,
+          "lag": 2,
+          "digest": "d295d973066281c43899c075f4ea49655c1028edcc5fef1ea63b177271a8628a",
+          "mae": 0.042775433510541916,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 11,
+          "seconds": 136.464231721,
+          "lag": 2,
+          "digest": "b5c622958b10ed0c33974ec694354917aea0fcdd1fa48a48575e7c222cd4761a",
+          "mae": 0.02643812634050846,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 12,
+          "seconds": 147.79268468700002,
+          "lag": 2,
+          "digest": "a7d1ef7544b1e4f68d25db5af3075db13369a6d10044959c8ce043de7d45d0b2",
+          "mae": 0.026990093290805817,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 13,
+          "seconds": 157.50123437300002,
+          "lag": 2,
+          "digest": "e6f3e80e12ae9407b33f0c9aab51c1942114ce6d277e9fd46064eb6ccf67028d",
+          "mae": 0.11439557373523712,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 14,
+          "seconds": 168.451800979,
+          "lag": 2,
+          "digest": "48f83278927a533d5c7946eed0dc5b84306069587374f9b5fbc7339f40cb4854",
+          "mae": 0.12337900698184967,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 15,
+          "seconds": 176.74666763800002,
+          "lag": 2,
+          "digest": "7b6895308c4f52bd2dc993acb33a0d40f1988cb4cd35d875271b0201581a2962",
+          "mae": 0.08538930118083954,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 16,
+          "seconds": 187.43047776100002,
+          "lag": 2,
+          "digest": "130e53ace8f6bf6fd24303238624669c2fc913f9edb82e7acbfa6df73c8a06e1",
+          "mae": 0.14302054047584534,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 17,
+          "seconds": 194.831212192,
+          "lag": 2,
+          "digest": "d5ba496a6903db4e4e190abcba85e66547fea38248c738c42d2aa06784468789",
+          "mae": 0.12607796490192413,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 18,
+          "seconds": 204.500247508,
+          "lag": 2,
+          "digest": "849a35c3874ff0e5c357614c5466b8dd51055924609cb1f19bba63ae3e1b5ed7",
+          "mae": 0.13741576671600342,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 19,
+          "seconds": 213.50357863600001,
+          "lag": 2,
+          "digest": "93315357ad9fe8ddffc2b3d51607f9c06c9bf5c07b2ab5236b627000676dbd7a",
+          "mae": 0.11361806839704514,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 20,
+          "seconds": 222.05513337000002,
+          "lag": 2,
+          "digest": "dd1170330280db3e5f51e5767021408725ce9c5ea4a487b464e27dbb585806fc",
+          "mae": 0.05798869580030441,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 21,
+          "seconds": 234.63358045200002,
+          "lag": 1,
+          "digest": "3d7df960d986a45e0f3d9215880c5ee661d601417774db18efd31ace476020a6",
+          "mae": 0.05846411734819412,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 22,
+          "seconds": 244.59644205100003,
+          "lag": 1,
+          "digest": "0d781df061c8ffa4caa1827d469fd5c6b39602e7fee1bbbce0f0c71edb9417c5",
+          "mae": 0.015487202443182468,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 23,
+          "seconds": 255.685443721,
+          "lag": 2,
+          "digest": "348cb9855492e7a751c1e57a9dd797cef7ab1046a3d27fdc30637ce5a0bc234c",
+          "mae": 0.038913339376449585,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 24,
+          "seconds": 263.91620755,
+          "lag": 1,
+          "digest": "98ebed2ce13241751a30c7f6b107e127b86bb7adfdba1de72e51d712e81c77c5",
+          "mae": 0.0317051038146019,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {
+        "0": {
+          "mean_percent": 4.89,
+          "peak_mib": 39175.0,
+          "readings": 516
+        },
+        "1": {
+          "mean_percent": 35.47,
+          "peak_mib": 39662.0,
+          "readings": 516
+        },
+        "3": {
+          "mean_percent": 5.4,
+          "peak_mib": 38789.0,
+          "readings": 516
+        },
+        "5": {
+          "mean_percent": 21.27,
+          "peak_mib": 30585.0,
+          "readings": 516
+        }
+      },
+      "accuracy": {
+        "points": [
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 8
+            },
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 8,
+            "n": 32,
+            "accuracy": 0.25
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 8
+            },
+            "step": 8,
+            "revision": 8,
+            "seconds": 110.768103154,
+            "gpu_hours": 0.12307567017111111,
+            "hits": 8,
+            "n": 32,
+            "accuracy": 0.25
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 16
+            },
+            "step": 16,
+            "revision": 16,
+            "seconds": 187.430881217,
+            "gpu_hours": 0.20825653468555555,
+            "hits": 16,
+            "n": 32,
+            "accuracy": 0.5
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 8
+            },
+            "step": 24,
+            "revision": 24,
+            "seconds": 263.916591615,
+            "gpu_hours": 0.29324065735000004,
+            "hits": 8,
+            "n": 32,
+            "accuracy": 0.25
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      },
+      "routing": {
+        "29975": {
+          "pending": 0,
+          "calls": 1242,
+          "failures": 0,
+          "latency": 0.5837438822482375
+        }
+      }
+    },
+    {
+      "run": "hybrid1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.0005,
+      "requested_steps": 4,
+      "committed_steps": 4,
+      "complete": true,
+      "seconds": 66.102288156,
+      "groups": 4,
+      "episodes": 16,
+      "episodes_per_hour": 871.3767950674448,
+      "valid_groups": 4,
+      "valid_groups_per_hour": 217.8441987668612,
+      "binary_mixed_pairs": 0,
+      "pairs": 8,
+      "mixed_pairs_per_hour": 0.0,
+      "per_version": {
+        "0": {
+          "groups": 3,
+          "informative": 3,
+          "tools": {
+            "pull": 19,
+            "actor": 18,
+            "push": 20,
+            "lower": 1
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 29,
+            "actor": 1,
+            "pull": 1
+          }
+        }
+      },
+      "updates_per_hour": 217.8441987668612,
+      "last_commit_s": 66.102288156,
+      "assigned_depths": {
+        "0": 4
+      },
+      "successes": 2,
+      "model_calls": 64,
+      "mcp_calls": 0,
+      "tools": {
+        "pull": 20,
+        "actor": 19,
+        "push": 49,
+        "lower": 1
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 293,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 0,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 43.42317758,
+          "lag": 0,
+          "digest": "1062c9cdb06848420f38d20683e9b63f860e8c9482865cc5162861ceb255bb65",
+          "mae": 0.03140274062752724,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 51.263656707,
+          "lag": 1,
+          "digest": "33e478ff558b607de857a00f4f0729970090d5ccf472b32be0e5c3357afd2e62",
+          "mae": 0.04230140894651413,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 57.379028465000005,
+          "lag": 2,
+          "digest": "26762c1afd325bf82449ae961ad1f7fd3b29b9f7a612fcb030d2e60965d9ccde",
+          "mae": 0.08413255959749222,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 66.102288156,
+          "lag": 2,
+          "digest": "a57478919c24215828629fcb0e9d37f69d30a9a20d9370a8e44d5283479c8781",
+          "mae": 0.06367135792970657,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {},
+      "accuracy": {
+        "points": [
+          {
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 2,
+            "n": 8,
+            "accuracy": 0.25
+          },
+          {
+            "step": 4,
+            "revision": 4,
+            "seconds": 66.102749592,
+            "gpu_hours": 0.03672374977333333,
+            "hits": 2,
+            "n": 8,
+            "accuracy": 0.25
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      },
+      "routing": {
+        "29975": {
+          "pending": 0,
+          "calls": 136,
+          "failures": 0,
+          "latency": 0.329085315161286
+        }
+      }
+    },
+    {
+      "run": "session1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.0005,
+      "requested_steps": 4,
+      "committed_steps": 4,
+      "complete": true,
+      "seconds": 66.763149678,
+      "groups": 4,
+      "episodes": 16,
+      "episodes_per_hour": 862.7513872219322,
+      "valid_groups": 4,
+      "valid_groups_per_hour": 215.68784680548305,
+      "binary_mixed_pairs": 0,
+      "pairs": 8,
+      "mixed_pairs_per_hour": 0.0,
+      "per_version": {
+        "0": {
+          "groups": 3,
+          "informative": 3,
+          "tools": {
+            "pull": 18,
+            "actor": 17,
+            "push": 23,
+            "lower": 1
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 29,
+            "actor": 1,
+            "pull": 1
+          }
+        }
+      },
+      "updates_per_hour": 215.68784680548305,
+      "last_commit_s": 66.763149678,
+      "assigned_depths": {
+        "0": 4
+      },
+      "successes": 2,
+      "model_calls": 65,
+      "mcp_calls": 90,
+      "tools": {
+        "pull": 19,
+        "actor": 18,
+        "push": 52,
+        "lower": 1
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 299,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 0,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 43.70773182,
+          "lag": 0,
+          "digest": "6c86ff80df450c6aa9b8ecb78c70fd6de910542408cb0f1b3aeeb28f645e40a0",
+          "mae": 0.03232981264591217,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 50.942532257,
+          "lag": 1,
+          "digest": "159d5db6f2663f35554b6a16db1e4ffbbce5bd3f73b2ba7b8931873e8dfdf8f1",
+          "mae": 0.037027377635240555,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 57.720888019,
+          "lag": 2,
+          "digest": "7aa3b5aa9729c1a76b023ae1216fa418970ac36d3050bfe66674474b55b0b4a9",
+          "mae": 0.07024458050727844,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 66.763149678,
+          "lag": 2,
+          "digest": "f4f559480305b505f5735f6fa594345bcf581c25b4d24c5038bae916e75c7414",
+          "mae": 0.03298795223236084,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {
+        "0": {
+          "mean_percent": 16.41,
+          "peak_mib": 39175.0,
+          "readings": 131
+        },
+        "3": {
+          "mean_percent": 6.21,
+          "peak_mib": 38771.0,
+          "readings": 131
+        },
+        "4": {
+          "mean_percent": 8.97,
+          "peak_mib": 56019.0,
+          "readings": 131
+        },
+        "7": {
+          "mean_percent": 0.64,
+          "peak_mib": 836.0,
+          "readings": 131
+        }
+      },
+      "accuracy": {
+        "points": [
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 2
+            },
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 2,
+            "n": 8,
+            "accuracy": 0.25
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 2
+            },
+            "step": 4,
+            "revision": 4,
+            "seconds": 66.779764373,
+            "gpu_hours": 0.07419973819222223,
+            "hits": 2,
+            "n": 8,
+            "accuracy": 0.25
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      },
+      "routing": {
+        "29973": {
+          "pending": 0,
+          "calls": 63,
+          "failures": 0,
+          "latency": 0.39284513586023845
+        },
+        "29974": {
+          "pending": 0,
+          "calls": 70,
+          "failures": 0,
+          "latency": 0.3081357508257395
+        }
+      }
+    },
+    {
+      "run": "contact1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.001,
+      "requested_steps": 18,
+      "committed_steps": 18,
+      "complete": true,
+      "seconds": 234.162087748,
+      "groups": 49,
+      "episodes": 196,
+      "episodes_per_hour": 3013.2973564847566,
+      "valid_groups": 18,
+      "valid_groups_per_hour": 276.73138988125316,
+      "binary_mixed_pairs": 5,
+      "pairs": 98,
+      "mixed_pairs_per_hour": 76.86983052257033,
+      "per_version": {
+        "0": {
+          "groups": 3,
+          "informative": 3,
+          "tools": {
+            "pull": 4,
+            "lower": 79,
+            "push": 1
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 19,
+            "push": 8,
+            "pull": 1
+          }
+        },
+        "2": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 24,
+            "push": 4
+          }
+        },
+        "3": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 15,
+            "push": 9
+          }
+        },
+        "4": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "lower": 37,
+            "push": 12,
+            "pull": 2
+          }
+        },
+        "5": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 11,
+            "lower": 11
+          }
+        },
+        "6": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "lower": 6,
+            "push": 47
+          }
+        },
+        "7": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 23,
+            "pull": 1
+          }
+        },
+        "8": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "push": 34,
+            "pull": 2
+          }
+        },
+        "9": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 49,
+            "pull": 7
+          }
+        },
+        "10": {
+          "groups": 3,
+          "informative": 0,
+          "tools": {
+            "push": 65,
+            "pull": 3
+          }
+        },
+        "11": {
+          "groups": 7,
+          "informative": 1,
+          "tools": {
+            "push": 176,
+            "pull": 8
+          }
+        },
+        "12": {
+          "groups": 8,
+          "informative": 2,
+          "tools": {
+            "push": 213,
+            "pull": 11
+          }
+        },
+        "13": {
+          "groups": 4,
+          "informative": 1,
+          "tools": {
+            "push": 67,
+            "pull": 9
+          }
+        },
+        "14": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 19,
+            "pull": 17
+          }
+        },
+        "15": {
+          "groups": 3,
+          "informative": 1,
+          "tools": {
+            "push": 17,
+            "pull": 53
+          }
+        },
+        "16": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "pull": 40
+          }
+        },
+        "17": {
+          "groups": 4,
+          "informative": 1,
+          "tools": {
+            "pull": 60,
+            "push": 14
+          }
+        }
+      },
+      "updates_per_hour": 276.73138988125316,
+      "last_commit_s": 234.162087748,
+      "assigned_depths": {
+        "0": 49
+      },
+      "successes": 45,
+      "model_calls": 1180,
+      "mcp_calls": 0,
+      "tools": {
+        "pull": 218,
+        "lower": 191,
+        "push": 769
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 1056,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 20,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 33.729726977,
+          "lag": 0,
+          "digest": "d04ff98888d9bfbe56f7c4b7b8dd28b9a194fe9d87322c7b03e01daa0860b929",
+          "mae": 0.00340191088616848,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 45.434721688,
+          "lag": 1,
+          "digest": "88f86e884cb38801fb59e3d8db4a724305975567e2b35dcc9e6073c81a3882e0",
+          "mae": 0.015734756365418434,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 52.144409131,
+          "lag": 2,
+          "digest": "5a7df0b6dbb0277d381d0829d6ea7667ef80e3a2aacdf161d50f797e1e99ef91",
+          "mae": 0.04815656319260597,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 59.851656241,
+          "lag": 2,
+          "digest": "e0fcc609d19d469f17ffef72e1186978f346469a72787a836709d56af038eb49",
+          "mae": 0.02963208220899105,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 5,
+          "seconds": 72.052707164,
+          "lag": 2,
+          "digest": "fe2fb1341db1196f1abe82a657f6c59842ff9a14f761acb93788c16209c8aa91",
+          "mae": 0.10685047507286072,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 6,
+          "seconds": 82.396357288,
+          "lag": 2,
+          "digest": "b0752d39a4551838e17070ed1246167d3673939ee1a2b7776f51e320a3767263",
+          "mae": 0.28777873516082764,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 7,
+          "seconds": 94.907029476,
+          "lag": 2,
+          "digest": "b0d9ca5aa2b4edc877598ec4c3b45e81d1be760c2ee8002051fd8ab5a06dba53",
+          "mae": 0.7854198813438416,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 8,
+          "seconds": 101.521697812,
+          "lag": 2,
+          "digest": "56c0036599e325183d61142776fc211b57c2bae19ff29fb3f3d42a7331b7ed52",
+          "mae": 0.8359750509262085,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 9,
+          "seconds": 108.176946372,
+          "lag": 2,
+          "digest": "bf32d66ed2f23fa33a4dc7de4d9eab6bae86b379e49d63017e042b4e79d2f2aa",
+          "mae": 0.15739871561527252,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 10,
+          "seconds": 114.17983115800001,
+          "lag": 2,
+          "digest": "710c9ac3a5c8cab5f21d434d98c905c94727cb342c262e51bed72f4417866216",
+          "mae": 0.03880922123789787,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 11,
+          "seconds": 127.88995448600001,
+          "lag": 1,
+          "digest": "f19c0afa832d16ecc9a0a1e70b0684aa90fe49c87a27f667b6a7724a1ed1cccd",
+          "mae": 0.13668230175971985,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 12,
+          "seconds": 147.032450696,
+          "lag": 0,
+          "digest": "f0e32b6161205f4a02ba07d65fef933eaeb4fb639006e74e1c849a9a164cb8c8",
+          "mae": 0.005440660752356052,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 13,
+          "seconds": 166.700613137,
+          "lag": 0,
+          "digest": "89b3477b64f298e08bd0d9ce5f737a5d694f8bb72b80c96ec8c40c0ec8379d2d",
+          "mae": 0.012466647662222385,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 14,
+          "seconds": 179.56311960000002,
+          "lag": 1,
+          "digest": "85802c9f66f38ca7feb71d00979c17c889872a7aa5fe3389b3a62e4a92d25eb4",
+          "mae": 0.05048730969429016,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 15,
+          "seconds": 191.68221360400003,
+          "lag": 1,
+          "digest": "21f888ba58ba3a666a643da8d1dd317ab69050b30f3d79e6cc39dfa823d76699",
+          "mae": 0.2239072173833847,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 16,
+          "seconds": 198.73265616700002,
+          "lag": 1,
+          "digest": "f11cf02e30e11c6a90463a4758d56faf21f06b689a753cb038ff9ef96f56b3f1",
+          "mae": 0.34472742676734924,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 17,
+          "seconds": 210.271356453,
+          "lag": 1,
+          "digest": "06c0ea9c62e0eb12ce5fefc41b329820ac1889809445a0a11bf4d35359c85c17",
+          "mae": 0.10912233591079712,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 18,
+          "seconds": 234.162087748,
+          "lag": 0,
+          "digest": "76f00a7b4b8ffa9057d9b40a7ffed65bbcbe2135d48d4d55216a98f1b24273d2",
+          "mae": 0.012566831894218922,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {
+        "1": {
+          "mean_percent": 12.67,
+          "peak_mib": 41311.0,
+          "readings": 457
+        },
+        "4": {
+          "mean_percent": 19.8,
+          "peak_mib": 56037.0,
+          "readings": 457
+        },
+        "5": {
+          "mean_percent": 20.19,
+          "peak_mib": 40539.0,
+          "readings": 457
+        },
+        "7": {
+          "mean_percent": 21.37,
+          "peak_mib": 38124.0,
+          "readings": 457
+        }
+      },
+      "accuracy": {
+        "points": [
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 0
+            },
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 0,
+            "n": 16,
+            "accuracy": 0.0
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 4
+            },
+            "step": 6,
+            "revision": 6,
+            "seconds": 82.396791992,
+            "gpu_hours": 0.09155199110222223,
+            "hits": 4,
+            "n": 16,
+            "accuracy": 0.25
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 4
+            },
+            "step": 12,
+            "revision": 12,
+            "seconds": 147.033487939,
+            "gpu_hours": 0.16337054215444444,
+            "hits": 4,
+            "n": 16,
+            "accuracy": 0.25
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 8
+            },
+            "step": 18,
+            "revision": 18,
+            "seconds": 234.16249998,
+            "gpu_hours": 0.26018055553333336,
+            "hits": 8,
+            "n": 16,
+            "accuracy": 0.5
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      },
+      "routing": {
+        "29972": {
+          "pending": 0,
+          "calls": 1553,
+          "failures": 0,
+          "latency": 0.28703453861706874
+        }
+      }
+    },
+    {
+      "run": "contacttree1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.001,
+      "requested_steps": 18,
+      "committed_steps": 9,
+      "complete": false,
+      "seconds": 236.74254060500002,
+      "groups": 127,
+      "episodes": 350,
+      "episodes_per_hour": 5322.237384037724,
+      "valid_groups": 9,
+      "valid_groups_per_hour": 136.85753273239862,
+      "binary_mixed_pairs": 5,
+      "pairs": 175,
+      "mixed_pairs_per_hour": 76.03196262911035,
+      "per_version": {
+        "0": {
+          "groups": 3,
+          "informative": 3,
+          "tools": {
+            "pull": 4,
+            "lower": 65,
+            "push": 1
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 19,
+            "push": 8,
+            "pull": 1
+          }
+        },
+        "2": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 17,
+            "push": 4
+          }
+        },
+        "3": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 7,
+            "push": 4
+          }
+        },
+        "4": {
+          "groups": 3,
+          "informative": 1,
+          "tools": {
+            "push": 22,
+            "lower": 20
+          }
+        },
+        "5": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 5,
+            "push": 16
+          }
+        },
+        "6": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 33,
+            "pull": 4,
+            "lower": 1
+          }
+        },
+        "7": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "push": 14
+          }
+        },
+        "8": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "push": 38
+          }
+        },
+        "9": {
+          "groups": 111,
+          "informative": 0,
+          "tools": {
+            "push": 1517
+          }
+        }
+      },
+      "updates_per_hour": 136.85753273239862,
+      "last_commit_s": 88.333453969,
+      "assigned_depths": {
+        "0": 83,
+        "1": 28,
+        "2": 12,
+        "3": 4
+      },
+      "successes": 101,
+      "model_calls": 1800,
+      "mcp_calls": 0,
+      "tools": {
+        "pull": 9,
+        "lower": 134,
+        "push": 1657
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 417,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 8,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 28.717922564000002,
+          "lag": 0,
+          "digest": "d04ff98888d9bfbe56f7c4b7b8dd28b9a194fe9d87322c7b03e01daa0860b929",
+          "mae": 0.003401834284886718,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 40.041020085,
+          "lag": 1,
+          "digest": "afad9de71f5c566c3c40481a487012f83b8197162464223d10e249086c7bf324",
+          "mae": 0.01573549583554268,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 46.643305766000005,
+          "lag": 2,
+          "digest": "c85bcb2f9f8807b1793fa2bc1016a446e10646e38aab5b28145a1043b9533368",
+          "mae": 0.03635958954691887,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 53.435290709,
+          "lag": 2,
+          "digest": "8c55ad110076826e68b3ed77274516cde82759ca662042f1f357e0fd73fd072a",
+          "mae": 0.042358722537755966,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 5,
+          "seconds": 64.348998312,
+          "lag": 2,
+          "digest": "2ab8dde12bf6285afb7af7cab64f39562b34354373b071078dc9a00d9ba3179b",
+          "mae": 0.15224146842956543,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 6,
+          "seconds": 69.724704181,
+          "lag": 2,
+          "digest": "d4b88c8b04ccb6198a5b8828fd1be95c58bb442144a465b330ad8cc3ec3a1630",
+          "mae": 0.39344751834869385,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 7,
+          "seconds": 76.841449438,
+          "lag": 2,
+          "digest": "0eba3642ae1372eb3f08ce841d9c8c15b2d60f28938dff3bdd6fd7cf588fedd6",
+          "mae": 1.2138726711273193,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 8,
+          "seconds": 81.664175844,
+          "lag": 2,
+          "digest": "33bab9857293190ab24b41f27ff5f2abcbe346697214b73bd925c978da2149d5",
+          "mae": 0.951443076133728,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 9,
+          "seconds": 88.333453969,
+          "lag": 2,
+          "digest": "52232f98239876d10bfd069ebe85f9c1b74c86380155237573f6e0f94a7ebf4a",
+          "mae": 0.6122469902038574,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {
+        "0": {
+          "mean_percent": 8.86,
+          "peak_mib": 39386.0,
+          "readings": 459
+        },
+        "1": {
+          "mean_percent": 3.41,
+          "peak_mib": 41311.0,
+          "readings": 459
+        },
+        "3": {
+          "mean_percent": 26.62,
+          "peak_mib": 57048.0,
+          "readings": 459
+        },
+        "5": {
+          "mean_percent": 16.45,
+          "peak_mib": 40539.0,
+          "readings": 459
+        }
+      }
+    },
+    {
+      "run": "milestones1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.0003,
+      "requested_steps": 12,
+      "committed_steps": 12,
+      "complete": true,
+      "seconds": 190.18835743000002,
+      "groups": 49,
+      "episodes": 196,
+      "episodes_per_hour": 3710.006277643469,
+      "valid_groups": 12,
+      "valid_groups_per_hour": 227.14324148837565,
+      "binary_mixed_pairs": 11,
+      "pairs": 98,
+      "mixed_pairs_per_hour": 208.21463803101102,
+      "per_version": {
+        "0": {
+          "groups": 5,
+          "informative": 3,
+          "tools": {
+            "pull": 5,
+            "lower": 121,
+            "push": 14
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 19,
+            "push": 7
+          }
+        },
+        "2": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 18,
+            "push": 7
+          }
+        },
+        "3": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 20,
+            "push": 3,
+            "pull": 4
+          }
+        },
+        "4": {
+          "groups": 1,
+          "informative": 0,
+          "tools": {
+            "push": 8,
+            "lower": 15,
+            "pull": 1
+          }
+        },
+        "5": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "lower": 32,
+            "pull": 14,
+            "push": 2
+          }
+        },
+        "6": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "pull": 25,
+            "lower": 8,
+            "push": 4
+          }
+        },
+        "7": {
+          "groups": 3,
+          "informative": 1,
+          "tools": {
+            "push": 33,
+            "lower": 12,
+            "pull": 25
+          }
+        },
+        "8": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "pull": 28,
+            "lower": 5,
+            "push": 18
+          }
+        },
+        "9": {
+          "groups": 24,
+          "informative": 2,
+          "tools": {
+            "push": 155,
+            "pull": 417,
+            "lower": 4
+          }
+        },
+        "10": {
+          "groups": 1,
+          "informative": 0,
+          "tools": {
+            "pull": 28
+          }
+        },
+        "11": {
+          "groups": 6,
+          "informative": 1,
+          "tools": {
+            "pull": 95,
+            "lower": 1,
+            "push": 15
+          }
+        }
+      },
+      "updates_per_hour": 227.14324148837565,
+      "last_commit_s": 190.18835743000002,
+      "assigned_depths": {
+        "0": 49
+      },
+      "successes": 63,
+      "model_calls": 1164,
+      "mcp_calls": 0,
+      "tools": {
+        "pull": 642,
+        "lower": 255,
+        "push": 266
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 495,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 20,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 34.580792579000004,
+          "lag": 0,
+          "digest": "c10406ff0ee7f43286bb4f4509d283c834f3c1cfeafa9a7932d59627fddf1942",
+          "mae": 0.0034017746802419424,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 41.10689777,
+          "lag": 1,
+          "digest": "0cd8155645983618e3bfec13c066f6e8fbeca10743a7e2c24a8a79bff4d5d1dc",
+          "mae": 0.005167145282030106,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 47.886447788000005,
+          "lag": 2,
+          "digest": "43ce5073d96ac84ae389be6815acf33e2540f8648f785fb06f1b50005a52d402",
+          "mae": 0.028529779985547066,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 59.612429515,
+          "lag": 2,
+          "digest": "e0a34b9fcbeaacdbcaca90e2bb49cfbde0e74a42c2e576e4eb71f970e06d61e2",
+          "mae": 0.07624056935310364,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 5,
+          "seconds": 64.80327614000001,
+          "lag": 2,
+          "digest": "4922c8a017a08118d5eac04ce2e97d8ac020ff1cb72d483a24fc2add6909a397",
+          "mae": 0.12533646821975708,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 6,
+          "seconds": 70.999804823,
+          "lag": 2,
+          "digest": "c51342b914faac44e34fb2f00e1d5974494b6be06d45d83eed8ba8aac93529c2",
+          "mae": 0.17735905945301056,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 7,
+          "seconds": 77.1665735,
+          "lag": 1,
+          "digest": "79d491d05dd9cfddc4c33cc7fd7d2f5882feea53e656d457d32a148f3ff7c592",
+          "mae": 0.16132603585720062,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 8,
+          "seconds": 84.903947337,
+          "lag": 1,
+          "digest": "e8bd1d974a5e28849a043a0066f8c2542cc3d8f4626ad1e185c941dfce8dab84",
+          "mae": 0.16988827288150787,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 9,
+          "seconds": 92.63568735800001,
+          "lag": 1,
+          "digest": "11251fcabbfbdf1c603077bee6fd47ad1b45c2a6bff4c8e17d497a967122d181",
+          "mae": 0.11603766679763794,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 10,
+          "seconds": 154.359237826,
+          "lag": 0,
+          "digest": "85b4878ec1be9d15f2e198d85630c742492eba834a019236c9b054c9eb02d686",
+          "mae": 0.007476297207176685,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 11,
+          "seconds": 159.82715862400002,
+          "lag": 1,
+          "digest": "7d6c012964e70a057a14577f2356dd7d1eab65502800cf51fe08d653d9b3d0db",
+          "mae": 0.025518914684653282,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 12,
+          "seconds": 190.18835743000002,
+          "lag": 0,
+          "digest": "7151e8c0bfd7126a85cd1956f4581cef2b0c72e2f13f963277dba8fff4ea30c3",
+          "mae": 0.013655941933393478,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {
+        "0": {
+          "mean_percent": 0.89,
+          "peak_mib": 40042.0,
+          "readings": 359
+        },
+        "1": {
+          "mean_percent": 12.75,
+          "peak_mib": 40465.0,
+          "readings": 359
+        },
+        "3": {
+          "mean_percent": 21.69,
+          "peak_mib": 57649.0,
+          "readings": 359
+        },
+        "5": {
+          "mean_percent": 25.21,
+          "peak_mib": 38909.0,
+          "readings": 359
+        }
+      },
+      "accuracy": {
+        "points": [
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 0
+            },
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 0,
+            "n": 16,
+            "accuracy": 0.0
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 0
+            },
+            "step": 4,
+            "revision": 4,
+            "seconds": 59.612806608,
+            "gpu_hours": 0.06623645178666666,
+            "hits": 0,
+            "n": 16,
+            "accuracy": 0.0
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 8
+            },
+            "step": 8,
+            "revision": 8,
+            "seconds": 84.904344907,
+            "gpu_hours": 0.09433816100777777,
+            "hits": 8,
+            "n": 16,
+            "accuracy": 0.5
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 8
+            },
+            "step": 12,
+            "revision": 12,
+            "seconds": 190.188727506,
+            "gpu_hours": 0.21132080834,
+            "hits": 8,
+            "n": 16,
+            "accuracy": 0.5
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      },
+      "routing": {
+        "29975": {
+          "pending": 0,
+          "calls": 1546,
+          "failures": 0,
+          "latency": 0.28366843577410206
+        }
+      }
+    },
+    {
+      "run": "milestonetree1",
+      "initial": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+      "lr": 0.0003,
+      "requested_steps": 12,
+      "committed_steps": 12,
+      "complete": true,
+      "seconds": 113.542153235,
+      "groups": 20,
+      "episodes": 62,
+      "episodes_per_hour": 1965.789740996363,
+      "valid_groups": 12,
+      "valid_groups_per_hour": 380.47543374123154,
+      "binary_mixed_pairs": 8,
+      "pairs": 31,
+      "mixed_pairs_per_hour": 253.65028916082102,
+      "per_version": {
+        "0": {
+          "groups": 5,
+          "informative": 3,
+          "tools": {
+            "pull": 5,
+            "lower": 108,
+            "push": 11
+          }
+        },
+        "1": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 9,
+            "push": 3
+          }
+        },
+        "2": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "lower": 19,
+            "push": 7
+          }
+        },
+        "3": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "push": 9,
+            "lower": 9,
+            "pull": 1
+          }
+        },
+        "4": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "push": 19,
+            "lower": 14,
+            "pull": 2
+          }
+        },
+        "5": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 6,
+            "lower": 14,
+            "pull": 14
+          }
+        },
+        "6": {
+          "groups": 2,
+          "informative": 2,
+          "tools": {
+            "lower": 7,
+            "push": 9,
+            "pull": 4
+          }
+        },
+        "7": {
+          "groups": 2,
+          "informative": 1,
+          "tools": {
+            "push": 19,
+            "lower": 5,
+            "pull": 18
+          }
+        },
+        "8": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 9,
+            "push": 1,
+            "lower": 1
+          }
+        },
+        "9": {
+          "groups": 2,
+          "informative": 0,
+          "tools": {
+            "push": 32,
+            "lower": 2,
+            "pull": 2
+          }
+        },
+        "10": {
+          "groups": 1,
+          "informative": 1,
+          "tools": {
+            "pull": 7,
+            "push": 5
+          }
+        }
+      },
+      "updates_per_hour": 380.47543374123154,
+      "last_commit_s": 113.542153235,
+      "assigned_depths": {
+        "0": 15,
+        "1": 5
+      },
+      "successes": 20,
+      "model_calls": 371,
+      "mcp_calls": 0,
+      "tools": {
+        "pull": 62,
+        "lower": 188,
+        "push": 121
+      },
+      "max_restore_error": 1.4901161193847656e-08,
+      "trained_tokens": 477,
+      "context_tokens_in_loss": 0,
+      "skipped_episodes": 10,
+      "versions": [
+        {
+          "step": 1,
+          "seconds": 36.061222961000006,
+          "lag": 0,
+          "digest": "c10406ff0ee7f43286bb4f4509d283c834f3c1cfeafa9a7932d59627fddf1942",
+          "mae": 0.0034017974976450205,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 2,
+          "seconds": 42.805387141000004,
+          "lag": 1,
+          "digest": "1a3cbfd1b52f65ef574a01921e3197ce9fc38864d951c72d0106c2f4deaa0b53",
+          "mae": 0.007435801438987255,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 3,
+          "seconds": 49.000143331000004,
+          "lag": 2,
+          "digest": "87cb8db043ede1c4c9a75275942c03388fa4ee86ddb013b42d01bdd9bb145f27",
+          "mae": 0.0314972959458828,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 4,
+          "seconds": 54.736071114000005,
+          "lag": 2,
+          "digest": "3bea84469f763865776167c64558b7d0c45313588eb42765841dd9bdd8a472a3",
+          "mae": 0.07717625796794891,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 5,
+          "seconds": 61.292238629,
+          "lag": 2,
+          "digest": "e929cfc73b355101029352e60827bb65e343b9f3c04405143ed5f1aff64fa108",
+          "mae": 0.1494661271572113,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 6,
+          "seconds": 66.39269998900001,
+          "lag": 2,
+          "digest": "3084f15b417b5b78a2d90949dd6b240f595a77c8a09478ae9df14242497a5cd7",
+          "mae": 0.2408229261636734,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 7,
+          "seconds": 74.45633858400001,
+          "lag": 0,
+          "digest": "cebe2d662beef153c13b791ce791122af621c781d21fb0abfa731bc83ab31317",
+          "mae": 0.026027737185359,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 8,
+          "seconds": 89.20203365900001,
+          "lag": 2,
+          "digest": "5ff92a222dbafb787400c147ae6045f61b0e91789abc690ed885f807ea87a78d",
+          "mae": 0.2894567847251892,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 9,
+          "seconds": 94.94436024500001,
+          "lag": 2,
+          "digest": "07f055a68a0f634753257485b3dd836d3de999362b8ec28d4ab75b958ccb5db1",
+          "mae": 0.23154476284980774,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 10,
+          "seconds": 101.67255152700001,
+          "lag": 2,
+          "digest": "31ac58bf186b0c535b18b9a4e3312d8eeb0b336cb0f0e85e7d7978625991df07",
+          "mae": 0.1124383807182312,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 11,
+          "seconds": 107.98394633000001,
+          "lag": 2,
+          "digest": "b5db5f80ecae82bf8356bc524f8c001c20f5f24bec69b92369163c686612b599",
+          "mae": 0.11726421862840652,
+          "packing_mae": null,
+          "fallback": false
+        },
+        {
+          "step": 12,
+          "seconds": 113.542153235,
+          "lag": 1,
+          "digest": "29f2277a83b2bd27ba87150b3ecbce94ec43c380b145b2b6515047b7ce0fa550",
+          "mae": 0.08231756091117859,
+          "packing_mae": null,
+          "fallback": false
+        }
+      ],
+      "gpu": {
+        "0": {
+          "mean_percent": 0.29,
+          "peak_mib": 2723.0,
+          "readings": 220
+        },
+        "3": {
+          "mean_percent": 2.82,
+          "peak_mib": 29851.0,
+          "readings": 220
+        },
+        "4": {
+          "mean_percent": 15.17,
+          "peak_mib": 55194.0,
+          "readings": 220
+        },
+        "7": {
+          "mean_percent": 20.07,
+          "peak_mib": 38124.0,
+          "readings": 220
+        }
+      },
+      "accuracy": {
+        "points": [
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 0
+            },
+            "step": 0,
+            "revision": 0,
+            "seconds": 0.0,
+            "gpu_hours": 0.0,
+            "hits": 0,
+            "n": 16,
+            "accuracy": 0.0
+          },
+          {
+            "by_stage": {
+              "hover": 2,
+              "contact_ready": 1
+            },
+            "step": 4,
+            "revision": 4,
+            "seconds": 54.736496895,
+            "gpu_hours": 0.060818329883333334,
+            "hits": 3,
+            "n": 16,
+            "accuracy": 0.1875
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 8
+            },
+            "step": 8,
+            "revision": 8,
+            "seconds": 89.202472836,
+            "gpu_hours": 0.09911385870666667,
+            "hits": 8,
+            "n": 16,
+            "accuracy": 0.5
+          },
+          {
+            "by_stage": {
+              "hover": 0,
+              "contact_ready": 4
+            },
+            "step": 12,
+            "revision": 12,
+            "seconds": 113.542542057,
+            "gpu_hours": 0.12615838006333335,
+            "hits": 4,
+            "n": 16,
+            "accuracy": 0.25
+          }
+        ],
+        "target": 0.75,
+        "first_reached": null
+      },
+      "routing": {
+        "29972": {
+          "pending": 0,
+          "calls": 763,
+          "failures": 0,
+          "latency": 0.28023367494553497
+        }
+      }
+    }
+  ],
+  "validation": {
+    "contact-test1": {
+      "source": "contact1",
+      "points": [
+        {
+          "step": 0,
+          "digest": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+          "hits": 0,
+          "n": 32,
+          "by_stage": {
+            "contact_ready": 0,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/201/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/201/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/202/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/202/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/203/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/203/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/204/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/204/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/205/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/205/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/206/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/206/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/207/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/207/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/208/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/208/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/201/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/201/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/202/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/202/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/203/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/203/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/204/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/204/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/205/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/205/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/206/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/206/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/207/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/207/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/208/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/208/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            }
+          ]
+        },
+        {
+          "step": 18,
+          "digest": "76f00a7b4b8ffa9057d9b40a7ffed65bbcbe2135d48d4d55216a98f1b24273d2",
+          "hits": 16,
+          "n": 32,
+          "by_stage": {
+            "contact_ready": 16,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/201/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/201/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/202/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/202/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/203/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/203/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/204/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/204/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/205/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/205/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/206/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/206/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/207/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/207/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/208/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/208/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/201/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/201/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "push()",
+                "pull()",
+                "pull()",
+                "push()",
+                "pull()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/202/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/202/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/203/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/203/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "push()",
+                "pull()",
+                "pull()",
+                "push()",
+                "push()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/204/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/204/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "pull()",
+                "push()",
+                "push()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/205/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/205/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/206/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/206/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "pull()",
+                "push()",
+                "pull()",
+                "push()",
+                "pull()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/207/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/207/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/208/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/208/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "push()",
+                "pull()",
+                "pull()"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "tree-eval1": {
+      "source": "contacttree1",
+      "points": [
+        {
+          "step": 0,
+          "digest": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+          "hits": 0,
+          "n": 16,
+          "by_stage": {
+            "contact_ready": 0,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/101/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/101/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/102/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/102/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/103/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/103/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/104/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/104/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/101/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/101/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/102/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/102/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/103/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/103/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/104/contact_ready",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/104/hover",
+              "success": false,
+              "actions": [
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()",
+                "lower()"
+              ]
+            }
+          ]
+        },
+        {
+          "step": 6,
+          "digest": "d4b88c8b04ccb6198a5b8828fd1be95c58bb442144a465b330ad8cc3ec3a1630",
+          "hits": 4,
+          "n": 16,
+          "by_stage": {
+            "contact_ready": 4,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/101/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/101/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/102/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/102/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/103/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/103/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/104/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/104/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/101/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/101/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/102/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/102/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/103/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/103/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/104/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/104/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            }
+          ]
+        },
+        {
+          "step": 9,
+          "digest": "52232f98239876d10bfd069ebe85f9c1b74c86380155237573f6e0f94a7ebf4a",
+          "hits": 4,
+          "n": 16,
+          "by_stage": {
+            "contact_ready": 4,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/101/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/101/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/102/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/102/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/103/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/103/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/104/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/104/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/101/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/101/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/102/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/102/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/103/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/103/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/104/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/104/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "milestones-test": {
+      "source": "milestones1",
+      "points": [
+        {
+          "step": 8,
+          "digest": "e8bd1d974a5e28849a043a0066f8c2542cc3d8f4626ad1e185c941dfce8dab84",
+          "hits": 15,
+          "n": 32,
+          "by_stage": {
+            "contact_ready": 15,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/301/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/301/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/302/contact_ready",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/302/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/303/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/303/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/304/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/304/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/305/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/305/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/306/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/306/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/307/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/307/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/308/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/308/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/301/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/301/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/302/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/302/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/303/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/303/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/304/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/304/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/305/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/305/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/306/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/306/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/307/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/307/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/308/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/308/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            }
+          ]
+        },
+        {
+          "step": 12,
+          "digest": "7151e8c0bfd7126a85cd1956f4581cef2b0c72e2f13f963277dba8fff4ea30c3",
+          "hits": 15,
+          "n": 32,
+          "by_stage": {
+            "contact_ready": 15,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/301/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/301/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/302/contact_ready",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/302/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/303/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/303/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/304/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/304/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/305/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/305/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/306/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/306/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/307/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/307/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/308/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/308/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/301/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/301/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/302/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/302/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/303/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/303/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/304/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/304/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/305/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/305/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/306/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/306/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/307/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/307/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/308/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/308/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "milestonetree-test": {
+      "source": "milestonetree1",
+      "points": [
+        {
+          "step": 8,
+          "digest": "5ff92a222dbafb787400c147ae6045f61b0e91789abc690ed885f807ea87a78d",
+          "hits": 15,
+          "n": 32,
+          "by_stage": {
+            "contact_ready": 15,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/301/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/301/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/302/contact_ready",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/302/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/303/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/303/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/304/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/304/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/305/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/305/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/306/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/306/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/307/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/307/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/308/contact_ready",
+              "success": true,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/308/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/301/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/301/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/302/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/302/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/303/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/303/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/304/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/304/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/305/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/305/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/306/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/306/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/307/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/307/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/308/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/308/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            }
+          ]
+        },
+        {
+          "step": 12,
+          "digest": "29f2277a83b2bd27ba87150b3ecbce94ec43c380b145b2b6515047b7ce0fa550",
+          "hits": 8,
+          "n": 32,
+          "by_stage": {
+            "contact_ready": 8,
+            "hover": 0
+          },
+          "cases": [
+            {
+              "case": "PullCube-v1/301/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/301/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "pull()",
+                "pull()",
+                "push()",
+                "push()",
+                "pull()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/302/contact_ready",
+              "success": false,
+              "actions": [
+                "pull()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/302/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/303/contact_ready",
+              "success": false,
+              "actions": [
+                "pull()",
+                "push()",
+                "pull()",
+                "push()",
+                "pull()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/303/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "push()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "push()",
+                "pull()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/304/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/304/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/305/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/305/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/306/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/306/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "pull()",
+                "pull()",
+                "pull()",
+                "push()",
+                "pull()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/307/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/307/hover",
+              "success": false,
+              "actions": [
+                "pull()",
+                "push()",
+                "pull()",
+                "push()",
+                "pull()",
+                "pull()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/308/contact_ready",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PullCube-v1/308/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/301/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/301/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/302/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/302/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/303/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/303/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/304/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/304/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/305/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/305/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/306/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/306/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/307/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/307/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/308/contact_ready",
+              "success": true,
+              "actions": [
+                "push()",
+                "push()"
+              ]
+            },
+            {
+              "case": "PushCube-v1/308/hover",
+              "success": false,
+              "actions": [
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()",
+                "push()"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "transport": {
+    "json7": {
+      "median_s": {
+        "serial": 0.5731646809999802,
+        "parallel": 0.3176127809999798
+      },
+      "transport": {
+        "binary": false,
+        "shared_rgb": false,
+        "sim_rx_bytes": 67720064,
+        "actor_tx_bytes": 32313150
+      },
+      "restored": {
+        "pci": [
+          "0001:24:00.0",
+          "0000:29:00.0"
+        ],
+        "error": 1.4901161193847656e-08,
+        "outcome_match": true,
+        "elapsed_match": true
+      },
+      "times": {
+        "warm": 11.397876733999965,
+        "serial": 0.6261180419999164,
+        "parallel": 0.32069306299990785,
+        "parallel-1": 0.31212645200002953,
+        "serial-1": 0.6176946440000393,
+        "serial-2": 0.5731646809999802,
+        "parallel-2": 0.8649982809999983,
+        "parallel-3": 0.8539442369999506,
+        "serial-3": 0.6307474970001294,
+        "serial-4": 0.5194832740000948,
+        "parallel-4": 0.3176127809999798,
+        "parallel-5": 0.31057745400016756,
+        "serial-5": 0.5166100499998265,
+        "serial-6": 0.570337064999876,
+        "parallel-6": 0.3167737959997794
+      }
+    },
+    "shm7": {
+      "median_s": {
+        "serial": 0.4966779639999004,
+        "parallel": 0.3233206689999406
+      },
+      "transport": {
+        "binary": true,
+        "shared_rgb": true,
+        "sim_rx_bytes": 2820726,
+        "actor_tx_bytes": 855960
+      },
+      "restored": {
+        "pci": [
+          "0001:24:00.0",
+          "0000:29:00.0"
+        ],
+        "error": 1.4901161193847656e-08,
+        "outcome_match": true,
+        "elapsed_match": true
+      },
+      "times": {
+        "warm": 13.541933269000083,
+        "serial": 0.4826708640000561,
+        "parallel": 0.3319100100000014,
+        "parallel-1": 0.3245736599999418,
+        "serial-1": 0.4678802020000603,
+        "serial-2": 0.4966779639999004,
+        "parallel-2": 0.3166271399998095,
+        "parallel-3": 0.29953199099986705,
+        "serial-3": 0.48172679499998594,
+        "serial-4": 0.5019049809998251,
+        "parallel-4": 0.3233206689999406,
+        "parallel-5": 0.31596143399997345,
+        "serial-5": 0.5131494229999589,
+        "serial-6": 0.5042242489998898,
+        "parallel-6": 0.3338600399999905
+      }
+    }
+  },
+  "sweep": {
+    "1": {
+      "episodes_h": 1905.643161936757,
+      "speedup": 1.0,
+      "concurrency_efficiency": 1.0
+    },
+    "2": {
+      "episodes_h": 3366.8368949890755,
+      "speedup": 1.7667719551268286,
+      "concurrency_efficiency": 0.8833859775634143
+    },
+    "4": {
+      "episodes_h": 5512.146672514631,
+      "speedup": 2.892538741047661,
+      "concurrency_efficiency": 0.7231346852619153
+    }
+  },
+  "scaling_trials": [
+    {
+      "concurrency": 1,
+      "seconds": 14.650769499999797,
+      "episodes": 8,
+      "calls": 46,
+      "successes": 2,
+      "changed": 0
+    },
+    {
+      "concurrency": 2,
+      "seconds": 7.689008600000079,
+      "episodes": 8,
+      "calls": 45,
+      "successes": 2,
+      "changed": 1
+    },
+    {
+      "concurrency": 4,
+      "seconds": 4.9629284650000045,
+      "episodes": 8,
+      "calls": 45,
+      "successes": 2,
+      "changed": 1
+    },
+    {
+      "concurrency": 4,
+      "seconds": 5.515901572000075,
+      "episodes": 8,
+      "calls": 45,
+      "successes": 2,
+      "changed": 1
+    },
+    {
+      "concurrency": 2,
+      "seconds": 9.638336913000103,
+      "episodes": 8,
+      "calls": 45,
+      "successes": 2,
+      "changed": 1
+    },
+    {
+      "concurrency": 1,
+      "seconds": 15.60536401399986,
+      "episodes": 8,
+      "calls": 45,
+      "successes": 2,
+      "changed": 1
+    }
+  ]
+}

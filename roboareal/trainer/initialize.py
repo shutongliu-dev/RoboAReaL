@@ -31,8 +31,8 @@ def bootstrap(model, output, seed=812):
             rows, cols = tensors.get_slice(name).get_shape()
         prefix = "base_model.model.model." + module
         bound = cols ** -.5
-        weights[prefix + ".lora_A.weight"] = torch.empty(8, cols).uniform_(-bound, bound, generator=generator)
-        weights[prefix + ".lora_B.weight"] = torch.zeros(rows, 8)
+        weights[prefix + ".lora_A.weight"] = torch.empty(8, cols).uniform_(-bound, bound, generator=generator).bfloat16()
+        weights[prefix + ".lora_B.weight"] = torch.zeros(rows, 8, dtype=torch.bfloat16)
     adapter = output / "adapter"
     adapter.mkdir(parents=True, exist_ok=False)
     save_file(weights, adapter / "adapter_model.safetensors")

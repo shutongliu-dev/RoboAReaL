@@ -1,0 +1,15 @@
+{
+  "harness": "uni_robot_agent",
+  "contact": true,
+  "skip_zero": true,
+  "physics": "cpu",
+  "adaptive": true,
+  "scale_probe": true,
+  "concurrent_groups": 2,
+  "tree": {"fraction": 0.25, "depth": 3, "capacity": 24},
+  "coverage": 0.2,
+  "binary_focus": 0.8,
+  "train_seeds": [17,18,19,20,21,22,23,24],
+  "held_seeds": [101,102,103,104],
+  "eval_every": 6
+}

@@ -57,6 +57,29 @@ class NativeTrajectoryTests(unittest.TestCase):
             effective_weight = sum(batch[index]["advantages"].sum().item() for index in indices) / total
             self.assertAlmostEqual(effective_weight, advantages[identity] / 2, places=6)
 
+    def test_zero_pruning_preserves_gradient_weights(self):
+        import torch
+        from roboareal.trainer.native import training_batch
+
+        with tempfile.TemporaryDirectory() as folder:
+            episodes = []
+            for i, reward in enumerate((0.,0.,1.,0.)):
+                path = Path(folder) / f"trace{i}.pt"
+                torch.save(dict(prompt_ids=[2,3], response_ids=[7]*(1+i), old_logps=[-.5]*(1+i),
+                                policy_version="test", vision_layout={}, vision={}), path)
+                episodes.append(dict(identity=str(i), state_key="root", policy_version="test", reward=reward,
+                                     case="same", inclusion=1. if i<2 else .5, pair=i//2, target=.4, proposal=.5,
+                                     turns=[str(path)]))
+            full, a, adv = training_batch(episodes,43,0)
+            pruned, b, _ = training_batch(episodes,43,0,skip_zero=True)
+            self.assertEqual(len(pruned), 2)
+            with self.assertRaisesRegex(ValueError,"counted twice"):
+                training_batch([*episodes[:3],dict(episodes[-1],turns=episodes[0]["turns"])],43,0)
+            self.assertEqual(b["skipped_episodes"], 2)
+            for left,right in zip(full[2:],pruned,strict=True):
+                torch.testing.assert_close(left["advantages"]/a["trained_tokens"],
+                                           right["advantages"]/b["trained_tokens"])
+
     def test_served_adapter_reloads_peft_keys(self):
         import torch
         from safetensors.torch import save_file

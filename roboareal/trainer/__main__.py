@@ -22,7 +22,11 @@ def parse_args(argv=None):
     p.add_argument("--worker-root")
     p.add_argument("--policy-gpu", type=int, required=True)
     p.add_argument("--render-gpus", type=int, nargs="+", required=True)
+    p.add_argument("--replica-gpus", type=int, nargs="+", default=[])
     p.add_argument("--port", type=int, default=29991)
+    p.add_argument("--lr", type=float, default=2e-5)
+    p.add_argument("--calls-per-microbatch", type=int, default=1)
+    p.add_argument("--profile-gpu", action="store_true")
     p.add_argument("--steps", type=int, default=12)
     p.add_argument("--group-size", type=int, default=4)
     p.add_argument("--turn-limit", type=int, default=2)
@@ -37,12 +41,15 @@ def parse_args(argv=None):
         p.error("Provide an environment as module:factory")
     if bool(args.worker_host) != bool(args.worker_root):
         p.error("Set both worker host and checkout path")
-    if not (0 < args.steps <= args.max_groups and args.group_size >= 2 and args.turn_limit > 0
+    if not (args.calls_per_microbatch >= 1 and 0 < args.lr < 1 and 0 < args.steps <= args.max_groups and args.group_size >= 2 and args.turn_limit > 0
             and args.max_lag >= 0 and 0 < args.port <= 65535 and 0 < args.memory_fraction < 1
             and min(args.episode_timeout, args.startup_timeout, args.max_model_len) > 0
             and len(args.render_gpus) == len(set(args.render_gpus))
             and min(args.policy_gpu, *args.render_gpus) >= 0):
         p.error("Invalid device, port or training budget")
+    devices = [args.policy_gpu, *args.replica_gpus]
+    if len(devices) != len(set(devices)) or min(devices) < 0 or args.port+len(devices)-1 > 65535:
+        p.error("Require distinct serving devices with valid consecutive ports")
     args.model = str(args.model.resolve(strict=True))
     args.output = args.output.resolve()
     if args.config:
@@ -57,7 +64,7 @@ def parse_args(argv=None):
 def main():
     args = parse_args()
     device = os.environ.get("CUDA_VISIBLE_DEVICES", "")
-    if os.environ.get("WORLD_SIZE") != "1" or not device.isdigit() or int(device) == args.policy_gpu:
+    if os.environ.get("WORLD_SIZE") != "1" or not device.isdigit() or int(device) in [args.policy_gpu, *args.replica_gpus]:
         raise SystemExit("Use torchrun with one visible actor GPU and a separate policy GPU")
     from .async_train import run_training
 

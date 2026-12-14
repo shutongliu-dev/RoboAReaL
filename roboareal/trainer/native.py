@@ -54,7 +54,7 @@ def encode_turn(raw, image_token_id, policy_version):
     return turn, batch
 
 
-def training_batch(episodes, image_token_id, revision, *, alias=None):
+def training_batch(episodes, image_token_id, revision, *, alias=None, skip_zero=False):
     groups = {}
     for row in episodes:
         groups.setdefault(row["case"], []).append(row)
@@ -73,10 +73,14 @@ def training_batch(episodes, image_token_id, revision, *, alias=None):
     if alias is not None:
         trace_stats["provider_seconds"] = 0.0
     per_episode = []
+    sampled_paths = set()
     for row in episodes:
         turns = []
         previous = ()
         for path in row["turns"]:
+            if str(path) in sampled_paths:
+                raise ValueError("A sampled response was counted twice across branches")
+            sampled_paths.add(str(path))
             raw = torch.load(path, map_location="cpu", weights_only=True)
             if alias is not None and (raw.get("policy_revision"), raw.get("model_alias")) != (revision, alias):
                 raise ValueError(f"Captured turn does not match the pinned rollout policy: {path}")
@@ -98,11 +102,20 @@ def training_batch(episodes, image_token_id, revision, *, alias=None):
             raise ValueError(f"No captured model calls for {row['identity']}")
         per_episode.append(turns)
 
+    # With zero entropy/KL coefficients a zero-advantage pair contributes no
+    # policy gradient. Preserve the original episode denominator after pruning.
+    keep = [not skip_zero or advantages[row["identity"]] != 0. for row in episodes]
+    retained = sum(int(turn["loss_mask"].sum()) for k, turns in zip(keep, per_episode, strict=True)
+                   if k for turn in turns)
+    trace_stats["trained_tokens"] = retained
+    trace_stats["skipped_episodes"] = keep.count(False)
     flat = []
     for row, turns in zip(episodes, per_episode, strict=True):
         count = sum(int(turn["loss_mask"].sum()) for turn in turns)
         # Native token_mean with this multiplier recovers a mean of episode means.
-        weight = trace_stats["response_tokens"] / (count * len(episodes))
+        if skip_zero and advantages[row["identity"]] == 0.:
+            continue
+        weight = retained / (count * len(episodes))
         for batch in turns:
             mask = batch["loss_mask"]
             batch["advantages"] = mask * (advantages[row["identity"]] * weight)
@@ -118,7 +131,7 @@ def training_batch(episodes, image_token_id, revision, *, alias=None):
 def digest_trainable(model):
     sha = hashlib.sha256()
     names = []
-    for name, parameter in model.named_parameters():
+    for name, parameter in sorted(model.named_parameters()):
         if parameter.requires_grad:
             data = parameter.detach()
             if isinstance(data, DTensor):
@@ -147,7 +160,7 @@ def load_served_adapter(model, path):
         target.copy_(source)
 
 
-def actor_config(model, model_config, output, microbatches, **extra):
+def actor_config(model, model_config, output, microbatches, *, lr=2e-5, **extra):
     from areal.api.cli_args import MicroBatchSpec, OptimizerConfig, PPOActorConfig
 
     from .initialize import targets as target_modules
@@ -158,7 +171,7 @@ def actor_config(model, model_config, output, microbatches, **extra):
         path=model, attn_impl="sdpa", dtype="bfloat16", optimizer_dtype="bfloat16",
         logprobs_chunk_size=128, disable_dropout=True, gradient_checkpointing=True,
         mb_spec=MicroBatchSpec(n_mbs=microbatches), ppo_n_minibatches=1,
-        optimizer=OptimizerConfig(type="adam_bf16", lr=2e-5, weight_decay=0.0, warmup_steps=0),
+        optimizer=OptimizerConfig(type="adam_bf16", lr=lr, weight_decay=0.0, warmup_steps=0),
         c_clip=3.0, loss_aggregation="token_mean",
         use_lora=True, lora_rank=8, lora_alpha=16, target_modules=targets, **extra,
     )

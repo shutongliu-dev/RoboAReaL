@@ -1,9 +1,11 @@
 """Train version-pinned robot agent groups with the native AReaL PPOTrainer loop."""
 
+from copy import copy
 import importlib
 import math
 import os
 import time
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
@@ -49,16 +51,34 @@ class AgentActor(FSDPPPOActor):
             "training_started_ns": time.time_ns(), "rewards": group["rewards"],
         }
         batches, masks, advantages = training_batch(
-            group["episodes"], self.model_config.image_token_id, binding["revision"], alias=binding["alias"],
+            group["episodes"], self.model_config.image_token_id, binding["revision"], alias=binding["alias"], skip_zero=self.skip_zero,
         )
         self.training_record.update(masks=masks, advantages=advantages)
-        self.config.mb_spec.n_mbs = len(batches)
+        self.config.mb_spec.n_mbs = math.ceil(len(batches)/self.calls_per_microbatch)
+        self.training_record["microbatches"] = self.config.mb_spec.n_mbs
         self.step_stats = None
         return batches
 
     def compute_logp(self, batches):
         scores = [value.detach().cpu().reshape_as(batch["logprobs"])
                   for batch, value in zip(batches, super().compute_logp(batches), strict=True)]
+        if self.config.mb_spec.n_mbs < len(batches) and not self.packing_checked:
+            # Reject layouts that corrupt sequence boundaries on this model/kernel.
+            packed = self.config.mb_spec.n_mbs
+            self.config.mb_spec.n_mbs = len(batches)
+            reference = super().compute_logp(batches)
+            error = torch.cat([(actual-ref.detach().cpu().reshape_as(actual))[b["loss_mask"].bool()]
+                for actual,ref,b in zip(scores,reference,batches,strict=True)]).abs()
+            discrepancy = error.mean().item()
+            self.training_record["packing_mae"] = discrepancy
+            if not torch.isfinite(error).all() or discrepancy > .05 or error.quantile(.95) > .20:
+                self.calls_per_microbatch = 1
+                self.training_record["packing_fallback"] = True
+                self.training_record["microbatches"] = len(batches)
+                scores = [r.detach().cpu().reshape_as(b["logprobs"]) for r,b in zip(reference,batches,strict=True)]
+            else:
+                self.config.mb_spec.n_mbs = packed
+            self.packing_checked = True
         differences = torch.cat([(value - batch["logprobs"])[batch["loss_mask"].bool()]
                                  for value, batch in zip(scores, batches, strict=True)])
         if not torch.isfinite(differences).all():
@@ -100,6 +120,7 @@ class AgentTrainer(PPOTrainer):
         self.mopd_execution_plan = self.recover_info = None
         self._should_offload_actor = self._should_offload_rollout = False
         self.saver = self  # Local synchronous checkpoints have no outstanding staging.
+        self.replicas = []
         self.updates = list(history)
 
     def maybe_wait_for_staging(self):
@@ -136,6 +157,9 @@ class AgentTrainer(PPOTrainer):
                   "exported_optimizer_sha256": fingerprints, "update_steps": 1}
 
         def prepare_commit(publication):
+            # Do not let collectors see a revision until every replica confirms it.
+            for replica in self.replicas:
+                restore_served_binding(replica, publication["active"])
             store_json(directory / "native-update.json", {**record, "publication": publication})
 
         publication = publish_native(self.actor, endpoint=self.endpoint, registry=self.registry,
@@ -156,9 +180,14 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     torch.manual_seed(812)
     args.workers = len(args.render_gpus)
     settings = read_json(args.config) if args.config else {}
-    transient = {"resume", "workers", "policy_gpu", "render_gpus", "port", "memory_fraction", *runtime_keys}
+    transient = {"resume", "workers", "profile_gpu", "replica_gpus", "policy_gpu", "render_gpus", "port", "memory_fraction", *runtime_keys}
     configuration = {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()
                      if key not in transient}
+    # Preserve compatibility with pre-option journals using the old defaults.
+    if getattr(args,"lr",None) == 2e-5:
+        configuration.pop("lr",None)
+    if getattr(args,"calls_per_microbatch",None) == 1:
+        configuration.pop("calls_per_microbatch",None)
     if not args.backend_options:
         configuration.pop("backend_options")
     configuration["deployment"] = settings
@@ -166,6 +195,10 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     # The original input checkpoint can seed a run even if its active registry later advances.
     base = read_json(args.initial / "native-update.json")
     if args.resume and (args.output / "run.json").exists():
+        saved = read_json(args.output / "run.json")["configuration"]
+        for name in ("lr","calls_per_microbatch"):
+            if name in saved:
+                configuration[name] = getattr(args,name)
         initial, old, history = journal.recover(configuration)
     else:
         start = base["source_revision"] + 1
@@ -194,16 +227,23 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     if backend_factory is None:
         module, name = args.environment.split(":", 1)
         backend_factory = getattr(importlib.import_module(module), name)
+    from roboareal.inference.router import ReplicaPool
+    replicas = getattr(args, "replica_gpus", [])
+    ports = [args.port+j for j in range(len(replicas)+1)]
+    endpoints = [f"http://127.0.0.1:{port}" for port in ports]
+    args.router = ReplicaPool(ports)
     backend = backend_factory(args, settings, traces)
     model = AutoConfig.from_pretrained(args.model, local_files_only=True)
     train_cfg = actor_config(args.model, model, args.output, args.group_size * args.turn_limit,
-                             use_decoupled_loss=True,
+                             lr=getattr(args, "lr", 2e-5), use_decoupled_loss=True,
                              rejection_sampling=RejectionSamplingConfig(action="clamp", lower=0.25, upper=4.0))
+    if (args.backend_options or {}).get("skip_zero",False):
+        train_cfg.kl_ctl = 0.
     inference_cfg = InferenceEngineConfig(
         backend="vllm:d1", experiment_name=train_cfg.experiment_name, trial_name=train_cfg.trial_name,
         use_lora=True, lora_name="roboareal", request_timeout=60, request_retries=1,
         consumer_batch_size=1, max_head_offpolicyness=args.max_lag,
-        max_concurrent_rollouts=max(1, args.workers // args.group_size),
+        max_concurrent_rollouts=getattr(backend, "concurrency", max(1, args.workers // args.group_size)),
         check_trajectory_format=False, queue_size=max(4, args.max_lag + 2),
     )
     steps = args.steps - len(history)
@@ -211,6 +251,16 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                        total_train_epochs=1, total_train_steps=steps)
     endpoint = f"http://127.0.0.1:{args.port}"
     with ExitStack() as stack:
+        if getattr(args, "profile_gpu", False):
+            devices = {int(os.environ["CUDA_VISIBLE_DEVICES"]),args.policy_gpu,*replicas}
+            if not args.worker_host:
+                devices.update(args.render_gpus)
+            stream = stack.enter_context(args.output.with_suffix(".gpu").open("a"))
+            monitor = subprocess.Popen(["nvidia-smi", "-i", ",".join(map(str,sorted(devices))),
+                "--query-gpu=timestamp,index,utilization.gpu,memory.used",
+                "--format=csv,noheader,nounits","-lms","500"],stdout=stream)
+            stack.callback(monitor.wait)
+            stack.callback(monitor.terminate)
         if getattr(backend, "close", None):
             stack.callback(backend.close)
         # vLLM owns a separate rank-0 group. Its launcher must not see torchrun's rendezvous.
@@ -219,6 +269,12 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             logs = args.output / "sessions" / str(time.time_ns())
             logs.mkdir(parents=True)
             stack.enter_context(policy_context(args, logs, traces, registry, old))
+            for gpu, port in zip(replicas, ports[1:], strict=True):
+                peer = copy(args)
+                peer.policy_gpu, peer.port = gpu, port
+                folder = logs / f"replica-{gpu}"
+                folder.mkdir()
+                stack.enter_context(policy_context(peer, folder, traces, registry, old))
         finally:
             os.environ.update(rank_env)
         bindings = {}
@@ -227,9 +283,18 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                 entry = read_json(journal.groups / f"{group:04d}" / "admission.json")["policy"]
                 if entry["revision"] != revision:
                     bindings[entry["alias"]] = entry
+        if history and hasattr(backend, "evaluate_versions"):
+            for entry in [initial] + [r["publication"]["active"] for r in history[:-1]]:
+                bindings[entry["alias"]] = entry
         for entry in bindings.values():
-            restore_served_binding(endpoint, entry)
+            for service in endpoints:
+                restore_served_binding(service, entry)
         actor = AgentActor(train_cfg)
+        actor.calls_per_microbatch = getattr(args, "calls_per_microbatch", 1)
+        actor.packing_checked = False
+        actor.skip_zero = bool((args.backend_options or {}).get("skip_zero",False))
+        if actor.skip_zero and (getattr(train_cfg,"entropy_coeff",0.) or getattr(train_cfg,"kl_ctl",0.)):
+            raise ValueError("Zero-advantage pruning requires a policy-only objective")
         actor.create_process_group(parallel_strategy=ModelAllocation.from_str(train_cfg.backend).parallel)
         try:
             tokens = args.group_size * args.turn_limit
@@ -254,6 +319,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                 if hasattr(backend, "bind_capacity"):
                     backend.bind_capacity(workflow.has_capacity)
                 trainer = AgentTrainer(config, actor, rollout, endpoint, registry, args.output, steps, revision, history)
+                trainer.replicas = endpoints[1:]
                 try:
                     trainer.train(workflow=workflow, dynamic_filter_fn=workflow.accept)
                 finally:
@@ -265,5 +331,6 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                     backend.evaluate_versions(initial, trainer.updates)
         finally:
             actor.destroy()
+    store_json(args.output / "routing.json", args.router.services)
     store_json(args.output / "result.json", {"updates": trainer.updates, "initial": initial, "final": final,
                                              "optimizer_restored": bool(optimizer_state)})

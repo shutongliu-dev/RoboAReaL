@@ -51,4 +51,4 @@ AREAL_SPMD_MODE=1 CUDA_VISIBLE_DEVICES="$TRAIN_GPU" \
 
 The state-only benchmark ran on two CPU workers, with seeds 17 and 18 and four continuations per state. All four modes completed 18 of 32 branches successfully in both run orders. No paired terminal outcome changed. The host's NVIDIA driver was unresponsive, so the validation environment excluded CUDA and used Mesa software graphics libraries for SAPIEN initialization. The benchmark itself renders no images.
 
-Separately, an offline replay of seven recorded visual model calls produced identical token IDs, multimodal tensors, masks, log probabilities and advantages through the new trace writer. It used recorded requests and responses. Live vLLM generation, optimizer updates and hot publication together on the new path still require GPU validation.
+Separately, an offline replay of seven recorded visual model calls produced identical token IDs, multimodal tensors, masks, log probabilities and advantages through the new trace writer. It used recorded requests and responses. Live vLLM generation, optimizer updates and hot publication subsequently ran on H100s. See the [independent GPU study](rua-gpu.md).

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "roboareal"
 version = "0.1.0"
-description = "Harness-aware reinforcement learning infrastructure for robotics"
+description = "Distributed RL infrastructure for post-training Robot-Use Agents"
 requires-python = ">=3.11"
 dependencies = []
 

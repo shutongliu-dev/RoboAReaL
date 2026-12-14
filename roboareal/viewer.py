@@ -25,13 +25,13 @@ pre{white-space:pre-wrap;background:#192838;padding:18px;min-height:85px}
 <script>
 const data=__TRACE__, q=s=>document.querySelector(s),c=q('canvas'),g=c.getContext('2d');
 const spans=data.filter(x=>x.ph==='X'), gpu=data.filter(x=>x.ph==='C');
-const colors={train:'#65d4ab',publish:'#fc8c66',checkpoint:'#edc774',group:'#769ee8',vlm:'#ab99fa',
+const colors={prepare:'#d594c7',train:'#65d4ab',publish:'#fc8c66',checkpoint:'#edc774',group:'#769ee8',vlm:'#ab99fa',
  physics:'#f792ba',render:'#4fb5d6',vla:'#ecb561',motion:'#dceaf6',transfer:'#82b4ac',cap:'#e1bdff'};
 let lo=Infinity,hi=0,marks=[];
 for(const x of spans){lo=Math.min(lo,x.ts);hi=Math.max(hi,x.ts+x.dur)}
 for(const [name,color] of Object.entries(colors)){
  const a=document.createElement('b');a.textContent='■ '+name;a.style.color=color;q('#legend').append(a)}
-const lanes=x=>x.pid===1?'Trainer':x.pid===2?'Group '+x.tid:x.pid===3?'Simulator '+x.tid:'GPU '+x.tid;
+const lanes=x=>x.pid===1?'Trainer':x.pid===2?'Group '+x.tid:x.pid===3?'Simulator '+x.tid:x.pid===5?'Prepare '+x.tid:'GPU '+x.tid;
 const labels=[...new Set([...data].sort((a,b)=>a.pid-b.pid||a.tid-b.tid).map(lanes))];
 function draw(){
  const W=c.clientWidth,H=50+labels.length*23,d=devicePixelRatio;

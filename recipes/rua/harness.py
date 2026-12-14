@@ -122,7 +122,7 @@ class ProgramPolicy(VisionPolicy):
             if budget < 1:
                 raise ValueError("Exhausted decision budget")
             for turn in range(budget):
-                obs = await node("render", lambda: w.exchange(dict(op="render")), True)
+                obs = await node("render", lambda: arena.observe(w,key,fork and turn==0), True)
                 images.append(hashlib.sha256(obs["image"].encode()).hexdigest())
                 prompt = Prompt(
                     system="Control a Panda. Return Python only. Write one or two calls, no arguments, "

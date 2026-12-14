@@ -81,7 +81,8 @@ def training_batch(episodes, image_token_id, revision, *, alias=None, skip_zero=
             if str(path) in sampled_paths:
                 raise ValueError("A sampled response was counted twice across branches")
             sampled_paths.add(str(path))
-            raw = torch.load(path, map_location="cpu", weights_only=True)
+            from roboareal.inference.features import load_trace
+            raw = load_trace(path)
             if alias is not None and (raw.get("policy_revision"), raw.get("model_alias")) != (revision, alias):
                 raise ValueError(f"Captured turn does not match the pinned rollout policy: {path}")
             if alias is not None:

@@ -3,12 +3,19 @@
 import asyncio
 import json
 import shlex
+import os
 from pathlib import Path
 
 from .wire import frame, length, unpack
 
 
 def worker_command(python, root, module, *, gpu, host=None, arguments=()):
+    if host is None and os.name == "nt":
+        # Windows lacks env(1). Pass setup arguments separately from the bootstrap.
+        bootstrap = ("import os,runpy,sys; root,gpu=sys.argv[1:3]; sys.path.insert(0,root); "
+                     "os.environ['CUDA_VISIBLE_DEVICES']=gpu; sys.argv=sys.argv[3:]; "
+                     "runpy.run_module(sys.argv[0],run_name='__main__',alter_sys=True)")
+        return [str(python), "-u", "-c", bootstrap, str(root), str(gpu), module, *map(str, arguments)]
     argv = ["env", "-u", "PYTHONPATH", f"PYTHONPATH={root}", f"CUDA_VISIBLE_DEVICES={gpu}",
             str(python), "-u", "-m", module, *map(str, arguments)]
     if host is None:
@@ -27,7 +34,7 @@ class SimulatorWorker:
         self.timeout = timeout
 
     async def __aenter__(self):
-        with self.log.open("wb") as stderr:
+        with self.log.open("ab") as stderr:
             self.process = await asyncio.create_subprocess_exec(
                 *self.command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=stderr, limit=2**21,
@@ -54,7 +61,10 @@ class SimulatorWorker:
         return response
 
     async def __aexit__(self, *exc):
-        self.process.stdin.close()
+        if self.process.stdin is not None:
+            self.process.stdin.close()
+        if self.process.returncode is not None:
+            return
         try:
             await asyncio.wait_for(self.process.wait(), 3)
         except TimeoutError:

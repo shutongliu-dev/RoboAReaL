@@ -73,6 +73,10 @@ class Allocator:
         for summary in (self.by_state[state], self.by_task[self.states[state]]):
             summary.add(rewards, successes, seconds)
 
+    def extension(self,plan,rewards,successes):
+        return extension_probability(plan,successes if self.binary_focus else rewards,
+                                     getattr(self,"incremental",True))
+
     def forecast(self, key):
         s = self.by_state[key]
         t = self.by_task[self.states[key]]

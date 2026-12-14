@@ -121,6 +121,7 @@ class AgentTrainer(PPOTrainer):
         self._should_offload_actor = self._should_offload_rollout = False
         self.saver = self  # Local synchronous checkpoints have no outstanding staging.
         self.replicas = []
+        self.router = None
         self.updates = list(history)
 
     def maybe_wait_for_staging(self):
@@ -160,6 +161,10 @@ class AgentTrainer(PPOTrainer):
             # Do not let collectors see a revision until every replica confirms it.
             for replica in self.replicas:
                 restore_served_binding(replica, publication["active"])
+            if self.router:
+                active = publication["active"]
+                for port in self.router.services:
+                    self.router.admit(port,active["alias"],active["weight_sha256"])
             store_json(directory / "native-update.json", {**record, "publication": publication})
 
         publication = publish_native(self.actor, endpoint=self.endpoint, registry=self.registry,
@@ -180,7 +185,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     torch.manual_seed(812)
     args.workers = len(args.render_gpus)
     settings = read_json(args.config) if args.config else {}
-    transient = {"resume", "workers", "profile_gpu", "replica_gpus", "policy_gpu", "render_gpus", "port", "memory_fraction", *runtime_keys}
+    transient = {"resume", "workers", "profile_gpu","parallel_replicas", "replica_gpus", "policy_gpu", "render_gpus", "port", "memory_fraction", *runtime_keys}
     configuration = {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()
                      if key not in transient}
     # Preserve compatibility with pre-option journals using the old defaults.
@@ -233,6 +238,8 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     endpoints = [f"http://127.0.0.1:{port}" for port in ports]
     args.router = ReplicaPool(ports)
     backend = backend_factory(args, settings, traces)
+    args.processor_cache = (args.backend_options or {}).get("processor_cache_gb",0)
+    args.max_sequences = (args.backend_options or {}).get("max_sequences",0)
     model = AutoConfig.from_pretrained(args.model, local_files_only=True)
     train_cfg = actor_config(args.model, model, args.output, args.group_size * args.turn_limit,
                              lr=getattr(args, "lr", 2e-5), use_decoupled_loss=True,
@@ -268,13 +275,19 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         try:
             logs = args.output / "sessions" / str(time.time_ns())
             logs.mkdir(parents=True)
-            stack.enter_context(policy_context(args, logs, traces, registry, old))
+            contexts = [policy_context(args, logs, traces, registry, old)]
             for gpu, port in zip(replicas, ports[1:], strict=True):
                 peer = copy(args)
                 peer.policy_gpu, peer.port = gpu, port
                 folder = logs / f"replica-{gpu}"
                 folder.mkdir()
-                stack.enter_context(policy_context(peer, folder, traces, registry, old))
+                contexts.append(policy_context(peer, folder, traces, registry, old))
+            if len(contexts)>1 and getattr(args,"parallel_replicas",False):
+                from roboareal.inference.services import start_together
+                stack.enter_context(start_together(contexts))
+            else:
+                for context in contexts:
+                    stack.enter_context(context)
         finally:
             os.environ.update(rank_env)
         bindings = {}
@@ -289,6 +302,9 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         for entry in bindings.values():
             for service in endpoints:
                 restore_served_binding(service, entry)
+        for entry in [old,*bindings.values()]:
+            for port in ports:
+                args.router.admit(port,entry["alias"],entry["weight_sha256"])
         actor = AgentActor(train_cfg)
         actor.calls_per_microbatch = getattr(args, "calls_per_microbatch", 1)
         actor.packing_checked = False
@@ -320,6 +336,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                     backend.bind_capacity(workflow.has_capacity)
                 trainer = AgentTrainer(config, actor, rollout, endpoint, registry, args.output, steps, revision, history)
                 trainer.replicas = endpoints[1:]
+                trainer.router = args.router
                 try:
                     trainer.train(workflow=workflow, dynamic_filter_fn=workflow.accept)
                 finally:

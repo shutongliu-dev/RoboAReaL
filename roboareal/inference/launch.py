@@ -24,9 +24,9 @@ def server_command(args, binding):
             "--host", "127.0.0.1", "--port", str(args.port), "--model", str(args.model),
             "--served-model-name", "roboareal-base", "--enable-lora",
             "--lora-modules", binding["alias"] + "=" + binding["adapter"],
-            "--max-num-seqs", str(max(4, len(args.render_gpus))), "--max-loras", "1", "--max-cpu-loras", str(max(4, args.max_lag + 2)),
+            "--max-num-seqs", str(max(4,len(args.render_gpus),getattr(args,"max_sequences",0))), "--max-loras", "1", "--max-cpu-loras", str(max(4, args.max_lag + 2)),
             "--gpu-memory-utilization", str(args.memory_fraction),
-            "--max-model-len", str(args.max_model_len), "--mm-processor-cache-gb", "0",
+            "--max-model-len", str(args.max_model_len), "--mm-processor-cache-gb", str(getattr(args,"processor_cache",0)),
             "--generation-config", "vllm", "--dtype", "bfloat16", "--enforce-eager"]
 
 
@@ -40,6 +40,7 @@ def serve_policy(args, logs, traces, registry, binding):
     env.update(CUDA_VISIBLE_DEVICES=str(args.policy_gpu), ROBOAREAL_POLICY_REGISTRY=str(registry),
                ROBOAREAL_TRACES=str(traces), VLLM_SERVER_DEV_MODE="1",
                VLLM_ALLOW_RUNTIME_LORA_UPDATING="1")
+    env["ROBOAREAL_FEATURES"] = "1" if getattr(args,"processor_cache",0) else "0"
     command = server_command(args, binding)
     if sys.platform.startswith("linux"):
         command = [sys.executable, child_guard.__file__, str(os.getpid()), *command]

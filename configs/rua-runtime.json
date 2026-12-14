@@ -1,0 +1,13 @@
+{
+  "sampling_strategy": "uniform",
+  "adaptive": false,
+  "fork": true,
+  "physics": "cpu",
+  "lookahead": 1,
+  "concurrent_groups": 4,
+  "sim_retries": 1,
+  "binary": true,
+  "visual_cache_bytes": 16777216,
+  "processor_cache_gb": 1,
+  "max_sequences": 16
+}

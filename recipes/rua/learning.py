@@ -8,11 +8,11 @@ import threading
 import time
 from urllib.request import Request, urlopen
 
-from roboareal.allocation import Allocator, extension_probability
+from roboareal.sampling import strategy
 from roboareal.backends.publication import store_json
 from roboareal.execution import profile
 from roboareal.conformance import enforce
-from .runtime import Arena
+from .runtime import Arena, TASKS
 
 
 class VisionPolicy:
@@ -21,6 +21,7 @@ class VisionPolicy:
     def __init__(self, args, traces, binding, *, evaluation=False):
         from roboareal.inference.router import ReplicaPool
         self.router = getattr(args, "router", None) or ReplicaPool([args.port])
+        self.digest = binding.get("weight_sha256")
         self.alias, self.traces, self.evaluation = binding["alias"], traces, evaluation
         self.hybrid = getattr(args, "pose", False)
 
@@ -42,7 +43,7 @@ class VisionPolicy:
                     chat_template_kwargs={"enable_thinking": False}, messages=[dict(role="user",content=[
                         dict(type="text", text=text),
                         dict(type="image_url", image_url=dict(url="data:image/jpeg;base64," + obs["image"]))])])
-        with self.router.lease() as port:
+        with self.router.lease(self.alias,self.digest) as port:
             url = f"http://127.0.0.1:{port}/v1/chat/completions"
             request = Request(url, json.dumps(body).encode(), {"Content-Type":"application/json"})
             with urlopen(request, timeout=120) as reply:
@@ -65,9 +66,11 @@ class DecisionGroups:
         self.options = args.backend_options or {}
         adaptive = self.options.get("adaptive", True)
         self.priority = self.options.get("priority", adaptive)
-        self.incremental = self.options.get("incremental", adaptive)
         self.fork = self.options.get("fork", True)
         self.args.physics = self.options.get("physics", "cpu")
+        self.args.dedup = self.options.get("dedup",False)
+        self.args.visual_cache = int(self.options.get("visual_cache_bytes",0))
+        self.args.sim_retries = int(self.options.get("sim_retries",0))
         self.args.binary = self.options.get("binary",False)
         self.args.shared_rgb = self.options.get("shared_rgb",False)
         self.args.nodes = self.options.get("nodes")
@@ -91,6 +94,7 @@ class DecisionGroups:
         self.loop = None
         self.pool = None
         self.arena = None
+        self.stream = None
         self.nonce = time.time_ns()
 
     def _start(self):
@@ -115,7 +119,16 @@ class DecisionGroups:
             self.arena = await Arena(root, self.args).__aenter__()
             if self.args.pose:
                 await self.arena.connect_pi05(**self.options["pi05"])
-            bank = await self.arena.build(self.options.get("train_seeds",[17,18]))
+            seeds = self.options.get("train_seeds",[17,18])
+            depth = self.options.get("lookahead",0)
+            if depth:
+                if self.tree or any(k in self.options for k in ("certification","branch_bank")):
+                    raise ValueError("Manifest validation requires a materialized training bank")
+                self.stream = self.arena.stream(seeds,depth)
+                bank = {f"{task}/{seed}/{stage}":None for task in TASKS for seed in seeds
+                        for stage in ("hover","contact_ready")}
+            else:
+                bank = await self.arena.build(seeds)
             if any(int(k.split("/")[1]) in self.held for k in bank):
                 raise ValueError("Evaluation seed included in training")
             bank = dict(bank)
@@ -131,14 +144,7 @@ class DecisionGroups:
                 from .branches import attach
                 attach(self.arena, Path(self.options["branch_bank"]), self.options["bank_sha256"])
                 bank = dict(self.arena.indices)
-            from roboareal.tree import TrajectoryTree
-            allocator = TrajectoryTree if self.tree else Allocator
-            self.allocator = allocator({k:k.split("/")[0] for k in bank},
-                                       coverage=self.options.get("coverage",0.), **(self.tree or {}))
-            self.allocator.track_progress = bool(self.tree)
-            self.allocator.binary_focus = self.options.get("binary_focus", 0.)
-            if not 0 <= self.allocator.binary_focus <= 1:
-                raise ValueError("binary_focus must be a mixture weight")
+            self.allocator = strategy({k:k.split("/")[0] for k in bank},self.options)
             records = [json.loads(p.read_text()) for p in sorted(self.args.output.glob("groups/*/allocation.json"))
                        if (p.parent / "rollouts.json").exists()]
             for record in sorted(records, key=lambda r:r.get("event_ns",0)):
@@ -177,6 +183,9 @@ class DecisionGroups:
         seed = 520481 + 10*stride*gid
         plan = self.allocator.propose(seed, self.priority)
         state = plan["state"]
+        if self.stream:
+            task,s,_ = state.split("/")
+            await self.stream.need((task,int(s)))
         policy = self.policy(binding)
         feedback, rows = [], []
         p = 1.
@@ -198,10 +207,9 @@ class DecisionGroups:
                                  seconds=time.monotonic()-start))
             rows.extend(pair)
             if j == 0:
-                criterion = rewards
-                if self.allocator.binary_focus:
-                    criterion = [r["task_success"] for r in pair]
-                p = extension_probability(plan, criterion, self.incremental)
+                p = self.allocator.extension(plan,rewards,[r["task_success"] for r in pair])
+                if not 0 < p <= 1:
+                    raise ValueError("Invalid extension propensity")
                 if random.Random(seed+87).random() >= p:
                     break
         record = dict(plan=plan, feedback=feedback, extension=p, size=len(rows), event_ns=time.time_ns())
@@ -231,7 +239,12 @@ class DecisionGroups:
         await self.setup()
         arena = self.arena
         store_json(arena.root / "profile.json", profile(arena.graph.events, time.monotonic()-self.start, arena.capacity))
-        store_json(arena.root / "cache.json", arena.store.cache_stats())
+        store_json(arena.root / "cache.json", dict(**arena.store.cache_stats(), visual=arena.visual.stats(),
+                   workers=[getattr(w,"events",[]) for w in arena.fleet.workers]))
+        if self.stream:
+            await self.stream.close()
+            store_json(arena.root / "preparation.json",self.stream.records)
+            store_json(arena.root / "train-bank.json",dict(arena.indices))
         await arena.build(self.held)
         # A capture-enabled run also indexes descendants of training episodes.
         # Evaluation must use only the explicit, independent seed bank.

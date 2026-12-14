@@ -10,13 +10,26 @@ import time
 from roboareal.backends.publication import read_binding
 
 
-def extract_input(engine_input):
+def extract_input(engine_input, root=None):
     ids = list(engine_input["prompt_token_ids"])
     layout = engine_input.get("mm_placeholders") or {}
     if set(layout) - {"image"}:
         raise ValueError("Expected text and images only")
     spans = [[int(p.offset), int(p.length)] for p in layout.get("image", [])]
     kwargs = engine_input.get("mm_kwargs")
+    if spans and root is not None:
+        from .features import archive
+        hashes = (engine_input.get("mm_hashes") or {}).get("image", [])
+        if len(hashes)!=1 or len(spans)!=1 or not hashes[0]:
+            raise ValueError("The cached recorder requires a single processor image hash")
+        missing = kwargs["image"][0] is None
+        payload = None
+        if not missing:
+            payload = {k:v.detach().cpu().clone() for k,v in kwargs.get_data(device="cpu").items()}
+            if set(payload)!={"pixel_values","image_grid_thw"}:
+                raise ValueError("Unexpected image payload")
+        return dict(prompt_ids=ids,vision_layout={"image":spans},
+                    vision_ref=archive(root,hashes,payload),processor_hit=missing)
     tensors = kwargs.get_data(device="cpu") if kwargs else {}
     if set(tensors) != ({"pixel_values", "image_grid_thw"} if spans else set()):
         raise ValueError("Incomplete image tensors. Disable multimodal processor caching")
@@ -64,7 +77,7 @@ def install(chat, registry, traces):
             _, inputs = rendered
             if len(inputs) != 1:
                 raise ValueError("Exactly one rendered prompt required")
-            trace.update(extract_input(inputs[0]))
+            trace.update(extract_input(inputs[0],traces if os.getenv("ROBOAREAL_FEATURES")=="1" else None))
         return rendered
 
     async def complete(self, request, raw_request=None):

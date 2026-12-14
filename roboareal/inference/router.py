@@ -1,24 +1,78 @@
 """Least estimated time to completion across identical immutable policy replicas."""
+
 from contextlib import contextmanager
 import threading
 import time
 
 
 class ReplicaPool:
-    def __init__(self, ports):
+    def __init__(self, ports, *, probe_after_s=15.0):
+        if probe_after_s is not None and probe_after_s <= 0:
+            raise ValueError("Invalid idle interval")
+        self.probe_after_s = probe_after_s
+        self.last_completion = {}
         if not ports or len(ports) != len(set(ports)):
             raise ValueError("Expected distinct inference ports")
         self.lock = threading.Lock()
-        self.services = {port: dict(pending=0, calls=0, failures=0, latency=0.) for port in ports}
+        self.disabled = set()
+        self.bindings = {}
+        self.cooldown = {}
+        self.samples = {p: [] for p in ports}
+        self.services = {port: dict(pending=0, calls=0, failures=0, latency=0.0) for port in ports}
+
+    def admit(self, port, alias, digest):
+        with self.lock:
+            if port not in self.services or not alias or not digest:
+                raise ValueError("Unknown endpoint or missing binding")
+            previous = self.bindings.setdefault(alias, (digest, set()))
+            if previous[0] != digest:
+                raise ValueError("Policy alias collision")
+            previous[1].add(port)
+
+    def enable(self, port, enabled):
+        with self.lock:
+            if port not in self.services:
+                raise KeyError(port)
+            if enabled:
+                self.disabled.discard(port)
+            else:
+                self.disabled.add(port)
 
     @contextmanager
-    def lease(self):
+    def lease(self, alias=None, digest=None):
         with self.lock:
-            # Send simultaneous arrivals to all idle services before queueing.
+            eligible = set(self.services) - self.disabled
+            if self.bindings:
+                entry = self.bindings.get(alias)
+                if not entry or entry[0] != digest:
+                    raise ValueError("Unknown policy binding")
+                eligible.intersection_update(entry[1])
+            if not eligible:
+                raise RuntimeError("No active replica for this policy")
+            now = time.monotonic()
+            fresh = {p for p in eligible if self.cooldown.get(p, 0) <= now}
+            # Avoid queuing behind a long-tail service while faster paths are available.
+            known = [self.services[p]["latency"] for p in eligible if self.services[p]["calls"]]
+            baseline = sum(known) / len(known) if known else 0.001
+
             def score(p):
                 x = self.services[p]
-                return (x["pending"] > 0, (x["pending"]+1)*(x["latency"] or .001), x["calls"])
-            port = min(self.services, key=score)
+                samples = self.samples[p]
+                p90 = sorted(samples)[int(0.9 * len(samples))] if samples else baseline
+                return ((x["pending"] + 1) * (0.6 * (x["latency"] or baseline) + 0.4 * p90), x["calls"], p)
+
+            # A single slow startup can dominate a small latency sample forever.
+            # Probe with one ordinary request under load. Do not duplicate generations.
+            idle = [
+                p
+                for p in fresh
+                if self.probe_after_s is not None
+                and not self.services[p]["pending"]
+                and p in self.last_completion
+                and now - self.last_completion[p] >= self.probe_after_s
+            ]
+            probe = bool(idle) and any(self.services[p]["pending"] for p in fresh)
+            port = min(idle, key=self.last_completion.get) if probe else min(fresh or eligible, key=score)
             stats = self.services[port]
             stats["pending"] += 1
         start = time.monotonic()
@@ -27,9 +81,17 @@ class ReplicaPool:
             yield port
             ok = True
         finally:
-            duration = time.monotonic()-start
+            duration = time.monotonic() - start
             with self.lock:
+                self.last_completion[port] = time.monotonic()
+                if probe and ok:
+                    self.samples[port] = []
+                    stats["latency"] = 0.0
+                    stats["probes"] = stats.get("probes", 0) + 1
                 stats["pending"] -= 1
                 stats["calls"] += 1
                 stats["failures"] += int(not ok)
-                stats["latency"] = (.8*stats["latency"] + .2*duration if stats["latency"] else duration)
+                if not ok:
+                    self.cooldown[port] = time.monotonic() + 5
+                self.samples[port] = (self.samples[port] + [duration])[-32:]
+                stats["latency"] = 0.8 * stats["latency"] + 0.2 * duration if stats["latency"] else duration

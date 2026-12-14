@@ -22,6 +22,7 @@ def parse_args(argv=None):
     p.add_argument("--worker-root")
     p.add_argument("--policy-gpu", type=int, required=True)
     p.add_argument("--render-gpus", type=int, nargs="+", required=True)
+    p.add_argument("--parallel-replicas", action="store_true", help="Launch model servers concurrently on distinct GPUs")
     p.add_argument("--replica-gpus", type=int, nargs="+", default=[])
     p.add_argument("--port", type=int, default=29991)
     p.add_argument("--lr", type=float, default=2e-5)

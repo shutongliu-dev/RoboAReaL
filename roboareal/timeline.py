@@ -52,6 +52,9 @@ def timeline(run):
         data = load(path)
         span(2, data["group"], "group", data["admitted_ns"], data["completed_ns"],
              rewards=data["rewards"], revision=data["policy"]["revision"])
+    for path in run.glob("decision-runs/*/preparation.json"):
+        for i, row in enumerate(load(path)):
+            span(5, i, "prepare", row["start_ns"], row["end_ns"], scene=row["key"])
     for path in run.glob("decision-runs/*/events.jsonl"):
         for line in path.read_text().splitlines():
             row = json.loads(line)

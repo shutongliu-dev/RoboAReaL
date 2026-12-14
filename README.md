@@ -1,8 +1,10 @@
 # RoboAReaL
 
-**Reinforcement learning infrastructure for post-training Robot-Use Agents (RUA).**
+**Distributed RL infrastructure for post-training the LLMs and VLMs behind Robot-Use Agents (RUA).**
 
-RoboAReaL trains language and vision-language models that control robots through tools. It lets a rollout worker save a simulator at a decision point, try several continuations, and send the model's sampled tokens and rewards to [AReaL](https://github.com/areal-project/AReaL).
+RoboAReaL schedules agent rollouts across simulators, model servers and tool workers. A rollout can resume from a physical decision state, reuse observations, and sample several continuations under one policy revision. The reference training stack feeds the resulting tokens and tool receipts into [AReaL](https://github.com/areal-project/AReaL).
+
+[Runtime measurements and reproduction](docs/runtime-systems.md) · [Training dependencies](docs/standalone.md)
 
 [Quickstart](#quickstart) · [Run a simulation](#run-a-simulation) · [Train an agent](#train-an-agent) · [Benchmarks](#benchmarks) · [Integrations](#integrations)
 
@@ -26,7 +28,7 @@ flowchart LR
     A -->|Completed trajectories| G["Group rewards and token masks"]
     G --> T["AReaL trainer"]
     T -->|Publish policy revision| B
-    G -->|Cost and reward statistics| B
+    G -.->|Optional sampling strategy| B
 ```
 
 ## Three runtime capabilities
@@ -34,10 +36,10 @@ flowchart LR
 | Capability | How it works | Implementation |
 | --- | --- | --- |
 | Physical state virtualization | Keep simulators alive, prepare scenes ahead of admission, and save physical state, random generators, agent context and tool state at supported decision boundaries. Move a checkpoint to another worker and verify its restoration. | [Scene pool](roboareal/backends/scene_pool.py) · [State store](roboareal/states.py) · [Replay checks](roboareal/conformance.py) |
-| Physical-aware rollout scheduling | Add execution nodes as the agent chooses tools. Interleave inference, planning, simulation and rendering across branches. Schedule ready work using resource availability, waiting time, recent latency and worker locality. | [Execution DAG and worker fleet](roboareal/execution.py) · [Runtime example](recipes/rua/runtime.py) |
-| Learning-aware resource allocation | Estimate how often a decision yields different rewards and how much it costs. Prioritize promising states, reserve budget for coverage, and decide whether to collect another pair. Log selection probabilities for advantage correction. | [Allocator](roboareal/allocation.py) · [Branch discovery](recipes/rua/branches.py) · [Training recipe](recipes/rua/learning.py) |
+| Physical-aware execution scheduling | Add execution nodes as the agent chooses tools. Interleave inference, planning, simulation and rendering across branches. Schedule ready work using resource availability, waiting time, recent latency and worker locality. | [Execution DAG and worker fleet](roboareal/execution.py) · [Runtime example](recipes/rua/runtime.py) |
+| Elastic distributed rollout runtime | Scale a pool of local or SSH workers with demand. Drain leases before replacement, recover isolated simulators and route model calls to replicas with the required policy revision. | [Fleet](roboareal/elastic.py) · [Transport](roboareal/backends/worker.py) · [Replica router](roboareal/inference/router.py) |
 
-The core defines the contracts and scheduling logic. Each simulator adapter owns its state codec and action semantics. The ManiSkill recipe implements intermediate forks and adaptive sampling.
+Each simulator adapter owns its state codec and action semantics. The core provides scheduling, state and worker contracts. The training recipe uses fixed sampling by default. [Sampling strategies](roboareal/sampling.py) can supply task weights and group budgets independently, including the existing [learning-aware allocator](roboareal/allocation.py).
 
 ## Quickstart
 
@@ -52,25 +54,25 @@ python -m unittest discover -s tests -v
 
 Tests that require optional training libraries skip when those libraries are absent.
 
-### Try the allocator on CPU
+### Try state reuse on CPU
 
-Both states below start with the same target probability. One produces identical rewards and takes longer. The allocator learns to favor the other state while keeping both eligible.
+This example creates two agent contexts over the same physical state, then releases one branch. The surviving child keeps its ancestor alive. A simulator provides the physical payload in a real deployment.
 
 ```python
-from roboareal.allocation import Allocator
+from tempfile import TemporaryDirectory
+from roboareal.states import StateStore
 
-budget = Allocator({"approach": "place", "after_grasp": "place"})
-for _ in range(8):
-    budget.observe("approach", [0, 0], [False, False], seconds=6.0)
-    budget.observe("after_grasp", [0, 1], [False, True], seconds=2.0)
-
-plan = budget.propose(seed=7)
-q = plan["probabilities"]
-assert q["after_grasp"] > q["approach"] > 0
-print({state: round(p, 3) for state, p in q.items()})
+with TemporaryDirectory() as root:
+    states = StateStore(root, dedup=True)
+    scene = dict(contract="demo-v1", physical={"qpos": [0.2]}, tools={}, rng={})
+    start = states.save(**scene, node="ready", context=[])
+    left = states.save(**scene, node="plan", context=["left"], parent=start)
+    right = states.save(**scene, node="plan", context=["right"], parent=start)
+    with states.pin(left):
+        states.collect(retain=[])
+        assert states.load(left)["parent"] == start
+        assert not states.path(right).exists()
 ```
-
-This example uses synthetic feedback. The next example executes real simulator actions.
 
 ## Run a simulation
 
@@ -105,7 +107,7 @@ The [standalone launcher](recipes/rua/train.sh) connects the [ManiSkill rollout 
 export MODEL=/models/Qwen3.5-9B
 export MANISKILL_PYTHON=/path/to/maniskill/bin/python
 export TRAIN_GPU=0 POLICY_GPU=1 OUT=runs/push-pull
-VARIANT=adaptive bash recipes/rua/train.sh --steps 12
+VARIANT=runtime bash recipes/rua/train.sh --steps 8 --max-lag 2
 ```
 
 The trainer creates a zero-delta LoRA adapter from the local model's tensor shapes. To continue an interrupted run, repeat the command with `--resume`. To seed a new experiment from a native checkpoint, pass `--initial /path/to/checkpoint`. For a different harness, supply an importable factory to `python -m roboareal.trainer` under torchrun.
@@ -113,6 +115,8 @@ The trainer creates a zero-delta LoRA adapter from the local model's tensor shap
 **Live GPU validation.** Qwen3.5-9B completed 18 native updates on the independent contact recipe. Greedy task success on fresh seeds increased from 0/32 to 16/32. All 16 successes started at table height. The harder hovering state remains unsolved on that checkpoint. A separate Uni-Robot-Agent session run exercised two vLLM replicas, MCP and OpenPI. See the [training and profiling study](docs/rua-gpu.md) for commands, negative results and limits.
 
 ## Benchmarks
+
+[Distributed systems study](docs/runtime-systems.md) covers 512 measured ManiSkill episodes with one or two Qwen3.5-9B inference replicas, forced simulator failure, cross-host MuJoCo continuations and eight-update training runs. The two-replica sweep peaked at 8 concurrent rollouts. Increasing concurrency to 16 raised tail latency and reduced throughput on the shared test host.
 
 ## Integrations
 
@@ -127,7 +131,7 @@ The reference training pipeline uses AReaL v2.1.1, vLLM and LoRA. It pins a poli
 
 ## Documentation
 
-The detailed deployment and experiment notes are in Chinese.
+- [Runtime scaling, fault injection and profiling](docs/runtime-systems.md)
 
 
 
@@ -137,4 +141,4 @@ The detailed deployment and experiment notes are in Chinese.
 
 ## Project status
 
-Research prototype. Snapshot support is limited to compatible controllers at completed tool boundaries. Checkpoint transfer has been tested across GPUs on one simulator host with a remote controller. Migration between two independent simulator hosts remains unverified.
+Research prototype. Snapshot support is limited to compatible controllers at completed tool boundaries. Checkpoint transfer has been tested across GPUs on one simulator host with a remote controller. MuJoCo CPU state migration has also been exercised between Windows and Linux. Multi-host GPU training remains unverified. The reference trainer uses a single training rank.

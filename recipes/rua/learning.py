@@ -57,6 +57,19 @@ class VisionPolicy:
         return await asyncio.to_thread(self.infer, *args)
 
 
+def draw_seed(group,turn_limit):
+    return 520481 + 10*max(10,turn_limit)*group
+
+
+def planned_scenes(sampler,gids,turn_limit):
+    preview = getattr(sampler, "preview",None)
+    if not callable(preview):
+        raise ValueError("Ordered lookahead requires a pure, deterministic preview")
+    for gid in gids:
+        task,seed,_ = preview(draw_seed(gid,turn_limit)).split("/")
+        yield task,int(seed)
+
+
 class DecisionGroups:
     """Sync controller lifecycle, coroutine collection, replayable online resource decisions."""
     incremental_pairs = True
@@ -124,7 +137,6 @@ class DecisionGroups:
             if depth:
                 if self.tree or any(k in self.options for k in ("certification","branch_bank")):
                     raise ValueError("Manifest validation requires a materialized training bank")
-                self.stream = self.arena.stream(seeds,depth)
                 bank = {f"{task}/{seed}/{stage}":None for task in TASKS for seed in seeds
                         for stage in ("hover","contact_ready")}
             else:
@@ -149,6 +161,17 @@ class DecisionGroups:
                        if (p.parent / "rollouts.json").exists()]
             for record in sorted(records, key=lambda r:r.get("event_ns",0)):
                 self.feedback(record)
+            if depth:
+                order = None
+                if self.options.get("ordered_lookahead"):
+                    # Completed groups are replayed from the journal. Unknown future groups
+                    # only trigger fixture setup, never policy calls or reward updates.
+                    todo = (i for i in range(self.args.max_groups)
+                            if not (self.args.output/"groups"/f"{i:04d}"/"rollouts.json").exists())
+                    if not callable(getattr(self.allocator,"preview",None)):
+                        raise ValueError("Ordered lookahead requires a deterministic preview")
+                    order = planned_scenes(self.allocator,todo,self.args.turn_limit)
+                self.stream = self.arena.stream(seeds,depth,order=order)
             store_json(root / "train-bank.json", dict(bank))
             self.start = time.monotonic()
 
@@ -180,12 +203,12 @@ class DecisionGroups:
     async def collect(self, gid, binding, output):
         await self.setup()
         stride = max(10,self.args.turn_limit)
-        seed = 520481 + 10*stride*gid
+        seed = draw_seed(gid,self.args.turn_limit)
         plan = self.allocator.propose(seed, self.priority)
         state = plan["state"]
         if self.stream:
             task,s,_ = state.split("/")
-            await self.stream.need((task,int(s)))
+            await self.stream.need((task,int(s)),group=gid)
         policy = self.policy(binding)
         feedback, rows = [], []
         p = 1.
@@ -244,6 +267,7 @@ class DecisionGroups:
         if self.stream:
             await self.stream.close()
             store_json(arena.root / "preparation.json",self.stream.records)
+            store_json(arena.root / "waits.json",self.stream.waits)
             store_json(arena.root / "train-bank.json",dict(arena.indices))
         await arena.build(self.held)
         # A capture-enabled run also indexes descendants of training episodes.
@@ -274,6 +298,11 @@ class DecisionGroups:
                                 gpu_hours=seconds*devices/3600, hits=hits, n=len(rows), accuracy=hits/len(rows)))
             store_json(arena.root / f"held-{step}.json", rows)
             print("Evaluation", results[-1], flush=True)
+        if self.options.get("router_study"):
+            from .recheck import compare
+            if self.programs:
+                raise ValueError("The paired recheck benchmark requires VisionPolicy")
+            await compare(arena,policy,held,arena.root/"recheck.json",**self.options["router_study"])
         if self.options.get("scale_probe"):
             from .scaling import sweep
             await sweep(arena, policy, list(dict.fromkeys(held[:4]+held[-4:])), f"sweep-{self.nonce}")
@@ -284,12 +313,21 @@ class DecisionGroups:
         self._start()
         asyncio.run_coroutine_threadsafe(self.evaluate(initial, updates), self.loop).result()
 
+    async def _close_arena(self):
+        try:
+            if self.stream:
+                await self.stream.close()
+                store_json(self.arena.root/"preparation.json",self.stream.records)
+                store_json(self.arena.root/"waits.json",self.stream.waits)
+        finally:
+            await self.arena.stack.aclose()
+
     def close(self):
         if self.loop is None:
             return
         try:
             if self.arena is not None:
-                asyncio.run_coroutine_threadsafe(self.arena.stack.aclose(), self.loop).result(timeout=45)
+                asyncio.run_coroutine_threadsafe(self._close_arena(), self.loop).result(timeout=45)
         finally:
             self.loop.call_soon_threadsafe(self.loop.stop)
             self.thread.join()

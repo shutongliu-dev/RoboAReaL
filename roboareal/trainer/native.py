@@ -156,19 +156,22 @@ def load_served_adapter(model, path):
     for name, parameter in parameters.items():
         target = parameter.to_local() if isinstance(parameter, DTensor) else parameter
         source = weights[name]
+        if isinstance(parameter,DTensor) and target.shape != source.shape:
+            from torch.distributed.tensor import distribute_tensor
+            source = distribute_tensor(source.to(target.device),parameter.device_mesh,parameter.placements).to_local()
         if target.shape != source.shape:
             raise ValueError(f"Published adapter tensor shape changed for {name}")
         target.copy_(source)
 
 
-def actor_config(model, model_config, output, microbatches, *, lr=2e-5, **extra):
+def actor_config(model, model_config, output, microbatches, *, lr=2e-5, world_size=1, **extra):
     from areal.api.cli_args import MicroBatchSpec, OptimizerConfig, PPOActorConfig
 
     from .initialize import targets as target_modules
 
     targets = target_modules(model_config.text_config.layer_types)
     return PPOActorConfig(
-        backend="fsdp:d1t1c1", experiment_name="roboareal", trial_name=output.name,
+        backend=f"fsdp:d{world_size}t1c1", experiment_name="roboareal", trial_name=output.name,
         path=model, attn_impl="sdpa", dtype="bfloat16", optimizer_dtype="bfloat16",
         logprobs_chunk_size=128, disable_dropout=True, gradient_checkpointing=True,
         mb_spec=MicroBatchSpec(n_mbs=microbatches), ppo_n_minibatches=1,

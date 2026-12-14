@@ -126,15 +126,17 @@ class Arena:
         self.vla = await self.stack.enter_async_context(SimulatorWorker(command, self.root / "pi05.log", 240))
         await self.vla.exchange(dict(op="ping"))
 
-    def stream(self,seeds,depth):
+    def stream(self,seeds,depth,*,order=None):
         from roboareal.preparation import Lookahead
         async def prepare(pair):
             task,seed = pair
-            async with self.fleet.lease(None) as (_,worker):
+            async with self.fleet.lease(None) as (slot,worker):
+                stream.mark_running(pair,slot)
                 nodes,*_ = await fixture(worker,task,seed,"contact_ready",self.store)
                 self.indices.update({f"{task}/{seed}/{stage}":k for stage,k in nodes.items()})
                 return nodes
-        stream = Lookahead([(task,s) for task in TASKS for s in seeds],prepare,depth).start()
+        keys = [(task,s) for task in TASKS for s in seeds]
+        stream = Lookahead(keys,prepare,depth,order=order).start()
         self.stack.push_async_callback(stream.close)
         return stream
 

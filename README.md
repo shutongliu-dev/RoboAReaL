@@ -29,6 +29,7 @@ While one group explores those choices, workers can prepare the next scene and [
 
 ## 📰 News
 
+- **2026-12-14** · [Distributed training](docs/pipeline-scaling.md) — Live ManiSkill rollouts with two and four FSDP training GPUs, matched replay timings and a replica routing test.
 - **2026-12-14** · [Runtime study](docs/runtime-systems.md) — 512 timed ManiSkill episodes, a simulator failure test and cross-host MuJoCo state migration.
 - **2026-12-14** · [Standalone training](docs/rua-gpu.md) — Qwen3.5-9B training on ManiSkill and a separate Uni-Robot-Agent run with MCP tools and OpenPI.
 
@@ -167,4 +168,4 @@ The reference training pipeline uses AReaL v2.1.1, vLLM and LoRA. It pins a poli
 
 ## Project status
 
-Research prototype. Snapshot support is limited to compatible controllers at completed tool boundaries. Checkpoint transfer has been tested across GPUs on one simulator host with a remote controller. MuJoCo CPU state migration has also been exercised between Windows and Linux. Multi-host GPU training remains unverified. The reference trainer uses a single training rank.
+Research prototype. Snapshot support is limited to compatible controllers at completed tool boundaries. Checkpoint transfer has been tested across GPUs on one simulator host with a remote controller. MuJoCo CPU state migration has also been exercised between Windows and Linux. The default trainer uses one training rank. The [experimental FSDP driver](docs/pipeline-scaling.md) supports multiple training GPUs on one host. Multi-host GPU training remains unverified.

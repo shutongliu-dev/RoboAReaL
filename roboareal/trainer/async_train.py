@@ -236,7 +236,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     replicas = getattr(args, "replica_gpus", [])
     ports = [args.port+j for j in range(len(replicas)+1)]
     endpoints = [f"http://127.0.0.1:{port}" for port in ports]
-    args.router = ReplicaPool(ports)
+    args.router = ReplicaPool(ports, probe_after_s=(args.backend_options or {}).get("probe_after_s", 15.0))
     backend = backend_factory(args, settings, traces)
     args.processor_cache = (args.backend_options or {}).get("processor_cache_gb",0)
     args.max_sequences = (args.backend_options or {}).get("max_sequences",0)

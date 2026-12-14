@@ -1,6 +1,6 @@
 # Standalone robot-agent training
 
-Start with a Linux source checkout and Python 3.11. The core package installs without any model or simulator. The native trainer currently targets a single Qwen3.5 actor rank and a separate vLLM GPU. The ManiSkill recipe uses both devices for rendering.
+Start with a Linux source checkout and Python 3.11. The core package installs without any model or simulator. The default recipe uses one Qwen3.5 actor rank and a separate vLLM GPU. The ManiSkill recipe uses both devices for rendering. For multiple training GPUs on one host, see the [experimental FSDP driver](pipeline-scaling.md#reproduction).
 
 ## Runtime environments
 

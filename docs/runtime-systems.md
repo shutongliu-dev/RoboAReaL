@@ -96,4 +96,4 @@ For migration, install matching MuJoCo, NumPy and msgpack in each worker environ
 python -m recipes.rua.migrate --placements placements.json --output runs/migration --burst
 ```
 
-The current reference trainer runs one actor rank. Cross-host tests cover CPU simulator migration and remote process management. Multi-host GPU inference, distributed training ranks, recovery after controller failure during publication and RUAInfer compatibility need separate validation. The full Uni-Robot-Agent and VLA recipe has [separate measurements](rua-gpu.md).
+This study used one actor rank. A [follow-up study](pipeline-scaling.md) exercised two and four training ranks on one host. Cross-host tests cover CPU simulator migration and remote process management. Multi-host GPU inference and training, recovery after controller failure during publication and RUAInfer compatibility need separate validation. The full Uni-Robot-Agent and VLA recipe has [separate measurements](rua-gpu.md).

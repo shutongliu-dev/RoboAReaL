@@ -34,6 +34,10 @@ class Uniform:
             probabilities=self.target,
         )
 
+    def preview(self, seed):
+        """Pure forecast. Sampling plugins that depend on feedback must not use this shortcut."""
+        return self.propose(seed)["state"]
+
     def observe(self, state, rewards, successes, seconds):
         self.draws[state] += len(rewards)
 

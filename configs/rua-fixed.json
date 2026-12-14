@@ -1,0 +1,5 @@
+{
+  "adaptive": false,
+  "fork": true,
+  "physics": "cpu"
+}

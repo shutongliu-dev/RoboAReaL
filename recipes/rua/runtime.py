@@ -1,0 +1,220 @@
+"""Multi-task, GPU-physics implementation of the generic state and execution contracts."""
+import asyncio
+from contextlib import AsyncExitStack
+import hashlib
+import math
+import sys
+from pathlib import Path
+import time
+
+from roboareal.backends.worker import SimulatorWorker, worker_command
+from roboareal.execution import ExecutionDAG, Fleet
+from roboareal.states import StateStore
+
+TASKS = ("PushCube-v1", "PullCube-v1")
+PYTHON = sys.executable
+
+
+async def fixture(worker, task, seed, stage, store=None):
+    """Controlled setup only. No simulator object/goal coordinates enter the prompt."""
+    initial = await worker.exchange(dict(op="reset", task=task, seed=seed))
+    anchor = initial["fixture"]
+    context, tools = [], {"pending": False, "aperture": "closed"}
+    parent = None
+    result = {}
+    for i, (height, steps, name) in enumerate(((.125, 11, "hover"), (0, 10, "contact_ready"))):
+        target = [*anchor[:2], anchor[2]+height]
+        step = await worker.exchange(dict(op="execute", target=target, speed=.85, steps=steps))
+        if step["terminal"]:
+            raise ValueError("Fixture unexpectedly terminated")
+        context.append({"tool": name, "ok": True})
+        tools["last_command"] = name
+        tools["tcp"] = step["tcp"]
+        if store is not None:
+            state = await worker.exchange({"op": "snapshot"})
+            parent = store.save(**state, node=name, context=context, tools=tools,
+                                rng={"policy_seed": seed}, parent=parent)
+            result[name] = parent
+        if stage == name:
+            break
+    return result, tools, context, initial
+
+
+async def compile_tool(action):
+    # Finite, sandbox-free CaP primitives. No arbitrary code is evaluated.
+    return {"A": (1., 0.), "B": (-1., 0.), "C": (0., -1.)}.get(action, (0., 0.))
+
+
+async def plan_motion(direction, tcp):
+    dx, dz = direction
+    goal = list(tcp)
+    goal[0] += .21 * dx
+    if dz:
+        goal[2] = .03
+    distance = math.dist(tcp, goal)
+    return dict(op="execute", target=goal, speed=.85 if dz else .52,
+                steps=min(20, max(2, math.ceil(distance / .012))))  # bounded Cartesian stroke
+
+
+class Arena:
+    def __init__(self, root, args, *, adaptive=True):
+        self.root, self.args = Path(root), args
+        self.root.mkdir(exist_ok=True, parents=True)
+        self.store = StateStore(self.root / "states")
+        self.stack = AsyncExitStack()
+        self.headless = bool(getattr(args, "cpu_workers", None))
+        self.nodes = getattr(args, "nodes", None) or [
+            dict(host=args.worker_host, root=args.worker_root, python=args.maniskill_python, gpu=gpu)
+            for gpu in args.render_gpus]
+        n = len(self.nodes)
+        self.devices = [f"gpu:{node.get('host') or 'local'}:{node['gpu']}" for node in self.nodes]
+        if not n or any(node.get("host") and not node.get("root") for node in self.nodes):
+            raise ValueError("Remote workers require a checkout path")
+        if self.headless:
+            self.devices = [f"cpu-worker:{i}" for i in range(n)]
+        self.capacity = dict(physics=n, render=n, vlm=n, cap=n, motion=n, transfer=n, vla=1)
+        if self.headless:
+            self.capacity["observe_state"] = n
+        self.vla = None
+        for device in self.devices:
+            self.capacity[device] = 1
+        self.graph = ExecutionDAG(self.capacity, trace=self.root / "events.jsonl", adaptive=adaptive)
+        self.indices = {}
+
+    async def __aenter__(self):
+        try:
+            workers = []
+            for i, node in enumerate(self.nodes):
+                command = worker_command(node.get("python", self.args.maniskill_python),
+                                         node.get("root") or Path(__file__).resolve().parents[2],
+                                         "recipes.rua.worker", gpu="" if self.headless else node["gpu"], host=node.get("host"),
+                                         arguments=(["--cpu"] if getattr(self.args, "physics", "cuda") == "cpu" else [])
+                                         + (["--headless"] if self.headless else [])
+                                         + (["--pose"] if getattr(self.args, "pose", False) else []))
+                worker = SimulatorWorker(command, self.root / f"worker-{i}.log", self.args.episode_timeout)
+                workers.append(await self.stack.enter_async_context(worker))
+            self.fleet = Fleet(workers)
+            return self
+        except BaseException:
+            await self.stack.aclose()
+            raise
+
+    async def __aexit__(self, *exc):
+        await self.stack.aclose()
+
+    async def connect_pi05(self, *, python, gpu, source, checkpoint):
+        if not getattr(self.args, "pose", False):
+            raise ValueError("The ManiSkill PI05 checkpoint requires pd_ee_delta_pose")
+        command = worker_command(python, Path(__file__).resolve().parents[2], "recipes.rua.pi05",
+                                 gpu=gpu, arguments=["--source", source, "--checkpoint", checkpoint])
+        self.vla = await self.stack.enter_async_context(SimulatorWorker(command, self.root / "pi05.log", 240))
+        await self.vla.exchange(dict(op="ping"))
+
+    async def build(self, seeds):
+        # Compile a small bank of decisions; both nodes share one physical execution.
+        for task in TASKS:
+            for start in range(0, len(seeds), len(self.fleet.workers)):
+                part = seeds[start:start+len(self.fleet.workers)]
+                results = await asyncio.gather(*(fixture(w, task, s, "contact_ready", self.store)
+                    for w, s in zip(self.fleet.workers, part)))
+                for seed, (nodes, _, _, _) in zip(part, results):
+                    for stage, key in nodes.items():
+                        self.indices[f"{task}/{seed}/{stage}"] = key
+        return self.indices
+
+    async def branch(self, state, identity, seed, policy, *, fork=True, required=None, horizon=2, capture=False):
+        if self.headless and not getattr(policy, "state_only", False):
+            raise ValueError("This policy needs rendered images")
+        key = self.indices[state]
+        task, reset_seed, stage = state.split("/")
+        fork = fork and self.store.allowed(key)
+        graph = self.graph
+        start = time.monotonic()
+        async with self.fleet.lease(key, migration_s=graph.estimate("transfer"),
+                                    adaptive=graph.adaptive, required=required) as (i, w):
+            slot = self.devices[i]
+            def submit(suffix, kind, fn, deps=(), hardware=False):
+                resources = {kind: 1}
+                if hardware:
+                    resources[slot] = 1
+                name = identity + "/" + suffix
+                graph.submit(name, kind, fn, depends=deps, resources=resources, worker=i)
+                return name
+
+            async def load():
+                if fork:
+                    frame, ack = await self.store.restore(w, key, branch_seed=seed,
+                                                         cached=self.fleet.resident.get(i) == key)
+                    self.fleet.resident[i] = key
+                    return frame["tools"], frame["context"], ack
+                stored = self.store.load(key)
+                _, tools, context, initial = await fixture(w, task, int(reset_seed), stored["tools"].get("origin", stage))
+                for cmd in stored["tools"].get("commands", []):
+                    replay = await w.exchange(cmd)
+                    if replay["terminal"]:
+                        raise ValueError("Replayed prefix became terminal before the decision")
+                if "commands" in stored["tools"]:
+                    tools, context = stored["tools"], stored["context"]
+                    tools["tcp"] = replay["tcp"]
+                return tools, context, initial
+
+            previous = submit("restore", "transfer" if fork else "physics", load, hardware=True)
+            tools, context, ack = await graph.tasks[previous]
+            actions, traces, images, decisions = [], [], [], []
+            parent = key
+            for t in range(horizon):
+                observation = "observe_state" if self.headless else "render"
+                async def render(_):
+                    return await w.exchange(dict(op=observation))
+
+                async def decide(obs):
+                    if not self.headless:
+                        images.append(hashlib.sha256(obs["image"].encode()).hexdigest())
+                    return await policy(identity, seed+t, t, obs, context)
+
+                async def compile_action(reply):
+                    return await compile_tool(reply[0])
+
+                async def planning(direction, obs):
+                    return await plan_motion(direction, obs["tcp"])
+
+                async def execute(cmd):
+                    return await w.exchange(cmd)
+
+                obs = submit(f"{t}/{observation}", observation, render, [previous], True)
+                decision = submit(f"{t}/decide", getattr(policy, "resource", "vlm"), decide, [obs])
+                selected, trace = await graph.tasks[decision]
+                if selected == "D" and self.vla is not None:
+                    async def predict(_, observation):
+                        return await self.vla.exchange(dict(op="infer", seed=seed+t, observation=observation))
+                    plan = submit(f"{t}/pi05", "vla", predict, [decision, obs])
+                else:
+                    action = submit(f"{t}/compile", "cap", compile_action, [decision])
+                    plan = submit(f"{t}/plan", "motion", planning, [action, obs])
+                previous = submit(f"{t}/execute", "physics", execute, [plan], True)
+                outcome = await graph.tasks[previous]
+                actions.append(selected)
+                traces.append(trace)
+                context.append({"tool": selected, "ok": selected in ("A", "B", "C") or
+                                (selected == "D" and self.vla is not None)})
+                tools.update(tcp=outcome["tcp"], last_command=selected)
+                if outcome["terminal"]:
+                    break
+                if capture:
+                    tools.setdefault("origin", stage)
+                    tools.setdefault("commands", []).append(graph.tasks[plan].result())
+                    async def checkpoint(_):
+                        return await w.exchange({"op": "snapshot"})
+                    previous = submit(f"{t}/snapshot", "transfer", checkpoint, [previous], True)
+                    snapshot = await graph.tasks[previous]
+                    parent = self.store.save(**snapshot, node=f"{identity}-{t}", context=context, tools=tools,
+                                             rng={"policy_seed": seed+t+1}, parent=parent)
+                    label = f"{task}/{reset_seed}/{parent}"
+                    self.indices[label] = parent
+                    decisions.append(label)
+            return dict(identity=identity, case=state, state_key=key, worker=i, host=ack["host"],
+                        pid=ack["pid"], pci=ack["pci"], restore_error=ack.get("max_abs"), turns=traces,
+                        context=context, tools=tools, actions=actions, task_success=outcome["success"],
+                        decisions=decisions, fork=fork,
+                        reward=float(outcome["success"]), dense=outcome["reward"], elapsed=outcome["elapsed"],
+                        image_digests=images, seconds=time.monotonic()-start)

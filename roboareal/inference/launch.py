@@ -1,0 +1,69 @@
+"""Launch one loopback-only vLLM service for a training run."""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+from urllib.error import URLError
+
+from roboareal.backends import child_guard
+from roboareal.backends.publication import verify_model_path
+
+
+def distributed_launch_keys(env):
+    return {key for key in env if key in {"RANK", "LOCAL_RANK", "GROUP_RANK", "ROLE_RANK", "WORLD_SIZE",
+                                           "LOCAL_WORLD_SIZE", "GROUP_WORLD_SIZE", "ROLE_WORLD_SIZE",
+                                           "MASTER_ADDR", "MASTER_PORT", "AREAL_SPMD_MODE"}
+            or key.startswith("TORCHELASTIC_")}
+
+
+def server_command(args, binding):
+    return [sys.executable, "-m", "roboareal.inference.recorder",
+            "--host", "127.0.0.1", "--port", str(args.port), "--model", str(args.model),
+            "--served-model-name", "roboareal-base", "--enable-lora",
+            "--lora-modules", binding["alias"] + "=" + binding["adapter"],
+            "--max-loras", "1", "--max-cpu-loras", str(max(4, args.max_lag + 2)),
+            "--gpu-memory-utilization", str(args.memory_fraction),
+            "--max-model-len", str(args.max_model_len), "--mm-processor-cache-gb", "0",
+            "--generation-config", "vllm", "--dtype", "bfloat16", "--enforce-eager"]
+
+
+@contextmanager
+def serve_policy(args, logs, traces, registry, binding):
+    env = os.environ.copy()
+    for name in distributed_launch_keys(env):
+        del env[name]
+    env.update(CUDA_VISIBLE_DEVICES=str(args.policy_gpu), ROBOAREAL_POLICY_REGISTRY=str(registry),
+               ROBOAREAL_TRACES=str(traces), VLLM_SERVER_DEV_MODE="1",
+               VLLM_ALLOW_RUNTIME_LORA_UPDATING="1")
+    command = server_command(args, binding)
+    if sys.platform.startswith("linux"):
+        command = [sys.executable, child_guard.__file__, str(os.getpid()), *command]
+    log = logs / "policy.log"
+    endpoint = f"http://127.0.0.1:{args.port}"
+    with log.open("wb") as stream:
+        proc = subprocess.Popen(command, env=env, start_new_session=True,
+                                stdout=stream, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + args.startup_timeout
+            while True:
+                if proc.poll() is not None:
+                    raise RuntimeError(f"Policy server exited, see {log}")
+                try:
+                    verify_model_path(endpoint, binding["alias"], Path(binding["adapter"]))
+                    break
+                except (URLError, TimeoutError):
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Policy server failed to start, see {log}")
+                    time.sleep(1)
+            yield
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()

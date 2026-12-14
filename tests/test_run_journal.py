@@ -1,0 +1,116 @@
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from roboareal.backends import child_guard
+from roboareal.backends.journal import RunJournal
+from roboareal.backends.publication import binding_path, make_binding, store_json
+from roboareal.backends.run_report import prune_candidates
+from roboareal.backends.worker import worker_command
+
+
+class JournalTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        self.journal = RunJournal(self.root)
+        self.config = {"max_lag": 1}
+        self.initial = make_binding("roboareal-v5", 5, "a" * 64, self.root)
+        self.journal.initialize(self.initial, self.config)
+
+    def stage(self, revision, previous, group):
+        weights = self.journal.registry / "weights" / f"weight_update_v{revision}"
+        weights.mkdir(parents=True)
+        entry = make_binding(f"roboareal-v{revision}", revision, f"{revision:x}" * 64, weights)
+        store_json(binding_path(self.journal.registry, entry["alias"]), entry, immutable=True)
+        directory = self.journal.checkpoint(revision)
+        (directory / "adapter").mkdir(parents=True)
+        store_json(directory / "native-update.json", {"group": group, "parameter_sha256_after": entry["weight_sha256"],
+                                                       "publication": {"previous": previous, "active": entry}})
+        return entry
+
+    def commit(self, entry):
+        store_json(self.journal.registry / "active.json", {"alias": entry["alias"]})
+
+    def admit(self, group, binding, *, ready=False):
+        directory = self.journal.groups / f"{group:04d}"
+        directory.mkdir(parents=True)
+        store_json(directory / "admission.json", {"group": group, "policy": binding})
+        if ready:
+            store_json(directory / "rollouts.json", {"group": group})
+
+    def test_resume_skips_committed_work_and_archives_uncommitted_publication(self):
+        self.admit(0, self.initial, ready=True)
+        self.admit(1, self.initial, ready=True)
+        staged = self.stage(6, self.initial, 0)
+        initial, active, history = self.journal.recover(self.config)
+        self.assertEqual((initial, active, history), (self.initial, self.initial, []))
+        self.assertFalse(Path(staged["adapter"]).exists())
+        self.assertEqual(len(list((self.root / "interrupted").glob("*/v6/native-update.json"))), 1)
+        self.assertEqual(self.journal.backlog(set(), 5, 1), ([0, 1], 2))
+
+        published = self.stage(6, self.initial, 0)
+        self.commit(published)
+        self.admit(2, published)
+        _, active, history = self.journal.recover(self.config)
+        self.assertEqual(active, published)
+        self.assertEqual(self.journal.backlog({row["group"] for row in history}, 6, 1), ([1, 2], 3))
+        bad = self.stage(7, published, 0)
+        self.commit(bad)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.journal.recover(self.config)
+
+    def test_pruning_protects_current_and_admissible_old_weights(self):
+        v6 = self.stage(6, self.initial, 0)
+        v7 = self.stage(7, v6, 1)
+        v8 = self.stage(8, v7, 2)
+        self.commit(v8)
+        self.assertEqual(set(prune_candidates(self.journal, 1)),
+                         {self.journal.checkpoint(6) / "adapter", Path(v6["adapter"])})
+        self.assertFalse(prune_candidates(self.journal, 3))
+
+    def test_ssh_command_uses_worker_host_paths(self):
+        command = worker_command("/env/bin/python", "/srv/RoboAReaL Work", "recipes.maniskill.worker",
+                                 gpu=3, host="worker", arguments=("--seed", 17))
+        self.assertEqual(command[-2], "worker")
+        self.assertIn("'PYTHONPATH=/srv/RoboAReaL Work'", command[-1])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux parent-death signaling")
+    def test_owned_worker_stops_when_launcher_is_killed(self):
+        ready, stopped = self.root / "ready", self.root / "stopped"
+        worker = """
+import signal, sys, time
+from pathlib import Path
+def stop(*args):
+    Path(sys.argv[2]).touch()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+Path(sys.argv[1]).touch()
+time.sleep(10)
+"""
+        launcher = """
+import os, subprocess, sys
+subprocess.Popen([sys.executable, sys.argv[1], str(os.getpid()), sys.executable,
+                  '-c', sys.argv[2], sys.argv[3], sys.argv[4]], start_new_session=True).wait()
+"""
+        process = subprocess.Popen([sys.executable, "-c", launcher, child_guard.__file__, worker,
+                                    str(ready), str(stopped)])
+        try:
+            deadline = time.monotonic() + 4
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(ready.exists())
+            process.kill()
+            process.wait(timeout=3)
+            deadline = time.monotonic() + 4
+            while not stopped.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(stopped.exists())
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()

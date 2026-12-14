@@ -1,0 +1,6 @@
+{
+  "adaptive": true,
+  "coverage": 0.60,
+  "fork": true,
+  "physics": "cpu"
+}

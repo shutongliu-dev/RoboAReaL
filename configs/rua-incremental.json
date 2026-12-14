@@ -1,0 +1,6 @@
+{
+  "priority": false,
+  "incremental": true,
+  "fork": true,
+  "physics": "cpu"
+}

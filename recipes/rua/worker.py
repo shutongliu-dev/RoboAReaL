@@ -1,0 +1,185 @@
+"""One persistent ManiSkill process, JSON transport, GPU PhysX and separate rendering."""
+import base64
+import io
+import json
+import os
+import random
+import socket
+import sys
+
+from roboareal.states import validate
+
+
+def main():
+    wire = os.fdopen(os.dup(1), "w", buffering=1)
+    os.dup2(2, 1)
+    import gymnasium as gym
+    import mani_skill.envs
+    import numpy as np
+    from PIL import Image
+    import torch
+
+    envs = {}
+    cache = {}
+    native = "--pose" in sys.argv
+    headless = "--headless" in sys.argv
+    if headless and (native or "--cpu" not in sys.argv):
+        raise ValueError("Headless workers require CPU physics and a state-only policy")
+    mode = "pd_ee_delta_pose" if native else "pd_ee_delta_pos"
+    sim = "cpu" if "--cpu" in sys.argv else "physx_cuda:0"
+    current = None
+
+    def select(task):
+        if task not in ("PushCube-v1", "PullCube-v1"):
+            raise ValueError("Unsupported task")
+        if task not in envs:
+            envs[task] = gym.make(task, obs_mode="rgb" if native else "state", control_mode=mode, sim_backend=sim,
+                                  sensor_configs={"width":512, "height":512},
+                                  render_backend="none" if headless else "cuda:0",
+                                  render_mode=None if headless else "rgb_array", enhanced_determinism=True,
+                                  human_render_camera_configs={"width": 256, "height": 256}).unwrapped
+        return envs[task]
+
+    def numpy_rng(rng):
+        name, data, pos, has_gauss, cached = rng.get_state()
+        return [name, data.tolist(), pos, has_gauss, cached]
+
+    def encode_tensor(x):
+        return base64.b64encode(x.cpu().numpy().tobytes()).decode()
+
+    def decode_tensor(s):
+        return torch.from_numpy(np.frombuffer(base64.b64decode(s), dtype=np.uint8).copy())
+
+    def snapshot():
+        if env.agent.get_controller_state():
+            raise ValueError("Controller needs its own state codec")
+        return dict(seed=seed, vector=env.get_state().cpu().tolist(), elapsed=int(env.elapsed_steps.item()),
+                    terminal=terminal, reward=reward, rng={
+                        "python": random.getstate(), "numpy": numpy_rng(np.random),
+                        "env": numpy_rng(env._episode_rng), "main": numpy_rng(env._main_rng),
+                        "torch": encode_tensor(torch.get_rng_state()),
+                        "cuda": None if headless else encode_tensor(torch.cuda.get_rng_state())})
+
+    def restore(s):
+        env.reset(seed=s["seed"])
+        vector = torch.tensor(s["vector"], dtype=torch.float32, device=env.device)
+        if vector.shape != env.get_state().shape or not torch.isfinite(vector).all():
+            raise ValueError("Bad physical state")
+        env.set_state(vector)
+        env._elapsed_steps.fill_(s["elapsed"])
+        rng = s["rng"]
+        version, values, gaussian = rng["python"]
+        random.setstate((version, tuple(values), gaussian))
+        for generator, key in [(np.random, "numpy"), (env._episode_rng, "env"), (env._main_rng, "main")]:
+            name, values, *rest = rng[key]
+            generator.set_state((name, np.array(values, dtype=np.uint32), *rest))
+        torch.set_rng_state(decode_tensor(rng["torch"]))
+        if not headless:
+            torch.cuda.set_rng_state(decode_tensor(rng["cuda"]))
+        delta = float((env.get_state() - vector).abs().max().item())
+        if not delta <= 2e-5 or int(env.elapsed_steps.item()) != s["elapsed"]:
+            raise ValueError(f"State verification failed: {delta}")
+        return delta
+
+    def tcp():
+        return env.agent.tcp.pose.p[0].cpu().numpy()
+
+    try:
+        for line in sys.stdin:
+            cmd = json.loads(line)
+            op = cmd["op"]
+            if op in ("restore", "reset"):
+                if op == "restore":
+                    frame = cmd.get("state") or cache[cmd["key"]]
+                    validate(frame, cmd["key"])
+                    cache[cmd["key"]] = frame
+                    if len(cache) > 16:
+                        del cache[next(iter(cache))]
+                    task = frame["contract"]["task"]
+                else:
+                    task = cmd["task"]
+                env = select(task)
+                current = task
+                contract = dict(task=task, backend="mani_skill", version=getattr(mani_skill, "__version__", "unknown"),
+                                controller=mode, physics=sim, hz=env.control_freq,
+                                sim_hz=env.sim_freq, robot=str(env.agent.uid), codec=1)
+                if headless:
+                    contract["observation"] = "tcp_only"
+                terminal = success = False
+                if op == "restore":
+                    if contract != frame["contract"]:
+                        raise ValueError("Incompatible state contract")
+                    state = frame["physical"]
+                    seed, reward = state["seed"], state["reward"]
+                    delta = restore(state)
+                    result = dict(key=cmd["key"], max_abs=delta, verified=True)
+                else:
+                    seed, reward = cmd["seed"], 0.
+                    random.seed(seed)
+                    np.random.seed(seed)
+                    torch.manual_seed(seed)
+                    env.reset(seed=seed)
+                    # Only the scripted reset fixture sees scene geometry.
+                    sign = 1 if task == "PushCube-v1" else -1
+                    anchor = env.obj.pose.p[0].cpu().numpy() + np.array([-sign*.065, 0., .01])
+                    result = dict(fixture=anchor.tolist())
+                result.update(contract=contract, host=socket.gethostname(), pid=os.getpid(),
+                              pci=None if headless else env._render_device.pci_string, tcp=tcp().tolist())
+            elif current is None:
+                raise ValueError("Missing reset")
+            elif op == "snapshot":
+                result = dict(physical=snapshot(), contract=contract)
+            elif op == "observe_state" and headless:
+                result = dict(tcp=tcp().tolist())
+            elif op == "render" and not headless:
+                rgb = env.render()[0].cpu().numpy()
+                stream = io.BytesIO()
+                Image.fromarray(rgb).save(stream, format="JPEG", quality=90)
+                result = dict(image=base64.b64encode(stream.getvalue()).decode(), tcp=tcp().tolist())
+                if native:
+                    obs = env.get_obs()
+                    rgb = obs["sensor_data"]["base_camera"]["rgb"][0].cpu().numpy()
+                    result.update(base=base64.b64encode(rgb.tobytes()).decode(),
+                                  qpos=obs["agent"]["qpos"][0].tolist(), task=current)
+            elif op == "chunk":
+                actions = np.array(cmd["actions"], dtype=np.float32)
+                if not native or terminal or actions.shape != (10,7) or not np.isfinite(actions).all():
+                    raise ValueError("Invalid native action or episode state")
+                for i, action in enumerate(actions):
+                    _, r, done, truncated, info = env.step(action)
+                    success = bool(info["success"].item())
+                    terminal = bool(done.item() or truncated.item() or success or env.elapsed_steps.item() >= 50)
+                    reward += float(r.item())
+                    if terminal:
+                        break
+                result = dict(success=success, terminal=terminal, reward=reward, tcp=tcp().tolist(),
+                              count=i+1, elapsed=int(env.elapsed_steps.item()))
+            elif op == "execute":
+                if terminal:
+                    raise ValueError("No action allowed after termination")
+                target = np.array(cmd["target"], dtype=np.float32)
+                speed = cmd["speed"]
+                if target.shape != (3,) or not np.isfinite(target).all() or not 0 < speed <= 1 or not 1 <= cmd["steps"] <= 40:
+                    raise ValueError("Invalid motion")
+                for i in range(cmd["steps"]):
+                    action = np.r_[np.clip((target - tcp()) / .055, -speed, speed), -1].astype(np.float32)
+                    if native:
+                        action = np.r_[action[:3], np.zeros(3), action[3]].astype(np.float32)
+                    _, r, done, truncated, info = env.step(action)
+                    success = bool(info["success"].item())
+                    terminal = bool(done.item() or truncated.item() or success or env.elapsed_steps.item() >= 50)
+                    reward += float(r.item())
+                    if terminal:
+                        break
+                result = dict(success=success, terminal=terminal, reward=reward, tcp=tcp().tolist(),
+                              count=i+1, elapsed=int(env.elapsed_steps.item()))
+            else:
+                raise ValueError("Unknown request")
+            wire.write(json.dumps(result, allow_nan=False) + "\n")
+    finally:
+        for item in envs.values():
+            item.close()
+
+
+if __name__ == "__main__":
+    main()

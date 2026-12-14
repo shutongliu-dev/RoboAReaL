@@ -1,0 +1,129 @@
+"""Version-pinned rollout groups for AReaL's asynchronous workflow queue."""
+
+import asyncio
+import math
+import subprocess
+import time
+from collections import deque
+from itertools import count
+from queue import Queue
+from threading import Event, Lock
+
+from areal.api.workflow_api import RolloutWorkflow
+from areal.infra.workflow_executor import WorkflowContractError
+
+from roboareal.backends.journal import read_json
+from roboareal.backends.publication import active_binding, store_json
+from roboareal.interfaces import RolloutGroupBackend
+
+
+def policy_lag(current, behavior):
+    if behavior < 0 or behavior > current:
+        raise ValueError(f"Invalid behavior revision {behavior} for active revision {current}")
+    return current - behavior
+
+
+def reject_ready_group(manager):
+    # AReaL already counted this result as accepted. Return capacity when it
+    # expires in the ready queue after the completion filter accepted it.
+    with manager.lock:
+        manager.rollout_stat.accepted -= 1
+        manager.rollout_stat.rejected += 1
+
+
+class RolloutGroups(RolloutWorkflow):
+    def __init__(self, args, registry, pool, *, backend: RolloutGroupBackend, backlog=((), 0), budget=None):
+        self.args = args
+        self.registry = registry
+        self.pool = pool
+        pending, next_id = backlog
+        self.pending = deque(pending)
+        self.ids = count(next_id)
+        self.backend = backend
+        self.budget = budget
+        self.reserved = set()
+        self.lock = Lock()
+        self.stopping = Event()
+        self.slots = Queue()
+        for gpu in args.render_gpus:
+            self.slots.put(gpu)
+
+    def has_capacity(self):
+        with self.lock:
+            return not self.stopping.is_set() and (self.budget is None or len(self.reserved) < self.budget)
+
+    async def arun_episode(self, engine, data):
+        # AReaL may ask for another group while the last optimizer step is
+        # still running. Reserve only enough groups for the remaining steps.
+        while not self.stopping.is_set():
+            with self.lock:
+                if self.budget is None or len(self.reserved) < self.budget:
+                    resuming = bool(self.pending)
+                    group_id = self.pending.popleft() if resuming else next(self.ids)
+                    self.reserved.add(group_id)
+                    break
+            await asyncio.sleep(.05)
+        else:
+            return None
+        if group_id >= self.args.max_groups:
+            raise WorkflowContractError("Rollout group budget exhausted before training completed")
+        output = self.args.output / "groups" / f"{group_id:04d}"
+        finished = output / "rollouts.json"
+        if resuming:
+            if finished.exists():
+                return read_json(finished)
+            admission = read_json(output / "admission.json")
+        else:
+            output.mkdir(parents=True)
+            admission = {"group": group_id, "policy": active_binding(self.registry), "admitted_ns": time.time_ns()}
+            store_json(output / "admission.json", admission)
+        binding = admission["policy"]
+        if policy_lag(active_binding(self.registry)["revision"], binding["revision"]) > self.args.max_lag:
+            store_json(output / "discard.json", {"reason": "stale_before_sampling", "checked_ns": time.time_ns()})
+            with self.lock:
+                self.reserved.discard(group_id)
+            return None
+        try:
+            rows = await self.backend(group_id, binding, output, self.slots, self.pool)
+            rewards = [row["reward"] for row in rows]
+            variable = getattr(self.backend, "incremental_pairs", False) is True
+            if ((len(rows) not in (2, 4) if variable else len(rows) != self.args.group_size)
+                    or len({row["identity"] for row in rows}) != len(rows)
+                    or not all(math.isfinite(reward) for reward in rewards)
+                    or any(row["policy_version"] != binding["weight_sha256"][:16] for row in rows)):
+                raise ValueError("Rollout backend returned an invalid or mixed-policy group")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            with self.lock:
+                self.reserved.discard(group_id)
+            store_json(output / "completion.json", {"accepted": False, "reason": "worker_unavailable",
+                                                     "checked_ns": time.time_ns(), "error": str(error)})
+            return None
+        except Exception as error:
+            raise WorkflowContractError(f"Rollout group {group_id} failed: {error}") from error
+        result = {**admission, "completed_ns": time.time_ns(), "episodes": rows, "rewards": rewards}
+        store_json(finished, result)
+        return result
+
+    def check(self, result, phase):
+        current = active_binding(self.registry)["revision"]
+        age = policy_lag(current, result["policy"]["revision"])
+        reason = None
+        if age > self.args.max_lag:
+            reason = "stale"
+        elif max(result["rewards"]) == min(result["rewards"]):
+            reason = "equal_rewards"
+        elif getattr(self.backend, "incremental_pairs", False) is True:
+            from roboareal.allocation import corrected_advantages
+            if not any(corrected_advantages(result["episodes"]).values()):
+                reason = "equal_pairs"
+        record = {"phase": phase, "group": result["group"], "active_revision": current,
+                  "behavior_revision": result["policy"]["revision"], "lag": age,
+                  "accepted": reason is None, "reason": reason, "checked_ns": time.time_ns()}
+        store_json(self.args.output / "groups" / f"{result['group']:04d}" / f"{phase}.json", record)
+        if reason:
+            with self.lock:
+                self.reserved.discard(result["group"])
+        return record
+
+    def accept(self, result):
+        return self.check(result, "completion")["accepted"]

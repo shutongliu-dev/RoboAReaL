@@ -1,0 +1,106 @@
+"""Request-local trace recording for vLLM's non-streaming OpenAI chat API."""
+from contextvars import ContextVar
+import math
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+import time
+
+from roboareal.backends.publication import read_binding
+
+
+def extract_input(engine_input):
+    ids = list(engine_input["prompt_token_ids"])
+    layout = engine_input.get("mm_placeholders") or {}
+    if set(layout) - {"image"}:
+        raise ValueError("Expected text and images only")
+    spans = [[int(p.offset), int(p.length)] for p in layout.get("image", [])]
+    kwargs = engine_input.get("mm_kwargs")
+    tensors = kwargs.get_data(device="cpu") if kwargs else {}
+    if set(tensors) != ({"pixel_values", "image_grid_thw"} if spans else set()):
+        raise ValueError("Incomplete image tensors. Disable multimodal processor caching")
+    return dict(prompt_ids=ids, vision_layout={"image": spans},
+                vision={k: v.detach().cpu().clone() for k, v in tensors.items()})
+
+
+def record_response(root, entry, trace, response):
+    import torch
+
+    if response.model != entry["alias"] or len(response.choices) != 1:
+        raise ValueError("Expected one completion from the pinned adapter")
+    if response.prompt_token_ids != trace["prompt_ids"]:
+        raise ValueError("Rendered and served prompt tokens differ")
+    choice = response.choices[0]
+    ids = list(choice.token_ids or ())
+    logps = [float(row.logprob) for row in choice.logprobs.content]
+    if not ids or len(logps) != len(ids) or not all(map(math.isfinite, logps)):
+        raise ValueError("Expected one finite log probability per generated token")
+    trace.update(response_ids=ids, old_logps=logps, finish_reason=choice.finish_reason,
+                 policy_version=entry["weight_sha256"][:16], policy_revision=entry["revision"],
+                 model_alias=entry["alias"], completed_at_ns=time.time_ns())
+    destination = root / (trace["request_id"] + ".pt")
+    with NamedTemporaryFile(dir=root, delete=False) as output:
+        tmp = Path(output.name)
+        try:
+            torch.save(trace, output)
+            output.flush()
+            os.fsync(output.fileno())
+            output.close()
+            destination.hardlink_to(tmp)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def install(chat, registry, traces):
+    """Instrument only the policy server process. Concurrent requests keep separate captures."""
+    original_render, original_complete = chat.render_chat_request, chat.create_chat_completion
+    active = ContextVar("roboareal_request", default=None)
+
+    async def render(self, request):
+        rendered = await original_render(self, request)
+        trace = active.get()
+        if trace is not None and isinstance(rendered, tuple):
+            _, inputs = rendered
+            if len(inputs) != 1:
+                raise ValueError("Exactly one rendered prompt required")
+            trace.update(extract_input(inputs[0]))
+        return rendered
+
+    async def complete(self, request, raw_request=None):
+        name = request.request_id
+        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,200}", name):
+            raise ValueError("Invalid trace identifier")
+        if request.stream or not request.return_token_ids or not request.logprobs or request.top_logprobs is None:
+            raise ValueError("Collect non-streaming token IDs and log probabilities")
+        entry = read_binding(registry, request.model)
+        trace = dict(request_id=name, captured_at_ns=time.time_ns())
+        token = active.set(trace)
+        try:
+            response = await original_complete(self, request, raw_request)
+            if getattr(response, "choices", None):
+                record_response(traces, entry, trace, response)
+            return response
+        finally:
+            active.reset(token)
+
+    chat.render_chat_request = render
+    chat.create_chat_completion = complete
+
+
+def main():
+    import uvloop
+    from vllm.entrypoints.openai import api_server
+    from vllm.entrypoints.openai.chat_completion.serving import OpenAIServingChat
+
+    api_server.cli_env_setup()
+    parser = api_server.make_arg_parser(api_server.FlexibleArgumentParser())
+    args = parser.parse_args()
+    api_server.validate_parsed_serve_args(args)
+    install(OpenAIServingChat, Path(os.environ["ROBOAREAL_POLICY_REGISTRY"]),
+            Path(os.environ["ROBOAREAL_TRACES"]))
+    uvloop.run(api_server.run_server(args))
+
+
+if __name__ == "__main__":
+    main()

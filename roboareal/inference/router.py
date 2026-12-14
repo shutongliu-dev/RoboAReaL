@@ -5,6 +5,10 @@ import threading
 import time
 
 
+class StalePolicyError(ValueError):
+    """The caller asked for a policy alias that has been retired."""
+
+
 class ReplicaPool:
     def __init__(self, ports, *, probe_after_s=15.0):
         if probe_after_s is not None and probe_after_s <= 0:
@@ -13,9 +17,14 @@ class ReplicaPool:
         self.last_completion = {}
         if not ports or len(ports) != len(set(ports)):
             raise ValueError("Expected distinct inference ports")
-        self.lock = threading.Lock()
+        self.lock = threading.Condition()
         self.disabled = set()
         self.bindings = {}
+        # Full-weight in-place publication retires an alias while the single
+        # resident model is rewritten. No lease may enter after retirement, and
+        # the publisher waits for already-leased calls before the overwrite.
+        self.retired = {}
+        self.active_leases = {}
         self.cooldown = {}
         self.samples = {p: [] for p in ports}
         self.services = {port: dict(pending=0, calls=0, failures=0, latency=0.0) for port in ports}
@@ -24,10 +33,37 @@ class ReplicaPool:
         with self.lock:
             if port not in self.services or not alias or not digest:
                 raise ValueError("Unknown endpoint or missing binding")
+            if alias in self.retired:
+                raise StalePolicyError(f"Policy alias {alias!r} is retired")
             previous = self.bindings.setdefault(alias, (digest, set()))
             if previous[0] != digest:
                 raise ValueError("Policy alias collision")
             previous[1].add(port)
+
+    def retire(self, alias, digest, *, timeout=30.0):
+        """Invalidate an alias and wait for its already-leased requests to finish.
+
+        This is a one-way fence: lease/admit calls fail immediately; the caller
+        can overwrite the backend only after this method returns. Retirement is
+        idempotent for the same digest.
+        """
+        with self.lock:
+            if alias in self.retired:
+                if self.retired[alias] != digest:
+                    raise ValueError("Retiring the same alias with a different digest")
+            else:
+                entry = self.bindings.get(alias)
+                if entry is None or entry[0] != digest:
+                    raise ValueError("Unknown policy binding")
+                self.retired[alias] = digest
+            deadline = time.monotonic() + timeout
+            while self.active_leases.get(alias, 0):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"Policy lease barrier timed out for {alias}")
+                self.lock.wait(remaining)
+            self.bindings.pop(alias, None)
+            self.lock.notify_all()
 
     def enable(self, port, enabled):
         with self.lock:
@@ -41,6 +77,8 @@ class ReplicaPool:
     @contextmanager
     def lease(self, alias=None, digest=None):
         with self.lock:
+            if alias is not None and alias in self.retired:
+                raise StalePolicyError(f"Policy alias {alias!r} has been retired")
             eligible = set(self.services) - self.disabled
             if self.bindings:
                 entry = self.bindings.get(alias)
@@ -75,6 +113,8 @@ class ReplicaPool:
             port = min(idle, key=self.last_completion.get) if probe else min(fresh or eligible, key=score)
             stats = self.services[port]
             stats["pending"] += 1
+            if alias is not None:
+                self.active_leases[alias] = self.active_leases.get(alias, 0) + 1
         start = time.monotonic()
         ok = False
         try:
@@ -95,3 +135,10 @@ class ReplicaPool:
                     self.cooldown[port] = time.monotonic() + 5
                 self.samples[port] = (self.samples[port] + [duration])[-32:]
                 stats["latency"] = 0.8 * stats["latency"] + 0.2 * duration if stats["latency"] else duration
+                if alias is not None:
+                    left = self.active_leases.get(alias, 1) - 1
+                    if left:
+                        self.active_leases[alias] = left
+                    else:
+                        self.active_leases.pop(alias, None)
+                    self.lock.notify_all()

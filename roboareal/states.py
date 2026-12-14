@@ -29,6 +29,8 @@ def validate(frame, key):
             raise ValueError(f"Checkpoint missing {field}")
     if not frame["contract"] or frame["physical"].get("terminal") or frame["tools"].get("pending"):
         raise ValueError("Snapshots require a live, quiescent decision boundary")
+    if frame.get("pending_ops"):
+        raise ValueError("Snapshots require all asynchronous operations to be quiescent")
 
 
 class StateStore:
@@ -51,7 +53,9 @@ class StateStore:
             raise ValueError("Invalid physical state key")
         return self.root / (key + ".json")
 
-    def save(self, *, contract, node, physical, context, tools, rng, parent=None):
+    def save(self, *, contract, node, physical, context, tools, rng, parent=None,
+             controller=None, pending_ops=None, observations=None, policy_revision=None,
+             trajectory_ref=None, metadata=None):
         if parent and self.load(parent)["contract"] != contract:
             raise ValueError("Cannot change environment within a prefix")
         frame = dict(
@@ -64,6 +68,13 @@ class StateStore:
             rng=rng,
             parent=parent,
         )
+        # Optional layers keep the original schema-1 frame digest unchanged when
+        # omitted and let PhysicalStateVirtualizer persist complete Level 2 state.
+        for key, value in (("controller", controller), ("pending_ops", pending_ops),
+                           ("observations", observations), ("policy_revision", policy_revision),
+                           ("trajectory_ref", trajectory_ref), ("metadata", metadata)):
+            if value is not None:
+                frame[key] = value
         return self._put(frame, digest(frame))
 
     def _put(self, frame, key):

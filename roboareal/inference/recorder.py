@@ -7,7 +7,7 @@ import re
 from tempfile import NamedTemporaryFile
 import time
 
-from roboareal.backends.publication import read_binding, weight_kind
+from roboareal.backends.publication import active_binding, read_binding, weight_kind
 
 
 def extract_input(engine_input, root=None):
@@ -89,7 +89,15 @@ def install(chat, registry, traces):
             raise ValueError("Invalid trace identifier")
         if request.stream or not request.return_token_ids or not request.logprobs or request.top_logprobs is None:
             raise ValueError("Collect non-streaming token IDs and log probabilities")
+        # Fence publication: old full-weight aliases are not allowed to start a
+        # new request while/after the single resident model is rewritten.
+        if (registry / "updating.json").exists():
+            raise ValueError("Policy publication in progress; retry")
         entry = read_binding(registry, request.model)
+        if weight_kind(entry) == "full":
+            current = active_binding(registry)
+            if current["alias"] != entry["alias"] or current["weight_sha256"] != entry["weight_sha256"]:
+                raise ValueError("Stale full-weight policy alias")
         trace = dict(request_id=name, captured_at_ns=time.time_ns())
         token = active.set(trace)
         try:

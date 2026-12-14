@@ -155,6 +155,9 @@ def train(args):
                     quiesce_started = time.time_ns()
                     if rank == 0:
                         live.quiesce()
+                        # Request fence: no new lease may enter for the old alias
+                        # while its only resident full-weight copy is rewritten.
+                        live.begin_inplace_publish(version + 1)
                     dist.barrier(group=actor.cpu_group)
                     quiesce_finished = time.time_ns()
                     old = validate_full_publication(live.registry if live else args.output / "registry",
@@ -176,6 +179,7 @@ def train(args):
                     actor.set_version(version + 1)
                     if rank == 0 and live:
                         live.rollout.set_version(version + 1)
+                        live.end_inplace_publish()
                     dist.barrier(group=actor.cpu_group)
                 published[version + 1] = current
             if rank == 0:

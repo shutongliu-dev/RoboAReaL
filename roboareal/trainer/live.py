@@ -96,6 +96,22 @@ class LiveGroups:
     def close(self):
         self.stack.close()
 
+    def begin_inplace_publish(self, revision):
+        """Fence the old full-weight alias before the resident model is overwritten.
+
+        Retiring removes the alias from new leases and waits for leased calls to
+        finish. The on-disk updating marker also fences direct recorder requests
+        during the broadcast; only the active binding is accepted afterwards.
+        """
+        old = active_binding(self.registry)
+        self.router.retire(old["alias"], old["weight_sha256"])
+        store_json(self.registry / "updating.json",
+                   {"previous": old, "target_revision": revision, "started_ns": time.time_ns()})
+        return old
+
+    def end_inplace_publish(self):
+        (self.registry / "updating.json").unlink(missing_ok=True)
+
     def collect(self, canary=False):
         async def run():
             while not self.workflow.stopping.is_set():

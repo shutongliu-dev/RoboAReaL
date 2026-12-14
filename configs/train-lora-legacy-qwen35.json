@@ -1,0 +1,13 @@
+{
+  "method": "lora",
+  "rank": 8,
+  "alpha": 16,
+  "target_modules": [
+    "q_proj",
+    "v_proj"
+  ],
+  "layers": [
+    27,
+    31
+  ]
+}

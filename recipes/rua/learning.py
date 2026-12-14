@@ -22,6 +22,7 @@ class VisionPolicy:
         from roboareal.inference.router import ReplicaPool
         self.router = getattr(args, "router", None) or ReplicaPool([args.port])
         self.digest = binding.get("weight_sha256")
+        self.kind = binding.get("kind", "lora")
         self.alias, self.traces, self.evaluation = binding["alias"], traces, evaluation
         self.hybrid = getattr(args, "pose", False)
 
@@ -49,7 +50,7 @@ class VisionPolicy:
             with urlopen(request, timeout=120) as reply:
                 result = json.load(reply)
         trace = self.traces / (name + ".pt")
-        if result["model"] != self.alias or not trace.exists():
+        if (self.kind == "lora" and result["model"] != self.alias) or not trace.exists():
             raise ValueError("Missing or misrouted model trace")
         return (result["choices"][0]["message"]["content"] or "").strip(" \n.\u0060"), str(trace)
 

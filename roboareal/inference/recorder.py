@@ -7,7 +7,7 @@ import re
 from tempfile import NamedTemporaryFile
 import time
 
-from roboareal.backends.publication import read_binding
+from roboareal.backends.publication import read_binding, weight_kind
 
 
 def extract_input(engine_input, root=None):
@@ -40,8 +40,11 @@ def extract_input(engine_input, root=None):
 def record_response(root, entry, trace, response):
     import torch
 
-    if response.model != entry["alias"] or len(response.choices) != 1:
-        raise ValueError("Expected one completion from the pinned adapter")
+    # vLLM echoes the first served-model-name for in-place full-weight servers
+    # while LoRA responses echo the pinned adapter name. Identity is already
+    # resolved from request.model and persisted in the trace.
+    if len(response.choices) != 1 or (weight_kind(entry) == "lora" and response.model != entry["alias"]):
+        raise ValueError(f"Unexpected completion for pinned policy: model={response.model!r}, choices={len(response.choices)}")
     if response.prompt_token_ids != trace["prompt_ids"]:
         raise ValueError("Rendered and served prompt tokens differ")
     choice = response.choices[0]
@@ -102,16 +105,23 @@ def install(chat, registry, traces):
 
 
 def main():
+    from vllm.entrypoints.openai.chat_completion.serving import OpenAIServingChat
+
+    install(OpenAIServingChat, Path(os.environ["ROBOAREAL_POLICY_REGISTRY"]),
+            Path(os.environ["ROBOAREAL_TRACES"]))
+    if os.environ.get("ROBOAREAL_AREAL_SERVER") == "1":
+        # Reuse AReaL's vLLM worker extension and /areal_* weight-update routes
+        # for full-parameter NCCL/XCCL publication; our recorder hooks stay active.
+        import runpy
+        runpy.run_module("areal.engine.vllm_ext.areal_vllm_server", run_name="__main__")
+        return
     import uvloop
     from vllm.entrypoints.openai import api_server
-    from vllm.entrypoints.openai.chat_completion.serving import OpenAIServingChat
 
     api_server.cli_env_setup()
     parser = api_server.make_arg_parser(api_server.FlexibleArgumentParser())
     args = parser.parse_args()
     api_server.validate_parsed_serve_args(args)
-    install(OpenAIServingChat, Path(os.environ["ROBOAREAL_POLICY_REGISTRY"]),
-            Path(os.environ["ROBOAREAL_TRACES"]))
     uvloop.run(api_server.run_server(args))
 
 

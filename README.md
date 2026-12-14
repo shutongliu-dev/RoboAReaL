@@ -29,6 +29,7 @@ While one group explores those choices, workers can prepare the next scene and [
 
 ## 📰 News
 
+- **2026-12-15** · [Full-parameter RL and weight sync](docs/parameterization-and-weight-sync.md) — Qwen3.5-9B full-weight FSDP training on 4 H100s with in-memory XCCL publication, versioned routing, checkpoint reload and a LoRA regression run.
 - **2026-12-14** · [Distributed training](docs/pipeline-scaling.md) — Live ManiSkill rollouts with two and four FSDP training GPUs, matched replay timings and a replica routing test.
 - **2026-12-14** · [Runtime study](docs/runtime-systems.md) — 512 timed ManiSkill episodes, a simulator failure test and cross-host MuJoCo state migration.
 - **2026-12-14** · [Standalone training](docs/rua-gpu.md) — Qwen3.5-9B training on ManiSkill and a separate Uni-Robot-Agent run with MCP tools and OpenPI.
@@ -102,7 +103,7 @@ export TRAIN_GPU=0 POLICY_GPU=1 OUT=runs/push-pull
 VARIANT=runtime bash recipes/rua/train.sh --steps 8 --max-lag 2
 ```
 
-The trainer creates a zero-delta LoRA adapter from the local model's tensor shapes. To continue an interrupted run, repeat the command with `--resume`. To seed a new experiment from a native checkpoint, pass `--initial /path/to/checkpoint`. For a different harness, supply an importable factory to `python -m roboareal.trainer` under torchrun.
+The trainer creates a zero-delta LoRA adapter from the local model's tensor shapes. To continue an interrupted run, repeat the command with `--resume`. To seed a new experiment from a native checkpoint, pass `--initial /path/to/checkpoint`. For a different harness, supply an importable factory to `python -m roboareal.trainer` under torchrun. Pass a custom LoRA JSON to `--train-config` to choose the adapter explicitly; without one the legacy Qwen3.5 preset is used. The single-GPU PPOTrainer entry stays LoRA-only. Full-parameter RL uses [recipes/rua/train_full.sh](recipes/rua/train_full.sh) on multiple FSDP GPUs (see the [parameterization and weight-sync guide](docs/parameterization-and-weight-sync.md)).
 
 **Live GPU validation.** Qwen3.5-9B completed 18 native updates on the independent contact recipe. Greedy task success on fresh seeds increased from 0/32 to 16/32. All 16 successes started at table height. The harder hovering state remains unsolved on that checkpoint. A separate Uni-Robot-Agent session run exercised two vLLM replicas, MCP and OpenPI. See the [training and profiling study](docs/rua-gpu.md) for commands, negative results and limits.
 

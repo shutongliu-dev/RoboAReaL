@@ -9,7 +9,7 @@ import time
 from urllib.error import URLError
 
 from roboareal.backends import child_guard
-from roboareal.backends.publication import verify_model_path
+from roboareal.backends.publication import verify_model_path, weight_kind, weight_path
 
 
 def distributed_launch_keys(env):
@@ -19,15 +19,34 @@ def distributed_launch_keys(env):
             or key.startswith("TORCHELASTIC_")}
 
 
-def server_command(args, binding):
-    return [sys.executable, "-m", "roboareal.inference.recorder",
-            "--host", "127.0.0.1", "--port", str(args.port), "--model", str(args.model),
-            "--served-model-name", "roboareal-base", "--enable-lora",
+def served_aliases(args, binding):
+    """Names pre-registered at the OpenAI server for an in-place full-weight run."""
+    alias = binding["alias"]
+    if weight_kind(binding) != "full":
+        return [alias]
+    import re
+    match = re.fullmatch(r"(.*-v)(\d+)", alias)
+    if match:
+        prefix, first = match.group(1), int(match.group(2))
+        return [prefix + str(first + i) for i in range(1 + int(getattr(args, "steps", 0)))]
+    return [alias]
+
+
+def server_command(args, binding, names=None):
+    """Build the recorder command. Full-weight runs swap weights in place via XCCL."""
+    common = [sys.executable, "-m", "roboareal.inference.recorder",
+              "--host", "127.0.0.1", "--port", str(args.port), "--model", str(args.model),
+              "--max-num-seqs", str(max(4, len(args.render_gpus), getattr(args, "max_sequences", 0))),
+              "--gpu-memory-utilization", str(args.memory_fraction),
+              "--max-model-len", str(args.max_model_len), "--mm-processor-cache-gb", str(getattr(args, "processor_cache", 0)),
+              "--generation-config", "vllm", "--dtype", "bfloat16", "--enforce-eager"]
+    if weight_kind(binding) == "full":
+        names = list(names or served_aliases(args, binding))
+        return [*common, "--served-model-name", *names,
+                "--worker-extension-cls", "areal.engine.vllm_ext.vllm_worker_extension.VLLMWorkerExtension"]
+    return [*common, "--served-model-name", "roboareal-base", "--enable-lora",
             "--lora-modules", binding["alias"] + "=" + binding["adapter"],
-            "--max-num-seqs", str(max(4,len(args.render_gpus),getattr(args,"max_sequences",0))), "--max-loras", "1", "--max-cpu-loras", str(max(4, args.max_lag + 2)),
-            "--gpu-memory-utilization", str(args.memory_fraction),
-            "--max-model-len", str(args.max_model_len), "--mm-processor-cache-gb", str(getattr(args,"processor_cache",0)),
-            "--generation-config", "vllm", "--dtype", "bfloat16", "--enforce-eager"]
+            "--max-loras", "1", "--max-cpu-loras", str(max(4, args.max_lag + 2))]
 
 
 @contextmanager
@@ -40,6 +59,8 @@ def serve_policy(args, logs, traces, registry, binding):
     env.update(CUDA_VISIBLE_DEVICES=str(args.policy_gpu), ROBOAREAL_POLICY_REGISTRY=str(registry),
                ROBOAREAL_TRACES=str(traces), VLLM_SERVER_DEV_MODE="1",
                VLLM_ALLOW_RUNTIME_LORA_UPDATING="1")
+    if weight_kind(binding) == "full":
+        env["ROBOAREAL_AREAL_SERVER"] = "1"
     env["ROBOAREAL_FEATURES"] = "1" if getattr(args,"processor_cache",0) else "0"
     command = server_command(args, binding)
     if sys.platform.startswith("linux"):
@@ -55,7 +76,7 @@ def serve_policy(args, logs, traces, registry, binding):
                 if proc.poll() is not None:
                     raise RuntimeError(f"Policy server exited, see {log}")
                 try:
-                    verify_model_path(endpoint, binding["alias"], Path(binding["adapter"]))
+                    verify_model_path(endpoint, binding["alias"], weight_path(binding))
                     break
                 except (URLError, TimeoutError):
                     if time.monotonic() >= deadline:

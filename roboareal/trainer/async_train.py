@@ -28,11 +28,20 @@ from roboareal.backends.publication import (
 from roboareal.rollout.groups import RolloutGroups, policy_lag, reject_ready_group
 from .native import (
     actor_config, digest_trainable, load_served_adapter, optimizer_fingerprints, training_batch,
+    resolve_lora_targets,
 )
 from roboareal.inference.launch import distributed_launch_keys, serve_policy
 
 
 class AgentActor(FSDPPPOActor):
+    train_spec = None
+
+    def _apply_peft_wrapper(self):
+        spec = getattr(self, "train_spec", None) or getattr(self.config, "roboareal_spec", None)
+        if spec is not None and spec.method == "lora" and spec.lora.layers is not None:
+            self.config.target_modules = resolve_lora_targets(self.model, spec)
+        return super()._apply_peft_wrapper()
+
     def prepare_batch(self, dataloader, *, workflow, should_accept_fn, dynamic_bs, **kwargs):
         executor = self.rollout_engine.workflow_executor
         ready = executor.prepare_batch(dataloader, workflow, should_accept_fn, dynamic_bs=dynamic_bs)
@@ -193,9 +202,18 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         configuration.pop("lr",None)
     if getattr(args,"calls_per_microbatch",None) == 1:
         configuration.pop("calls_per_microbatch",None)
+    if getattr(args, "train_config", None) is None:
+        configuration.pop("train_config", None)
     if not args.backend_options:
         configuration.pop("backend_options")
     configuration["deployment"] = settings
+    model_config = AutoConfig.from_pretrained(args.model, local_files_only=True)
+    from roboareal.parameterization import resolve_training_spec
+    spec = resolve_training_spec(getattr(args, "train_config", None), model_config)
+    if spec.method != "lora":
+        raise NotImplementedError(
+            "Full-parameter ASYNC PPOTrainer orchestration is not enabled by the single-GPU entry; "
+            "use roboareal.trainer.scaling for full-parameter FSDP runs with XCCL weight sync")
     registry, traces = journal.registry, args.output / "policy-traces"
     # The original input checkpoint can seed a run even if its active registry later advances.
     base = read_json(args.initial / "native-update.json")
@@ -240,9 +258,8 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     backend = backend_factory(args, settings, traces)
     args.processor_cache = (args.backend_options or {}).get("processor_cache_gb",0)
     args.max_sequences = (args.backend_options or {}).get("max_sequences",0)
-    model = AutoConfig.from_pretrained(args.model, local_files_only=True)
-    train_cfg = actor_config(args.model, model, args.output, args.group_size * args.turn_limit,
-                             lr=getattr(args, "lr", 2e-5), use_decoupled_loss=True,
+    train_cfg = actor_config(args.model, model_config, args.output, args.group_size * args.turn_limit,
+                             lr=getattr(args, "lr", 2e-5), spec=spec, use_decoupled_loss=True,
                              rejection_sampling=RejectionSamplingConfig(action="clamp", lower=0.25, upper=4.0))
     if (args.backend_options or {}).get("skip_zero",False):
         train_cfg.kl_ctl = 0.
@@ -306,6 +323,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             for port in ports:
                 args.router.admit(port,entry["alias"],entry["weight_sha256"])
         actor = AgentActor(train_cfg)
+        actor.train_spec = spec
         actor.calls_per_microbatch = getattr(args, "calls_per_microbatch", 1)
         actor.packing_checked = False
         actor.skip_zero = bool((args.backend_options or {}).get("skip_zero",False))

@@ -13,9 +13,11 @@ from roboareal.backends.publication import (
     active_binding,
     binding_path,
     make_binding,
+    native_rollout,
     restore_served_binding,
     store_json,
     sync_checkpoint,
+    weight_kind,
 )
 from roboareal.inference.launch import serve_policy
 from roboareal.inference.router import ReplicaPool
@@ -37,6 +39,9 @@ class LiveGroups:
         self.settings["backend_options"].pop("router_study", None)
 
     def start(self):
+        self.kind = weight_kind(self.initial)
+        if self.kind == "full" and len(self.cli.serve_gpus) != 1:
+            raise ValueError("Full-weight in-place publication currently requires one serving replica")
         self.journal = RunJournal(self.root)
         self.stack.enter_context(self.journal.lock())
         self.journal.initialize(self.initial, self.settings)
@@ -67,6 +72,18 @@ class LiveGroups:
         self.stack.enter_context(start_together(contexts))
         for p in self.ports:
             self.router.admit(p, self.initial["alias"], self.initial["weight_sha256"])
+        self.rollout = None
+        if self.kind == "full":
+            from areal.api.cli_args import InferenceEngineConfig
+            engine_config = InferenceEngineConfig(
+                backend="vllm:d1", experiment_name="roboareal", trial_name=self.root.name,
+                use_lora=False, request_timeout=120, request_retries=1,
+            )
+            self.rollout = self.stack.enter_context(native_rollout(
+                f"http://127.0.0.1:{self.ports[0]}", self.registry, engine_config,
+                keep_requests=False, full_weight=True,
+            ))
+            self.rollout.set_version(self.initial["revision"])
         if hasattr(self.backend, "close"):
             self.stack.callback(self.backend.close)
         workers = self.stack.enter_context(ThreadPoolExecutor(max_workers=cfg.workers))
@@ -74,6 +91,7 @@ class LiveGroups:
         self.producer = self.stack.enter_context(ThreadPoolExecutor(max_workers=1))
         self.stack.callback(self.workflow.stopping.set)
         self.future = self.producer.submit(self.collect)
+        self.in_flight = True
 
     def close(self):
         self.stack.close()
@@ -88,13 +106,33 @@ class LiveGroups:
 
         return asyncio.run(run())
 
+    def quiesce(self):
+        """Wait for the already-admitted next group before an in-place weight swap.
+
+        LoRA keeps the old adapter resident, so it can keep that group in flight.
+        Full weights need every request of the group to finish under the old
+        revision before NCCL overwrites the single resident copy.  The completed
+        group remains valid for the next training step (lag one).
+        """
+        if self.kind != "full":
+            return None
+        if getattr(self, "in_flight", False):
+            group = self.future.result()
+            self.in_flight = False
+            current = active_binding(self.registry)["revision"]
+            if group["policy"]["revision"] != current:
+                raise RuntimeError("Quiesced group does not match the active weight version")
+        return None
+
     def take(self, step):
         group = self.future.result()
+        self.in_flight = False
         decision = self.workflow.check(group, "consumption")
         if not decision["accepted"]:
             raise RuntimeError("Stale group at the training boundary")
         if step + 1 < self.cli.steps:
             self.future = self.producer.submit(self.collect)
+            self.in_flight = True
         return dict(
             group=group["group"], lag=decision["lag"], behavior_sha256=group["policy"]["weight_sha256"]
         )

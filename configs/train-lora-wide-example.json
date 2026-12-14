@@ -1,0 +1,16 @@
+{
+  "method": "lora",
+  "rank": 16,
+  "alpha": 32,
+  "target_modules": [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj"
+  ],
+  "layers": {
+    "start": 27,
+    "end": 31
+  },
+  "dropout": 0
+}

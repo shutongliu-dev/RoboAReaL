@@ -1,5 +1,6 @@
 """Model-call collation and Qwen LoRA operations shared by native trainers."""
 import hashlib
+from pathlib import Path
 import re
 
 import torch
@@ -8,14 +9,17 @@ from torch.distributed.tensor import DTensor
 
 from roboareal.trajectory import Turn, group_advantages
 
-OPTIMIZER_FILES = ("lr_scheduler.pt", "optim_world_size_1_rank_0.pt")
-
-
-def optimizer_fingerprints(adapter):
+def optimizer_fingerprints(path):
+    """Fingerprint the scheduler and every FSDP optimizer shard in a checkpoint."""
+    path = Path(path)
+    files = sorted(path.glob("optim_world_size_*_rank_*.pt"))
+    scheduler = path / "lr_scheduler.pt"
+    if not files and not scheduler.exists():
+        raise FileNotFoundError(f"No optimizer state files in {path}")
     fingerprints = {}
-    for filename in OPTIMIZER_FILES:
-        with (adapter / filename).open("rb") as stream:
-            fingerprints[filename] = hashlib.file_digest(stream, "sha256").hexdigest()
+    for file in ([scheduler] if scheduler.exists() else []) + files:
+        with file.open("rb") as stream:
+            fingerprints[file.name] = hashlib.file_digest(stream, "sha256").hexdigest()
     return fingerprints
 
 
@@ -130,18 +134,31 @@ def training_batch(episodes, image_token_id, revision, *, alias=None, skip_zero=
 
 
 def digest_trainable(model):
-    sha = hashlib.sha256()
+    """Identify the parameterization actually attached to the actor.
+
+    LoRA keeps the historical adapter digest for checkpoint compatibility.
+    Full-parameter RL hashes every logical parameter by name, shape and dtype,
+    gathering FSDP shards on its collective path.
+    """
     names = []
     for name, parameter in sorted(model.named_parameters()):
         if parameter.requires_grad:
-            data = parameter.detach()
-            if isinstance(data, DTensor):
-                data = data.full_tensor()
-            sha.update(data.to(dtype=torch.float32, device="cpu").numpy().tobytes())
             names.append(name)
-    if not names or not all(".lora_" in name for name in names):
-        raise ValueError("Expected only LoRA parameters to be trainable")
-    return sha.hexdigest()
+    if not names:
+        raise ValueError("Model has no trainable parameters")
+    if all(".lora_" in name for name in names):
+        sha = hashlib.sha256()
+        for name, parameter in sorted(model.named_parameters()):
+            if parameter.requires_grad:
+                data = parameter.detach()
+                if isinstance(data, DTensor):
+                    data = data.full_tensor()
+                sha.update(data.to(dtype=torch.float32, device="cpu").numpy().tobytes())
+        return sha.hexdigest()
+    if any(".lora_" in name for name in names):
+        raise ValueError("Mixed LoRA and base-model trainable parameters are not supported")
+    from roboareal.weights import full_parameters_digest
+    return full_parameters_digest(model)
 
 
 @torch.no_grad()
@@ -164,18 +181,71 @@ def load_served_adapter(model, path):
         target.copy_(source)
 
 
-def actor_config(model, model_config, output, microbatches, *, lr=2e-5, world_size=1, **extra):
+def actor_config(model, model_config, output, microbatches, *, lr=2e-5, world_size=1, spec=None, **extra):
+    """Build AReaL's native actor config from an explicit parameterization."""
     from areal.api.cli_args import MicroBatchSpec, OptimizerConfig, PPOActorConfig
+    from roboareal.parameterization import TrainingSpec, legacy_qwen35_lora_spec, resolve_training_spec
 
-    from .initialize import targets as target_modules
-
-    targets = target_modules(model_config.text_config.layer_types)
-    return PPOActorConfig(
+    if spec is None:
+        spec = legacy_qwen35_lora_spec(model_config)
+    elif isinstance(spec, dict):
+        spec = TrainingSpec.from_dict(spec)
+    kwargs = dict(
         backend=f"fsdp:d{world_size}t1c1", experiment_name="roboareal", trial_name=output.name,
         path=model, attn_impl="sdpa", dtype="bfloat16", optimizer_dtype="bfloat16",
         logprobs_chunk_size=128, disable_dropout=True, gradient_checkpointing=True,
         mb_spec=MicroBatchSpec(n_mbs=microbatches), ppo_n_minibatches=1,
         optimizer=OptimizerConfig(type="adam_bf16", lr=lr, weight_decay=0.0, warmup_steps=0),
         c_clip=3.0, loss_aggregation="token_mean",
-        use_lora=True, lora_rank=8, lora_alpha=16, target_modules=targets, **extra,
     )
+    if spec.method == "lora":
+        lora = spec.lora
+        kwargs.update(use_lora=True, lora_rank=lora.rank, lora_alpha=lora.alpha,
+                      target_modules=list(lora.target_modules) or ["all-linear"])
+    else:
+        kwargs.update(use_lora=False)
+    kwargs.update(extra)
+    config = PPOActorConfig(**kwargs)
+    # Keep the requested parameterization on the actor for target resolution.
+    config.roboareal_spec = spec
+    return config
+
+
+def resolve_lora_targets(model, spec):
+    """Resolve user LoRA module suffixes and layer scope against the loaded model.
+
+    Without a layer filter PEFT can match the suffix list itself, preserving the
+    legacy adapter layout. With a layer filter we construct concrete module names
+    from the model that was actually loaded.
+    """
+    import torch.nn as nn
+    lora = spec.lora
+    if lora is None:
+        raise ValueError("LoRA spec required")
+    if lora.layers is None:
+        return list(lora.target_modules) or ["all-linear"]
+    allowed = set(lora.layers)
+    found = []
+    for name, module in model.named_modules():
+        if not isinstance(module, nn.Linear):
+            continue
+        if not any(name == target or name.endswith("." + target) for target in lora.target_modules):
+            continue
+        match = re.search(r"(?:^|\.)layers\.(\d+)(?:\.|$)", name)
+        if match is None or int(match.group(1)) not in allowed:
+            continue
+        found.append(name)
+    if not found:
+        raise ValueError("LoRA target_modules/layers matched no trainable linear modules")
+    return sorted(found)
+
+
+def load_parameterized_weights(actor, path, spec):
+    """Restore the trainable representation without assuming it is a LoRA adapter."""
+    from pathlib import Path
+    from areal.api.io_struct import SaveLoadMeta
+    path = Path(path)
+    if spec.method == "lora":
+        load_served_adapter(actor.model, path)
+    else:
+        actor.load(SaveLoadMeta(str(path), "hf", with_optim=False))

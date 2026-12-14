@@ -12,7 +12,8 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", type=Path, required=True, help="Local Qwen3.5 model directory")
     p.add_argument("--environment", required=True, help="Importable module:factory")
-    p.add_argument("--initial", type=Path, help="Optional native adapter checkpoint directory")
+    p.add_argument("--initial", type=Path, help="Optional native checkpoint receipt directory")
+    p.add_argument("--train-config", type=Path, help="Explicit full-parameter or LoRA parameterization JSON")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--resume", action="store_true")
     p.add_argument("--backend-options", type=Path)
@@ -59,6 +60,8 @@ def parse_args(argv=None):
         args.backend_options = read_json(args.backend_options)
     if args.initial:
         args.initial = args.initial.resolve(strict=True)
+    if args.train_config:
+        args.train_config = args.train_config.resolve(strict=True)
     return args
 
 
@@ -77,7 +80,15 @@ def main():
         if args.initial is None:
             args.initial = args.output / "initial"
             if not args.resume:
-                bootstrap(args.model, args.initial)
+                from transformers import AutoConfig
+                from roboareal.parameterization import resolve_training_spec
+                spec = resolve_training_spec(args.train_config, AutoConfig.from_pretrained(args.model, local_files_only=True))
+                if spec.method == "lora":
+                    bootstrap(args.model, args.initial, spec=spec)
+                else:
+                    from .initialize import full_model_receipt
+                    full_model_receipt(args.model, args.initial)
+                    (args.initial / "weights").symlink_to(args.model, target_is_directory=True)
         run_training(args, journal)
 
 

@@ -40,7 +40,7 @@ class ManiSkillGroups:
                           json.dumps(body).encode(), {"Content-Type": "application/json"})
         with urlopen(request, timeout=150) as response:
             result = json.load(response)
-        if result["model"] != binding["alias"]:
+        if binding.get("kind", "lora") == "lora" and result["model"] != binding["alias"]:
             raise ValueError("ManiSkill received a response from a different pinned policy")
         choices = result["choices"]
         action = (choices[0]["message"]["content"] or "").strip().lower().strip("` .\n")

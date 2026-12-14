@@ -55,17 +55,45 @@ def store_json(path, record, *, immutable=False):
             temporary.unlink(missing_ok=True)
 
 
-def make_binding(alias, revision, digest, adapter):
+def weight_kind(entry):
+    """Return the weight representation of a binding (old records are LoRA)."""
+    kind = entry.get("kind") or ("lora" if "adapter" in entry else "full")
+    if kind not in ("lora", "full"):
+        raise ValueError(f"Unknown weight representation: {kind}")
+    return kind
+
+
+def weight_path(entry):
+    """Return the checkpoint directory for any binding representation."""
+    kind = weight_kind(entry)
+    value = entry.get("adapter" if kind == "lora" else "path")
+    if not value:
+        value = entry.get("path")
+    if not value:
+        raise ValueError("Weight binding has no checkpoint path")
+    return Path(value)
+
+
+def make_binding(alias, revision, digest, path=None, *, kind="lora"):
     if revision < 0 or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Invalid policy revision or weight SHA-256")
-    return {"alias": alias, "revision": revision, "weight_sha256": digest,
-            "adapter": str(adapter.resolve(strict=True))}
+    if kind not in ("lora", "full"):
+        raise ValueError("kind must be lora or full")
+    entry = {"alias": alias, "revision": revision, "weight_sha256": digest, "kind": kind}
+    if kind == "lora":
+        if path is None:
+            raise ValueError("A LoRA binding needs an adapter directory")
+        entry["adapter"] = str(Path(path).resolve(strict=True))
+    elif path is not None:
+        entry["path"] = str(Path(path).resolve(strict=True))
+    return entry
 
 
 def read_binding(root, alias):
     entry = json.loads(binding_path(root, alias).read_text(encoding="utf-8"))
     if entry["alias"] != alias or not re.fullmatch(r"[0-9a-f]{64}", entry["weight_sha256"]):
         raise ValueError("Alias does not match its recorded weight binding")
+    weight_kind(entry)
     return entry
 
 
@@ -88,6 +116,21 @@ def adapter_digest(path):
     return digest.hexdigest()
 
 
+def verify_weight(entry):
+    """Check a disk adapter against its recorded identity.
+
+    Full-parameter bindings carry a fast FSDP-sharded identity, which can only
+    be recomputed from the loaded model (see ``digest_trainable``); exported HF
+    checkpoints use the separate portable ``full_model_digest``.
+    """
+    if weight_kind(entry) != "lora":
+        raise ValueError("Full-weight bindings are verified by loading under FSDP; use full_model_digest for HF exports")
+    actual = adapter_digest(weight_path(entry))
+    if actual != entry["weight_sha256"]:
+        raise ValueError(f"Weight files do not match binding {entry['alias']}")
+    return actual
+
+
 def loopback_address(endpoint):
     url = urlsplit(endpoint)
     if (url.scheme != "http" or url.hostname != "127.0.0.1" or not url.port
@@ -105,6 +148,8 @@ def verify_model_path(endpoint, alias, adapter):
 
 def restore_served_binding(endpoint, entry):
     loopback_address(endpoint)
+    if weight_kind(entry) != "lora":
+        raise ValueError("Full-weight bindings are published through the weight synchronizer, not by adapter reload")
     adapter = Path(entry["adapter"])
     if adapter_digest(adapter) != entry["weight_sha256"]:
         raise ValueError(f"Archived weights changed for {entry['alias']}")
@@ -117,7 +162,7 @@ def restore_served_binding(endpoint, entry):
 
 
 @contextmanager
-def native_rollout(endpoint, registry, config, *, keep_requests=False):
+def native_rollout(endpoint, registry, config, *, keep_requests=False, full_weight=False):
     from areal.api.cli_args import NameResolveConfig
     from areal.api.io_struct import HttpRequest
     from areal.engine.vllm_remote import VLLMBackend
@@ -137,7 +182,8 @@ def native_rollout(endpoint, registry, config, *, keep_requests=False):
         def get_resume_request(self):
             return HttpRequest(endpoint="/resume", payload={})
 
-    rollout = RemoteInfEngine(config, StockVLLMBackend())
+    backend = VLLMBackend() if full_weight else StockVLLMBackend()
+    rollout = RemoteInfEngine(config, backend)
     try:
         rollout.initialize(addr=address, train_data_parallel_size=1)
         yield rollout

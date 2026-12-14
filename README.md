@@ -1,45 +1,36 @@
-# RoboAReaL
+<h1 align="center"><em>RoboAReaL</em> · Distributed RL Infrastructure<br>for Robot-Use Agents</h1>
 
-**Distributed RL infrastructure for post-training the LLMs and VLMs behind Robot-Use Agents (RUA).**
+<p align="center">
+  | <a href="#quickstart"><strong>Quickstart</strong></a>
+  | <a href="docs/standalone.md">Documentation</a>
+  | <a href="docs/rua.md"><strong>中文文档</strong></a>
+  | <a href="#benchmarks">Benchmarks</a>
+  | <a href="#integrations">Integrations</a>
+  | <a href="https://github.com/areal-project/AReaL">AReaL</a> |
+  <br>
+  <a href="docs/standalone.md"><img src="docs/assets/stack.svg" width="322" alt="Python 3.11+, AReaL 2.1.1, vLLM 0.20.2"></a>
+</p>
 
-RoboAReaL schedules agent rollouts across simulators, model servers and tool workers. A rollout can resume from a physical decision state, reuse observations, and sample several continuations under one policy revision. The reference training stack feeds the resulting tokens and tool receipts into [AReaL](https://github.com/areal-project/AReaL).
+<img align="right" src="docs/assets/roboareal.svg" alt="RoboAReaL robot arm picking up a block" width="20%">
 
-[Runtime measurements and reproduction](docs/runtime-systems.md) · [Training dependencies](docs/standalone.md)
+**RoboAReaL** is an asynchronous reinforcement learning system for post-training the **LLMs and VLMs behind Robot-Use Agents (RUA)**. It coordinates model inference, tool calls and physics simulation across persistent workers.
 
-[Quickstart](#quickstart) · [Run a simulation](#run-a-simulation) · [Train an agent](#train-an-agent) · [Benchmarks](#benchmarks) · [Integrations](#integrations)
+Suppose a robot has just picked up a cup. Should it place the cup, adjust its grip or take another look? RoboAReaL lets the agent **try each option from the same grasp**, without replaying the approach every time.
 
-## Why physical state matters
+While one group explores those choices, workers can prepare the next scene and [AReaL](https://github.com/areal-project/AReaL) can train on completed rollouts. Each group keeps its original policy version throughout the interaction.
 
-Suppose a robot has just grasped a cup. The agent can reposition it, invoke a learned placement policy, or ask for another observation. Repeating the approach and grasp for every candidate consumes simulator time and can leave the cup in a different pose each time.
+> Save a decision point once. Explore several continuations. Train on the actions each branch actually sampled.
 
-RoboAReaL can restore the same decision state for each candidate. The branches share the physical prefix, sample actions independently under one behavior policy, and receive separate execution feedback. The trainer assigns credit to the model outputs generated **after the fork**.
+**RoboAReaL Highlights**
 
-```mermaid
-flowchart LR
-    S["Decision state"] --> B["Sample branches"]
-    B --> A["Agent harness"]
-    A --> D{"Tool choice"}
-    D --> P["Learned policy"]
-    D --> C["Program or planner"]
-    P --> E["Simulator worker"]
-    C --> E
-    E -->|Observation and receipt| A
-    E -->|Checkpoint| S
-    A -->|Completed trajectories| G["Group rewards and token masks"]
-    G --> T["AReaL trainer"]
-    T -->|Publish policy revision| B
-    G -.->|Optional sampling strategy| B
-```
+- 🧊 **[Physical State Virtualization](roboareal/states.py)** saves the simulator, agent context and tool state together. Fork a branch, reuse a camera view or resume on another worker.
+- ⚡ **[Physical-aware Execution Scheduling](roboareal/execution.py)** overlaps model calls, planning, rendering and physics across rollout groups as resources become available.
+- 🌐 **[Elastic Distributed Rollout Runtime](roboareal/elastic.py)** scales the worker pool with demand, recovers failed simulators and routes requests to replicas serving the right policy version.
 
-## Three runtime capabilities
+## 📰 News
 
-| Capability | How it works | Implementation |
-| --- | --- | --- |
-| Physical state virtualization | Keep simulators alive, prepare scenes ahead of admission, and save physical state, random generators, agent context and tool state at supported decision boundaries. Move a checkpoint to another worker and verify its restoration. | [Scene pool](roboareal/backends/scene_pool.py) · [State store](roboareal/states.py) · [Replay checks](roboareal/conformance.py) |
-| Physical-aware execution scheduling | Add execution nodes as the agent chooses tools. Interleave inference, planning, simulation and rendering across branches. Schedule ready work using resource availability, waiting time, recent latency and worker locality. | [Execution DAG and worker fleet](roboareal/execution.py) · [Runtime example](recipes/rua/runtime.py) |
-| Elastic distributed rollout runtime | Scale a pool of local or SSH workers with demand. Drain leases before replacement, recover isolated simulators and route model calls to replicas with the required policy revision. | [Fleet](roboareal/elastic.py) · [Transport](roboareal/backends/worker.py) · [Replica router](roboareal/inference/router.py) |
-
-Each simulator adapter owns its state codec and action semantics. The core provides scheduling, state and worker contracts. The training recipe uses fixed sampling by default. [Sampling strategies](roboareal/sampling.py) can supply task weights and group budgets independently, including the existing [learning-aware allocator](roboareal/allocation.py).
+- **2026-12-14** · [Runtime study](docs/runtime-systems.md) — 512 timed ManiSkill episodes, a simulator failure test and cross-host MuJoCo state migration.
+- **2026-12-14** · [Standalone training](docs/rua-gpu.md) — Qwen3.5-9B training on ManiSkill and a separate Uni-Robot-Agent run with MCP tools and OpenPI.
 
 ## Quickstart
 
@@ -101,7 +92,7 @@ Use a fresh output directory for each run. Repeat with `--reverse` to check sens
 
 ## Train an agent
 
-The [standalone launcher](recipes/rua/train.sh) connects the [ManiSkill rollout factory](recipes/rua/learning.py) to the [group queue](roboareal/rollout/groups.py), [native trainer](roboareal/trainer/async_train.py) and [vLLM recorder](roboareal/inference/recorder.py). No previous run or external robotics project is required. Provision the [training dependencies and model](docs/standalone.md) first.
+The [standalone launcher](recipes/rua/train.sh) connects the [ManiSkill rollout factory](recipes/rua/learning.py) to the [group queue](roboareal/rollout/groups.py), [native trainer](roboareal/trainer/async_train.py) and [vLLM recorder](roboareal/inference/recorder.py). No previous run or external robotics project is required. Provision the [training dependencies and model](docs/standalone.md) first. The [runtime configuration](configs/rua-runtime.json) uses MessagePack, so install `msgpack` in both the controller and simulator environments.
 
 ```bash
 export MODEL=/models/Qwen3.5-9B
@@ -114,9 +105,45 @@ The trainer creates a zero-delta LoRA adapter from the local model's tensor shap
 
 **Live GPU validation.** Qwen3.5-9B completed 18 native updates on the independent contact recipe. Greedy task success on fresh seeds increased from 0/32 to 16/32. All 16 successes started at table height. The harder hovering state remains unsolved on that checkpoint. A separate Uni-Robot-Agent session run exercised two vLLM replicas, MCP and OpenPI. See the [training and profiling study](docs/rua-gpu.md) for commands, negative results and limits.
 
+## How it works
+
+The [runtime](recipes/rua/runtime.py) restores a decision point and sends each continuation through the agent harness. The trainer masks the shared prefix and learns from the model tokens generated **after the fork**.
+
+```mermaid
+flowchart LR
+    S["Decision state"] --> B["Sample branches"]
+    B --> A["Agent harness"]
+    A --> D{"Tool choice"}
+    D --> P["Learned policy"]
+    D --> C["Program or planner"]
+    P --> E["Simulator worker"]
+    C --> E
+    E -->|Observation and receipt| A
+    E -->|Checkpoint| S
+    A -->|Completed trajectories| G["Group rewards and token masks"]
+    G --> T["AReaL trainer"]
+    T -->|Publish policy revision| B
+    G -.->|Optional sampling strategy| B
+```
+
+Each simulator adapter owns its state codec and action semantics. The core provides scheduling, state and worker contracts. The training recipe uses fixed sampling by default. [Sampling strategies](roboareal/sampling.py) can supply task weights and group budgets independently, including the existing [learning-aware allocator](roboareal/allocation.py).
+
 ## Benchmarks
 
-[Distributed systems study](docs/runtime-systems.md) covers 512 measured ManiSkill episodes with one or two Qwen3.5-9B inference replicas, forced simulator failure, cross-host MuJoCo continuations and eight-update training runs. The two-replica sweep peaked at 8 concurrent rollouts. Increasing concurrency to 16 raised tail latency and reduced throughput on the shared test host.
+We ran **512 timed episodes** of PushCube and PullCube with Qwen3.5-9B, 16 warm ManiSkill workers and GPU rendering on a shared H100 server. Each episode involved two visual decisions. Actions and outcomes matched across configurations.
+
+| Concurrent rollouts | One replica (episodes/s) | Two replicas (episodes/s) | Two replicas, mean trial p95 |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.99 | 1.50 | 1.10 s |
+| 4 | 3.77 | 4.60 | 1.35 s |
+| 8 | 5.46 | **11.16** | **0.91 s** |
+| 16 | **9.30** | 10.37 | 2.07 s |
+
+With two replicas, increasing concurrency from 8 to 16 more than doubled tail latency and reduced throughput. Both models stayed resident during the sweep. The one-replica trials sent requests to the first server only.
+
+**Training.** With one inference server, the runtime configuration completed eight updates in **82.5 s**. The two baseline runs took 101.7 s and 150.0 s. All three scored 4/8 on the held-out states. These short runs measure runtime performance under shared load. They leave time to target accuracy open.
+
+[Full study and reproduction](docs/runtime-systems.md) · [Raw measurements](docs/evidence/runtime-20261214/systems.json) · [Migration tests](docs/evidence/runtime-20261214/migration.json)
 
 ## Integrations
 
@@ -132,7 +159,6 @@ The reference training pipeline uses AReaL v2.1.1, vLLM and LoRA. It pins a poli
 ## Documentation
 
 - [Runtime scaling, fault injection and profiling](docs/runtime-systems.md)
-
 
 
 

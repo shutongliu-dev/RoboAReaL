@@ -322,6 +322,13 @@ class ResourceGatewayTests(unittest.TestCase):
                 computed = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                                  "params": {"name": "echo", "arguments": {"x": 8}}})
                 self.assertIn("8", computed["result"]["content"][0]["text"])
+                gw.tools.register_local("views", lambda args, context: dict(
+                    step=3, images={"wrist": "d3Jpc3Q=", "base": "YmFzZQ=="}))
+                views = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                               "params": {"name": "views", "arguments": {}}})["result"]
+                self.assertEqual(views["structuredContent"], dict(step=3, view_order=["wrist", "base"]))
+                self.assertEqual(json.loads(views["content"][0]["text"]), views["structuredContent"])
+                self.assertEqual([part["data"] for part in views["content"][1:]], ["d3Jpc3Q=", "YmFzZQ=="])
                 finished = call("POST", "/v1/sessions/ag-http/finalize", {})
                 self.assertEqual(finished["reward"], 0.5)
                 with self.assertRaises(Exception):

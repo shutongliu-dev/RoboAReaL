@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import urllib.request
 
+from roboareal.resource_http import separate_views
 from uni_robot_agent.agents import create_agent
 from uni_robot_agent.artifacts.store import ArtifactStore
 from uni_robot_agent.context.prompt import Prompt
@@ -70,11 +71,8 @@ def main():
                              body={"arguments": arguments, "session_id": args.session_id},
                              token=token, timeout=args.timeout)
             value = result["result"]
-            images = []
-            if isinstance(value, dict) and value.get("image"):
-                value = {k: v for k, v in value.items() if k != "image"}
-                images = [ImageAttachment(base64.b64decode(value.pop("_image", "") or
-                                                           result["result"]["image"]), "image/jpeg")]
+            value, views = separate_views(value)
+            images = [ImageAttachment(base64.b64decode(im, validate=True), "image/jpeg") for im in views]
             return ToolOutput(extra=value if isinstance(value, dict) else {"result": value}, images=images)
         return handler
 

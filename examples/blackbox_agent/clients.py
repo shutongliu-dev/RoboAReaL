@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 from roboareal.blackbox import AgentLaunchSpec
 
@@ -56,7 +57,7 @@ def launch_spec(args, out, gateway_url, token, client_key, session_id, system, t
                    "--max-turns", str(args.max_turns), "--task", args.task_text.replace("finish_task", "finish")]
         env = {"ROBOAREAL_GATEWAY_TOKEN": token,
                "ROBOAREAL_AGENT_SYSTEM": system.replace("finish_task", "finish"),
-               "PYTHONPATH": os.pathsep.join(filter(None, [args.ura_root, os.environ.get("PYTHONPATH")])),
+               "PYTHONPATH": os.pathsep.join(filter(None, [args.ura_root, str(ROOT), os.environ.get("PYTHONPATH")])),
                "OPENAI_API_KEY": client_key,
                "UNI_ROBOT_AGENT_API_KEY": client_key,
                "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
@@ -68,3 +69,31 @@ def launch_spec(args, out, gateway_url, token, client_key, session_id, system, t
     else:
         raise ValueError(f"Unsupported agent {args.agent}")
     return AgentLaunchSpec(agent_name, command, cwd=str(out / "scratch"), timeout_s=args.timeout_s, env=env)
+
+
+def launch_tool_agent(settings, episode, endpoints, system, task_text):
+    args = SimpleNamespace(
+        agent=episode.task["agent"], model_name=endpoints.model_name, policy_url=endpoints.model_url,
+        timeout_s=settings.episode_timeout, max_turns=settings.turn_limit,
+        task_text=task_text,
+        ura_root=os.environ.get("URA_ROOT", ""), ura_python=os.environ.get("URA_PYTHON", sys.executable),
+    )
+    (episode.directory / "scratch").mkdir()
+    if args.agent == "qwen-code":
+        episode.on_close((episode.directory / "qwen-home" / "settings.json").unlink, missing_ok=True)
+    return launch_spec(args, episode.directory, endpoints.gateway_url, endpoints.gateway_key,
+                       endpoints.client_key, episode.session_id, system, episode.gateway.tools.tools)
+
+
+def validate_agent_result(episode):
+    if episode.task["agent"] == "ura":
+        result = json.loads((episode.directory / "ura-run" / "result.json").read_text())
+        if result["errors"]:
+            raise OSError(f"Agent runtime error, see {episode.directory}")
+
+
+def truncated(episode, process):
+    """A documented turn cap is an outcome. A timeout or provider crash is not."""
+    return (episode.task["agent"] == "qwen-code" and process.exit_code == 53
+            and "Reached max session turns for this session." in Path(process.stderr_path).read_text(
+                encoding="utf-8", errors="replace"))

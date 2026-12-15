@@ -13,6 +13,21 @@ import threading
 from urllib.parse import urlparse
 
 
+def separate_views(value):
+    """Keep named JPEG views in insertion order, outside a tool's text metadata."""
+    if not isinstance(value, dict):
+        return value, []
+    if isinstance(value.get("image"), str) and value["image"]:
+        return {k: v for k, v in value.items() if k != "image"}, [value["image"]]
+    views = value.get("images")
+    if not (isinstance(views, dict) and views and all(isinstance(x, str) and x for x in views.values())):
+        return value, []
+    if "view_order" in value and value["view_order"] != list(views):
+        raise ValueError("Image names disagree with declared view order")
+    fields = {k: v for k, v in value.items() if k != "images"}
+    return dict(fields, view_order=list(views)), list(views.values())
+
+
 class GatewayHandler(BaseHTTPRequestHandler):
     server_version = "RoboAReaL-ResourceGateway/1"
     timeout = 30
@@ -154,18 +169,13 @@ class GatewayHandler(BaseHTTPRequestHandler):
             session_id = params.get("session_id") or self.server.default_session_id
             value = gateway.call_tool(params["name"], params.get("arguments", {}),
                                       session_id=session_id)
-            if isinstance(value, dict) and value.get("image"):
-                meta = {k: v for k, v in value.items() if k != "image"}
-                result = {"content": [
-                    {"type": "text", "text": json.dumps(meta, default=str)},
-                    {"type": "image", "data": value["image"], "mimeType": "image/jpeg"},
-                ]}
-            else:
-                result = {"content": [{"type": "text", "text": json.dumps(value, default=str)}]}
-            if isinstance(value, dict):
-                # The JPEG is already an MCP image part. Duplicating it as structured
-                # text can trigger a client-side file spill and a spurious read tool.
-                result["structuredContent"] = meta if value.get("image") else value
+            meta, images = separate_views(value)
+            result = {"content": [{"type": "text", "text": json.dumps(meta, default=str)}]}
+            result["content"].extend({"type": "image", "data": image, "mimeType": "image/jpeg"}
+                                     for image in images)
+            if isinstance(meta, dict):
+                # Repeating encoded pixels in structured text can spill to disk in MCP clients.
+                result["structuredContent"] = meta
         else:
             return {"jsonrpc": "2.0", "id": request_id,
                     "error": {"code": -32601, "message": f"Unknown method: {method}"}}

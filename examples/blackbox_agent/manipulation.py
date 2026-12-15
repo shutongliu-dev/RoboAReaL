@@ -1,15 +1,11 @@
 """Two independent agent runtimes driving a real, shared ManiSkill tool contract."""
 
-import json
-import os
 from pathlib import Path
-import sys
 from threading import Lock
-from types import SimpleNamespace
 
 from recipes.rua.env_adapter import ManiSkillWorkerAdapter
 from recipes.rua.harness import parse_program
-from .clients import launch_spec
+from .clients import launch_tool_agent, truncated, validate_agent_result
 
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEM = """You operate a simulated Panda. Use only the provided robot tools.
@@ -106,34 +102,17 @@ class Cube:
             episode.gateway.tools.register_local(name, fn, kind="environment", resources={"env": 1},
                                                  description=description, input_schema=schema)
 
+    truncated = staticmethod(truncated)
+
     def agent(self, episode, endpoints):
-        args = SimpleNamespace(
-            agent=episode.task["agent"], model_name=endpoints.model_name, policy_url=endpoints.model_url,
-            timeout_s=self.args.episode_timeout, max_turns=self.args.turn_limit,
-            task_text=f"Task {episode.task['task']}. Slide the blue cube onto the circular target.",
-            ura_root=os.environ.get("URA_ROOT", ""), ura_python=os.environ.get("URA_PYTHON", sys.executable),
-        )
-        (episode.directory / "scratch").mkdir()
-        if args.agent == "qwen-code":
-            episode.on_close((episode.directory / "qwen-home" / "settings.json").unlink, missing_ok=True)
-        return launch_spec(args, episode.directory, endpoints.gateway_url, endpoints.gateway_key,
-                           endpoints.client_key, episode.session_id, SYSTEM, episode.gateway.tools.tools)
+        task_text = f"Task {episode.task['task']}. Slide the blue cube onto the circular target."
+        return launch_tool_agent(self.args, episode, endpoints, SYSTEM, task_text)
 
     def reward(self, episode, process):
-        if episode.task["agent"] == "ura":
-            result = json.loads((episode.directory / "ura-run" / "result.json").read_text())
-            if result["errors"]:
-                raise OSError(f"Agent runtime error, see {episode.directory}")
+        validate_agent_result(episode)
         obs = episode.observation
         episode.metrics.update(success=bool(obs["success"]), terminal=bool(obs["terminated"]),
                                physics_steps=obs["step"] - episode.metrics["initial_steps"])
         # Score only the simulator, never the agent's own completion claim.
         dense = obs.get("last_reward", 0.) if episode.metrics["motions"] else 0.
         return float(obs["success"]) + .05 * round(dense, 2) - .02 * episode.metrics["invalid"]
-
-    @staticmethod
-    def truncated(episode, process):
-        """A documented turn cap is an outcome. A timeout or provider crash is not."""
-        return (episode.task["agent"] == "qwen-code" and process.exit_code == 53
-                and "Reached max session turns for this session." in Path(process.stderr_path).read_text(
-                    encoding="utf-8", errors="replace"))

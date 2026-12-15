@@ -30,7 +30,7 @@ While one group explores those choices, workers can prepare the next scene and [
 ## 📰 News
 
 - **2026-12-15** · [Train an existing agent](docs/quickstart.md) with a command, tasks and a scoring function from Python or YAML. The framework launches the same external rollout backend and AReaL trainer for both.
-- **2026-12-15** · [Two external agents on LIBERO](docs/evidence/2026-12-15/libero.md) improved from 32/68 to 42/68 at the planned endpoint of a single-task continuation run. [100 updates on ManiSkill](docs/evidence/2026-12-15/external.md) include per-case regressions and policy lag.
+- **2026-12-15** · [Two external agents on LIBERO](docs/evidence/2026-12-15/libero.md) finished two 36-update continuation runs at 42/68 each, from baselines of 32/68 and 41/68. [100 updates on ManiSkill](docs/evidence/2026-12-15/external.md) include per-case regressions and policy lag.
 
 - **2026-12-15** · [External agent training](docs/external-training.md) — Qwen Code and Uni-Robot-Agent collected visual ManiSkill trajectories for two successive LoRA updates. Both used the final policy in a fresh episode.
 - **2026-12-15**

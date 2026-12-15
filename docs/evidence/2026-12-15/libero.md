@@ -23,6 +23,21 @@ The [first panel](evidence/lib-panel.json) covers IDs 16–31. The [additional p
 
 Across 180 training episodes, the agents executed 11,472 post-reset control steps. A total of 926 calls were retained at collection and 353 post-terminal calls were excluded. Training used 568 calls with 43,388 supervised response tokens, zero supervised context positions and 2,514 image references with 2,184 processor cache hits. The observed 2,223.87 s includes interruption time and excludes startup and separate evaluation. Median episode latency was 14.64 s, p95 was 28.57 s and p99 was 75.10 s. An extra telemetry process survived the interruption for part of this run, so device sample counts and utilization means should not be used for scaling claims.
 
+### Independent training repeat
+
+[Training](evidence/librep.json) | [36 verified checkpoints](evidence/verify-librep.json) | [Held-out counts](bench/librep-eval/evaluation.json) | [Paired statistics](evidence/librep-panel.json)
+
+We repeated the recipe with `training.seed=2027` and fresh output and initial adapter directories. The configurations match after removing those paths and the seed. The second run completed 62 groups (186 episodes) and 36 optimizer updates without a restart. The two panels have the same task hash, including the agent and initial scene in each case.
+
+| Update | URA | Qwen Code | Total | Gained / lost vs own v0 | Change in success, paired 95% interval |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 25/34 | 16/34 | 41/68 | 0 / 0 | reference |
+| 12 | 22/34 | 17/34 | 39/68 | 12 / 14 | -2.9 pp [-20.6, 14.7] |
+| 24 | 27/34 | 20/34 | 47/68 | 14 / 8 | +8.8 pp [-4.4, 23.5] |
+| 36 | 26/34 | 16/34 | 42/68 | 15 / 14 | +1.5 pp [-16.2, 19.1] |
+
+Both adapters started with all 12 LoRA B matrices equal to zero. The initial parameter digests differ because the A matrices are initialized separately. Evaluation inherited the provider seed configuration and ran concurrent agents without a shared per-request seed schedule. The original panel was split across separate processes, while the repeat evaluated all four checkpoints in one process. Even the initial policies differed by nine observed successes. We cannot attribute that gap to training. The second run reached the same final count, but it did not reproduce the first run's gain. Neither the observed peaks nor the timing difference establish an improvement in time to accuracy.
+
 ## Two-rank full-parameter regression
 
 [Training receipts](evidence/lib-full.json) · [Verification of all four versions](evidence/verify-lib-full.json)

@@ -22,6 +22,8 @@ from roboareal.blackbox import run_external_agent
 from roboareal.inference.episodes import episode_from_calls, scoped_capture, trace_index
 from roboareal.resource_http import serve_gateway
 from roboareal.resource_plane import ResourceGateway
+from roboareal.reuse import PrefixCache
+from .reset import prepare_environment
 
 
 @dataclass
@@ -97,6 +99,10 @@ class ExternalRollouts:
             raise ValueError("Require positive workers_per_gpu and concurrent_groups")
         self.workers = len(args.render_gpus) * replicas
         self.reuse = opts.get("persistent", True)
+        self.reset_cache = PrefixCache(opts.get("reset_cache_bytes", 0))
+        self.reset_plan = getattr(self.adapter, "reset_plan", None)
+        if self.reset_cache.budget and (not self.reset_plan or not hasattr(self.adapter, "environment")):
+            raise ValueError("reset_cache_bytes requires an adapter with environment() and reset_plan()")
         self.slots = ScenePool(args.render_gpus * replicas, lambda i, gpu: _Slot(i, gpu, self))
         args.external_capture = args.scoped_capture = True
         args.chat_options = list(opts.get("chat_options", []))
@@ -115,7 +121,10 @@ class ExternalRollouts:
             self.slots.close()
         finally:
             self.resources.close()
-        store_json(self.args.output / "resource-profile.json", self.scheduler.profile())
+        profile = self.scheduler.profile()
+        if self.reset_plan:
+            profile["reset_cache"] = self.reset_cache.stats()
+        store_json(self.args.output / "resource-profile.json", profile)
 
     def _run(self, episode, endpoints):
         spec = self.adapter.agent(episode, endpoints)
@@ -156,7 +165,10 @@ class ExternalRollouts:
             if slot.env is not None:
                 gateway.environments.register("env", lambda: slot.env, borrowed=True)
                 episode.environment_id, episode.observation = gateway.open_environment(
-                    "env", "external", seed=task["seed"], options=task, parent_agent=sid)
+                    "env", "external", seed=None if self.reset_plan else task["seed"], options=task, parent_agent=sid)
+                if self.reset_plan:
+                    prepare_environment(episode, self.reset_plan(task), self.reset_cache,
+                                        timeout=self.args.episode_timeout)
             self.adapter.setup(episode)
             ready = time.time_ns()
             key = secrets.token_urlsafe(24)

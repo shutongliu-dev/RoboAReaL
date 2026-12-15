@@ -111,6 +111,9 @@ def main(argv=None):
     status = commands.add_parser("status", help="Report committed work and queue state")
     status.add_argument("run", type=Path)
     status.add_argument("--summary", action="store_true", help="Aggregate timings, tokens, agents and version checks")
+    verify = commands.add_parser("verify", help="Check the committed model, optimizer, scheduler and rank RNG files")
+    verify.add_argument("run", type=Path)
+    verify.add_argument("--all", action="store_true", help="Read every committed training checkpoint")
     evaluate = commands.add_parser("evaluate", help="Run fixed held-out tasks through the original external agents")
     evaluate.add_argument("run", type=Path)
     evaluate.add_argument("--output", type=Path, required=True)
@@ -122,6 +125,10 @@ def main(argv=None):
     evaluate.add_argument("--seeds", type=int, nargs="+", required=True)
     evaluate.add_argument("--resume", action="store_true")
     cli = parser.parse_args(argv)
+    if cli.command == "verify":
+        from .backends.journal import RunJournal
+        print(json.dumps(RunJournal(cli.run).verify(all_versions=cli.all), indent=2))
+        return
     if cli.command == "evaluate":
         from .rollout.evaluate import evaluate as run_evaluation
         run_evaluation(cli)

@@ -36,6 +36,45 @@ class JournalTests(unittest.TestCase):
     def commit(self, entry):
         store_json(self.journal.registry / "active.json", {"alias": entry["alias"]})
 
+    def test_readonly_verification_checks_each_recovery_artifact(self):
+        import hashlib
+        from unittest.mock import patch
+        from roboareal.weights import optimizer_fingerprints
+
+        with self.assertRaisesRegex(ValueError, "No committed"):
+            self.journal.verify()
+        dirs = []
+        version = self.initial
+        for rev in (6, 7):
+            previous = version
+            version = self.stage(rev, previous, rev)
+            directory = self.journal.checkpoint(rev)
+            files = directory / "adapter"
+            dirs.append(files)
+            for name in ("lr_scheduler.pt", "optim_world_size_1_rank_0.pt", "rng-rank-0.pt"):
+                (files / name).write_bytes(b"weights")
+            store_json(directory / "native-update.json",
+                       dict(group=rev, parameter_sha256_after=version["weight_sha256"],
+                            publication=dict(previous=previous, active=version),
+                            rng_sha256=hashlib.sha256(b"weights").hexdigest(),
+                            exported_optimizer_sha256=optimizer_fingerprints(files)))
+            self.commit(version)
+
+        def identity(folder):
+            return ("6" if "v6" in str(folder) else "7")*64
+        with patch("roboareal.backends.publication.adapter_digest", side_effect=identity):
+            self.assertEqual(self.journal.verify(all_versions=True)["verified"], [6, 7])
+            (dirs[0]/"lr_scheduler.pt").write_bytes(b"changed")
+            self.assertEqual(self.journal.verify()["verified"], [7])
+            with self.assertRaisesRegex(ValueError, "scheduler"):
+                self.journal.verify(all_versions=True)
+            (dirs[1]/"rng-rank-0.pt").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "RNG state mismatch"):
+                self.journal.verify()
+        with patch("roboareal.backends.publication.adapter_digest", return_value="f"*64):
+            with self.assertRaisesRegex(ValueError, "Weight mismatch"):
+                self.journal.verify()
+
     def admit(self, group, binding, *, ready=False):
         directory = self.journal.groups / f"{group:04d}"
         directory.mkdir(parents=True)

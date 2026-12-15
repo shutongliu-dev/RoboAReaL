@@ -108,6 +108,50 @@ class RunJournal:
                 path.rename(archive / path.name)
         return run["initial"], active, history
 
+    def verify(self, *, all_versions=False):
+        """Audit an immutable committed head, without resuming or loading a trainer."""
+        import hashlib
+        from .publication import adapter_digest, weight_kind, weight_path
+        from ..weights import full_model_digest, optimizer_fingerprints
+
+        run = read_json(self.root / "run.json")
+        initial, active = run["initial"], active_binding(self.registry)
+        history = self.history(initial, active)
+        checks = history if all_versions else history[-1:]
+        if not checks:
+            raise ValueError("No committed optimizer step to verify")
+        verified = []
+        for row in checks:
+            entry = row["publication"]["active"]
+            step = entry["revision"]
+            if read_binding(self.registry, entry["alias"]) != entry:
+                raise ValueError(f"Registry differs from checkpoint v{step}")
+            full = weight_kind(entry) == "full"
+            directory = self.checkpoint(step) / ("model" if full else "adapter")
+            actual = full_model_digest(directory) if full else adapter_digest(directory)
+            if actual != entry["weight_sha256"]:
+                raise ValueError(f"Weight mismatch at v{step}")
+            published = weight_path(entry)
+            if published.resolve() != directory.resolve():
+                if full or adapter_digest(published) != actual:
+                    raise ValueError(f"Serving copy differs at v{step}")
+            rng = row.get("rng_sha256")
+            if not rng:
+                raise ValueError(f"Missing RNG state receipt at v{step}")
+            expected = rng if isinstance(rng, list) else [rng]
+            world = len(row.get("ranks", [])) or 1
+            params = optimizer_fingerprints(directory, parallel=True)
+            if (len(params) != world + 1 or len(expected) != world
+                    or params != row.get("exported_optimizer_sha256")):
+                raise ValueError(f"Optimizer, scheduler or rank mismatch at v{step}")
+            for rank, want in enumerate(expected):
+                with (directory / f"rng-rank-{rank}.pt").open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != want:
+                        raise ValueError(f"RNG state mismatch for rank {rank} at v{step}")
+            verified.append(step)
+        return dict(revision=active["revision"], committed=len(history), verified=verified,
+                    weight_sha256=active["weight_sha256"], parameterization=weight_kind(active))
+
     def backlog(self, committed, revision, max_lag, *, resident_only=False):
         groups = sorted(path for path in self.groups.glob("*") if path.is_dir() and path.name.isdecimal())
         pending = []

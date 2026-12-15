@@ -41,7 +41,6 @@ def full_model_files(path):
 def full_model_digest(path):
     """Digest a full-parameter safetensors checkpoint without materializing a model."""
     from safetensors import safe_open
-    import torch
     from contextlib import ExitStack
     path, mapping = full_model_files(path)
     digest = hashlib.sha256()
@@ -64,7 +63,6 @@ def full_parameters_digest(model):
     avoids all-gathering 9B parameters on every optimizer step. For a portable
     checkpoint digest use ``full_model_digest`` on the exported HF directory.
     """
-    import torch
     from torch.distributed.tensor import DTensor
     import torch.distributed as dist
     digest = hashlib.sha256()
@@ -83,3 +81,21 @@ def full_parameters_digest(model):
         return hashlib.sha256(("|".join(parts)).encode("ascii")).hexdigest()
     return local
 
+
+def optimizer_fingerprints(path, *, parallel=False):
+    """Fingerprint the scheduler and every FSDP optimizer shard in a checkpoint."""
+    path = Path(path)
+    files = sorted(path.glob("optim_world_size_*_rank_*.pt"))
+    scheduler = path / "lr_scheduler.pt"
+    if not files or not scheduler.is_file():
+        raise FileNotFoundError(f"Incomplete optimizer/scheduler checkpoint in {path}")
+
+    def fingerprint(file):
+        with file.open("rb") as stream:
+            return file.name, hashlib.file_digest(stream, "sha256").hexdigest()
+
+    if parallel and len(files) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, len(files))) as pool:
+            return dict(pool.map(fingerprint, [scheduler, *files]))
+    return dict(map(fingerprint, [scheduler, *files]))

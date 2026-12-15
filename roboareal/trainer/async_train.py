@@ -26,11 +26,11 @@ from roboareal.backends.publication import (
     disk_update, sync_checkpoint, weight_path, weight_kind,
 )
 from roboareal.synchronization import commit_full_publication, full_weight_update_meta, validate_full_publication
-from roboareal.weights import full_model_digest
+from roboareal.weights import full_model_digest, optimizer_fingerprints
 
 from roboareal.rollout.groups import RolloutGroups, policy_lag, reject_ready_group
 from .native import (
-    actor_config, digest_trainable, load_served_adapter, optimizer_fingerprints, training_batch,
+    actor_config, digest_trainable, load_served_adapter, training_batch,
     resolve_lora_targets,
 )
 from roboareal.inference.launch import distributed_launch_keys, serve_policy

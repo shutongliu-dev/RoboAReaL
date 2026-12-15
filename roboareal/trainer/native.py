@@ -9,21 +9,7 @@ from torch.distributed.tensor import DTensor
 
 from roboareal.trajectory import Turn, group_advantages
 
-def optimizer_fingerprints(path, *, parallel=False):
-    """Fingerprint the scheduler and every FSDP optimizer shard in a checkpoint."""
-    path = Path(path)
-    files = sorted(path.glob("optim_world_size_*_rank_*.pt"))
-    scheduler = path / "lr_scheduler.pt"
-    if not files or not scheduler.is_file():
-        raise FileNotFoundError(f"Incomplete optimizer/scheduler checkpoint in {path}")
-    def fingerprint(file):
-        with file.open("rb") as stream:
-            return file.name, hashlib.file_digest(stream, "sha256").hexdigest()
-    if parallel and len(files) > 1:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=min(4, len(files))) as pool:
-            return dict(pool.map(fingerprint, [scheduler, *files]))
-    return dict(map(fingerprint, [scheduler, *files]))
+from roboareal.weights import optimizer_fingerprints as optimizer_fingerprints
 
 
 def encode_turn(raw, image_token_id, policy_version):
@@ -197,7 +183,7 @@ def load_served_adapter(model, path):
 def actor_config(model, model_config, output, microbatches, *, lr=2e-5, world_size=1, spec=None, **extra):
     """Build AReaL's native actor config from an explicit parameterization."""
     from areal.api.cli_args import MicroBatchSpec, OptimizerConfig, PPOActorConfig
-    from roboareal.parameterization import TrainingSpec, legacy_qwen35_lora_spec, resolve_training_spec
+    from roboareal.parameterization import TrainingSpec, legacy_qwen35_lora_spec
 
     if spec is None:
         spec = legacy_qwen35_lora_spec(model_config)
@@ -255,7 +241,6 @@ def resolve_lora_targets(model, spec):
 
 def load_parameterized_weights(actor, path, spec):
     """Restore the trainable representation without assuming it is a LoRA adapter."""
-    from pathlib import Path
     from areal.api.io_struct import SaveLoadMeta
     path = Path(path)
     if spec.method == "lora":

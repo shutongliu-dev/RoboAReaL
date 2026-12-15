@@ -1,6 +1,10 @@
 ### RoboAReaL experiment log · 15 December 2026
 
 - [LIBERO dual-view continuation, reset fidelity and lookahead](libero.md)
+- [Physical state transfer and one vs two OpenPI replicas](service-scaling.md)
+- [Paired vLLM evaluation and first-call drift](../../evaluation.md)
+- [Per-rank training time and LoRA gradient audit](../../profiling.md)
+- [Checkpoint retention and verification](../../checkpoints.md)
 
 - [100 continuous updates on two external agents, held-out results and the SGLang proxy](external.md)
 - [Serving simultaneous policy versions](mixed-version.md)

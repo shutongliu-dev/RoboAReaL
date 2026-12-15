@@ -1,0 +1,150 @@
+{
+  "status": "completed",
+  "startup_count": 5,
+  "target_updates": 64,
+  "updates": 64,
+  "actor_world_size": 1,
+  "ranks": {
+    "0": {
+      "responses": 71678,
+      "inputs": 14588439,
+      "peak_mib": 27705.8642578125,
+      "microbatches": 1492
+    }
+  },
+  "updates_with_rank_receipts": 64,
+  "parameterization": "lora",
+  "checkpoint_bytes": 843743803,
+  "stage_s": {
+    "actor_digest": {
+      "n": 64,
+      "p50": 0.01205,
+      "p95": 0.0149,
+      "p99": 0.01723
+    },
+    "checkpoint_write": {
+      "n": 64,
+      "p50": 0.02422,
+      "p95": 0.03094,
+      "p99": 0.03434
+    },
+    "checkpoint_verify": {
+      "n": 64,
+      "p50": 0.01717,
+      "p95": 0.01996,
+      "p99": 0.1705
+    }
+  },
+  "initial_sha256": "962f118dfbba3b273d1f7d9c93a15da4c556c69d2aa5ecbd1f98fa5c7393f5ac",
+  "final_sha256": "5291439ef43ff4ed0b7f255e01fff8dac0825738d221d3ce3a94529b9c479649",
+  "optimizer_restored": true,
+  "rng_restored": true,
+  "admissions": 136,
+  "completed_groups": 132,
+  "rejections": {
+    "stale": 11,
+    "equal_rewards": 57,
+    "worker_unavailable": 4
+  },
+  "complete_episodes": {
+    "ura-codex": 256,
+    "qwen-code": 272
+  },
+  "consumed_episodes": {
+    "ura-codex": 92,
+    "qwen-code": 164
+  },
+  "calls": {
+    "sampled_calls": 3009,
+    "post_terminal_calls": 1776,
+    "warm_slots": 509,
+    "truncated": 233,
+    "physics_steps": 13924,
+    "episodes_with_steps": 528,
+    "successes": 235,
+    "episodes_with_success": 528,
+    "undelivered_at_terminal": 4
+  },
+  "tools": {
+    "observe_robot": 729,
+    "run_program": 2990,
+    "finish_task": 595
+  },
+  "consumed_masks": {
+    "turns": 1492,
+    "vision_turns": 1228,
+    "prompt_tokens": 14516761,
+    "response_tokens": 71678,
+    "context_tokens_in_loss": 0,
+    "non_prefix_transitions": 1189,
+    "images": 3634,
+    "processor_hits": 3400,
+    "provider_seconds": 9965.485506193998,
+    "trained_tokens": 71678,
+    "skipped_episodes": 0
+  },
+  "lag": {
+    "0": 36,
+    "1": 28
+  },
+  "behavior_mae_on_policy": {
+    "p50": 0.02477,
+    "p95": 0.04191,
+    "p99": 0.04573
+  },
+  "group_latency_s": {
+    "p50": 46.8787,
+    "p95": 207.9596,
+    "p99": 556.69463
+  },
+  "episode_latency_s": {
+    "p50": 34.46571,
+    "p95": 157.8776,
+    "p99": 266.12815
+  },
+  "components": {
+    "setup_seconds": {
+      "p50": 0.11327,
+      "p95": 0.6963,
+      "p99": 29.99781
+    },
+    "simulator_seconds": {
+      "p50": 0.23085,
+      "p95": 0.78608,
+      "p99": 1.07601
+    },
+    "agent_seconds": {
+      "p50": 34.20734,
+      "p95": 151.63209,
+      "p99": 256.0209
+    }
+  },
+  "update_s": {
+    "p50": 50.12166,
+    "p95": 60.30293,
+    "p99": 98.43646
+  },
+  "publish_s": {
+    "p50": 1.14106,
+    "p95": 1.40501,
+    "p99": 1.70278
+  },
+  "observation_s": 8749.664123171,
+  "completed_episodes_s": 0.06034517354806135,
+  "updates_per_hour": 26.33243936642677,
+  "trained_tokens_s": 8.19208588935216,
+  "physics_steps_s": 1.5913753721272845,
+  "trace_bytes_including_eval": 733761086,
+  "gpu_whole_device": {
+    "1": {
+      "mean_percent": 55.07,
+      "peak_mib": 64395.0,
+      "readings": 19945
+    },
+    "3": {
+      "mean_percent": 36.43,
+      "peak_mib": 55575.0,
+      "readings": 20666
+    }
+  }
+}

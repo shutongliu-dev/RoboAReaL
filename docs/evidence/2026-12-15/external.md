@@ -55,3 +55,9 @@ The LoRA manager expected dimensions on the outer HF configuration. The launcher
 [First audit](evidence/verify-sg2.json) · [Second audit](evidence/verify-sg3.json) · [Eight-case panel](bench/sgpanel/evaluation.json)
 
 For the second run set `training.steps=5`, `max_groups=24`, `max_lag=0`, `lr=0.00012` and `options.concurrent_groups=1`. Five updates passed through successive published policies, with 45 visual calls out of 55 trained calls and 131 image references. On seed 201, reloading v0 and v5 through the same backend yielded 3/8 each. This validates the serving, training and reload path. The two runs have different concurrency and learning rates, so comparing their throughput would be misleading.
+
+## Additional training runs
+
+The [four-sample recipe](../../../configs/external-g4.json) completed [64 updates over 528 external episodes](evidence/external-g4.json). [All 64 checkpoint versions verified](evidence/verify-external-g4.json). The 32-case held-out panel scored [7 at initialization and 11 at step 16](bench/g4eval16/evaluation.json), then [13 at step 32](bench/g4eval32/evaluation.json). There is no step-64 held-out score in these artifacts. The counts do not show whether training retained the intermediate gain.
+
+A separate [single-rank 0.8B full-parameter run](evidence/ext-full.json) processed 24 external agent episodes and committed [three verified updates](evidence/verify-ext-full.json). It recorded zero physical steps. It exercises the weight and token pipeline only. The [two-rank 4B LIBERO run](libero.md#two-rank-full-parameter-regression) supplies a stronger physical check.

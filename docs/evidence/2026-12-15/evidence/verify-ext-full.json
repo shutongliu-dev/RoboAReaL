@@ -1,0 +1,11 @@
+{
+  "revision": 3,
+  "committed": 3,
+  "verified": [
+    1,
+    2,
+    3
+  ],
+  "weight_sha256": "2f2ed344a3981f8f9cd73bc76a00a277377363b51aadf032b0260dc023b12fa0",
+  "parameterization": "full"
+}

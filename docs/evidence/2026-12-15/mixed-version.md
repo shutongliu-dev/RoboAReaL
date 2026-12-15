@@ -62,3 +62,14 @@ Set `options.max_loras_per_batch` to 2 to opt into this behavior in a vLLM
 training run. The default remains 1 for vLLM. Raising it increases memory
 requirements. This tuneable controls concurrent LoRA execution, independent of
 the allowed policy lag. Full-parameter publication keeps its admission barrier.
+
+## CUDA graph ablation
+
+[First sweep](bench/graph1/results.json) and [token audit](bench/graph1/audit.json) used 96-token long requests. [Second sweep](bench/graph2/results.json) and [token audit](bench/graph2/audit.json) used 128-token long requests, three 16-token short requests and eight repetitions per trial. Revisions 70 and 71 shared the service. Prefix caching was disabled in the second sweep. The two-slot trials ran in eager, graph, graph, eager order, followed by a one-slot control.
+
+| Two-slot execution | Long request p50 in each trial (s) | Short request p50 in each trial (s) |
+| --- | --- | --- |
+| Eager | 24.01, 20.03 | 3.83, 2.68 |
+| Decode graph | 2.19, 8.46 | 0.44, 1.59 |
+
+All 32 greedy request outputs in each trial matched the one-slot reference. Mean absolute log-probability differences across the four two-slot trials ranged from 0.00516 to 0.00577. Generation timing varied substantially on the shared host. Do not extrapolate these timings to training throughput. The second sweep uses `--order 2 2 2 2 1 --graph-trials 1 2 --long 128 --short 16 --repeats 8 --prefix-trials` with the version benchmark.

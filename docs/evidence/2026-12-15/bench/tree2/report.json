@@ -1,0 +1,446 @@
+{
+  "verified_cases": 24,
+  "distinct_gpus": 2,
+  "processes": 4,
+  "payload_bytes": 547621,
+  "standalone_bytes": 1954929,
+  "local_transfer_ms": {
+    "p50": 20.45026,
+    "p95": 20.88705,
+    "p99": 21.63652
+  },
+  "rows": [
+    {
+      "task": "PushCube-v1",
+      "seed": 17,
+      "digest": "171d247620794e0268615287751c3aeab23a213957594acca4e8fe50255dbe4f",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60188,
+        "full_bytes": 60188,
+        "advertised_pages": 0,
+        "local_transfer_ms": 12.737777
+      },
+      "incremental": {
+        "payload_bytes": 23709,
+        "full_bytes": 82429,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.521982
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 18,
+      "digest": "f425efb2773d953a8f7472e51d6ad29151300afebd456d0b48f32ca0428bdcd2",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60250,
+        "full_bytes": 60250,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.617954
+      },
+      "incremental": {
+        "payload_bytes": 23831,
+        "full_bytes": 82608,
+        "advertised_pages": 3,
+        "local_transfer_ms": 21.636516
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 19,
+      "digest": "4da24cb17edd0df59dc918bb3c123e0347d652fba11916f9aec8e43f76bdc063",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60350,
+        "full_bytes": 60350,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.70393
+      },
+      "incremental": {
+        "payload_bytes": 23893,
+        "full_bytes": 82767,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.450256
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 20,
+      "digest": "fb117b8c72a948b2e38f452ffb93d79c6403d78e5ec77c6645daf58cac7a8a12",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60342,
+        "full_bytes": 60342,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.822224
+      },
+      "incremental": {
+        "payload_bytes": 23749,
+        "full_bytes": 82623,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.416899
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 21,
+      "digest": "6b3bf707e8936255f4ad757714b871509fd93f9726621e887b568bdc0e985b11",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60310,
+        "full_bytes": 60310,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.224824
+      },
+      "incremental": {
+        "payload_bytes": 23889,
+        "full_bytes": 82723,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.479424
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 22,
+      "digest": "915d9744885237c5acee56359cc6bd9cfa6c9b36b988a5a1afc63024ac6683ec",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60163,
+        "full_bytes": 60163,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.44335
+      },
+      "incremental": {
+        "payload_bytes": 23751,
+        "full_bytes": 82447,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.341697
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 23,
+      "digest": "08152f196d60cd3a37be20d0f454db7341503da93332d658fb67a14208417ff2",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60381,
+        "full_bytes": 60381,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.870332
+      },
+      "incremental": {
+        "payload_bytes": 23798,
+        "full_bytes": 82722,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.593583
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 24,
+      "digest": "dc367cfa870cfd5e6d947e29db8d8678ae4334961f106008e0072896fe00eca8",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60463,
+        "full_bytes": 60463,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.619686
+      },
+      "incremental": {
+        "payload_bytes": 23861,
+        "full_bytes": 82853,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.88705
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 101,
+      "digest": "2e40ad130f2e91ca1709b540fbf37f15c8abc98d839842b06db9389eab07d854",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60177,
+        "full_bytes": 60177,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.825431
+      },
+      "incremental": {
+        "payload_bytes": 23764,
+        "full_bytes": 82486,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.488585
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 102,
+      "digest": "fa2ac4599e8fbe917a4ed6d536842d9659f163f6f83f5867fbe3bc1f8e77fafb",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60101,
+        "full_bytes": 60101,
+        "advertised_pages": 0,
+        "local_transfer_ms": 12.044239
+      },
+      "incremental": {
+        "payload_bytes": 23783,
+        "full_bytes": 82444,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.418079
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 103,
+      "digest": "6d360e2435411f2ff4489e822348fa34c63e9f15a01b442641e23b04c625f389",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60244,
+        "full_bytes": 60244,
+        "advertised_pages": 0,
+        "local_transfer_ms": 12.387473
+      },
+      "incremental": {
+        "payload_bytes": 23732,
+        "full_bytes": 82503,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.884388
+      }
+    },
+    {
+      "task": "PushCube-v1",
+      "seed": 104,
+      "digest": "4a8a816bc116b978cee071f52116e1a92de1d300d708e0dab0294494f1e9b4f8",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60131,
+        "full_bytes": 60131,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.049836
+      },
+      "incremental": {
+        "payload_bytes": 23659,
+        "full_bytes": 82335,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.569022
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 17,
+      "digest": "22e6a5cf3da197aa02cce5c0fe32e1e6eab8b1ab2d02e24a7251345ba45a8927",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60036,
+        "full_bytes": 60036,
+        "advertised_pages": 0,
+        "local_transfer_ms": 12.453505
+      },
+      "incremental": {
+        "payload_bytes": 23619,
+        "full_bytes": 82183,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.551885
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 18,
+      "digest": "938c5a908f2f7356b3842fdba4208ccd5336548522317de4d7968b0bc639b0de",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 59792,
+        "full_bytes": 59792,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.491577
+      },
+      "incremental": {
+        "payload_bytes": 23621,
+        "full_bytes": 81942,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.356443
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 19,
+      "digest": "86e8b2fa1ddb36bde0d2e28a50d18879c1947aefc8565bfd9aca15a139ed0b69",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 59972,
+        "full_bytes": 59972,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.720573
+      },
+      "incremental": {
+        "payload_bytes": 1895,
+        "full_bytes": 60501,
+        "advertised_pages": 3,
+        "local_transfer_ms": 18.789253
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 20,
+      "digest": "2c3718c10acc1b9329b69019d616ba60f77dee858af191dc89a500d32036f69e",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 59913,
+        "full_bytes": 59913,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.235334
+      },
+      "incremental": {
+        "payload_bytes": 23667,
+        "full_bytes": 82139,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.366491
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 21,
+      "digest": "108aa29dd37bf40ccf84a004ede5b82c01205a7a288bf487d637f61c9cc0309c",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60009,
+        "full_bytes": 60009,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.122733
+      },
+      "incremental": {
+        "payload_bytes": 23737,
+        "full_bytes": 82276,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.384324
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 22,
+      "digest": "29b78dcd235138722c74e0db396048a59eef5f65e68ead0e6ddff89bee39fa49",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60028,
+        "full_bytes": 60028,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.830888
+      },
+      "incremental": {
+        "payload_bytes": 23608,
+        "full_bytes": 82152,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.721192
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 23,
+      "digest": "3a05421a001561b1d6b7ab058c943d3d947a922780d6e6b212d9f664a92b2f8c",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 59957,
+        "full_bytes": 59957,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.843485
+      },
+      "incremental": {
+        "payload_bytes": 23590,
+        "full_bytes": 82077,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.443939
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 24,
+      "digest": "fba41e85c78d8733fe4b1741e2a4ede9f6fe0a865dbe9f4cc08d6d0b65e6a262",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 59990,
+        "full_bytes": 59990,
+        "advertised_pages": 0,
+        "local_transfer_ms": 8.905552
+      },
+      "incremental": {
+        "payload_bytes": 23803,
+        "full_bytes": 82344,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.368089
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 101,
+      "digest": "ca132bf1de89778cae56c567b7533c878c3fd7bbc33fc0e4bf9ee72837eea397",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 59888,
+        "full_bytes": 59888,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.138844
+      },
+      "incremental": {
+        "payload_bytes": 23593,
+        "full_bytes": 82012,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.545644
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 102,
+      "digest": "cbf505a6ddf4d6dbaab792bbf8aa71466e4c16b80377a2cdae878bf006b708ae",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 59744,
+        "full_bytes": 59744,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.087845
+      },
+      "incremental": {
+        "payload_bytes": 23387,
+        "full_bytes": 81654,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.215534
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 103,
+      "digest": "f35106fc818f91980696c865253184f61a60335ebf4bf5366e5537ec9d947fbd",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 59819,
+        "full_bytes": 59819,
+        "advertised_pages": 0,
+        "local_transfer_ms": 9.815504
+      },
+      "incremental": {
+        "payload_bytes": 23763,
+        "full_bytes": 82118,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.610312
+      }
+    },
+    {
+      "task": "PullCube-v1",
+      "seed": 104,
+      "digest": "312c8db0f8de8e21b0a85428d0f6857761e74d1aa874fb5214f9f600c387a1bb",
+      "continuations": 4,
+      "first": {
+        "payload_bytes": 60098,
+        "full_bytes": 60098,
+        "advertised_pages": 0,
+        "local_transfer_ms": 10.238001
+      },
+      "incremental": {
+        "payload_bytes": 23919,
+        "full_bytes": 82591,
+        "advertised_pages": 3,
+        "local_transfer_ms": 20.409046
+      }
+    }
+  ]
+}

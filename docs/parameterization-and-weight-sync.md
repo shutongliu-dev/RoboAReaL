@@ -1,17 +1,8 @@
 # Model-agnostic parameterization and policy weight synchronization
 
-RoboAReaL now trains either a full model or a LoRA adapter through the same AReaL
-FSDP actor. The policy registry, rollout admission and trace checks no longer
-assume that the weights are an adapter. LoRA remains the default when no
-`--train-config` is supplied, and the original Qwen3.5 preset is unchanged.
+Use `roboareal train --config JOB` for native AReaL FSDP training. Both full and LoRA jobs share the rollout queue, response-mask checks and durable update journal. The [one-rank](../configs/contact-full.json) and [two-rank](../configs/contact-full-dp.json) recipes specify full training. Each uses a separate vLLM server. See [the measured restart and publication runs](evidence/2026-12-15/full-training.md) and [LIBERO on two training GPUs](evidence/2026-12-15/libero.md#two-rank-full-parameter-regression).
 
-**Validated:** Qwen3.5-9B full-parameter RL on 4 H100 training GPUs plus one
-vLLM policy GPU, three asynchronous updates, in-memory NCCL/XCCL weight
-publication, a final HF export and a fresh-process checkpoint reload. The
-existing LoRA path passed the same suite and a one-step online smoke run.
-**Not validated:** multi-node execution, full-parameter training through the
-single-GPU async `PPOTrainer` entry (use the multi-GPU driver below), and
-full-parameter optimizer-state resume.
+This guide also covers the earlier `roboareal.trainer.scaling` benchmark. Its 9B online experiment used four H100 training GPUs and one vLLM GPU with a final export. The benchmark has a different durability contract. Use the standard launcher for per-update checkpointing, optimizer recovery and continuous training.
 
 ## 1. Training parameterization
 
@@ -62,7 +53,7 @@ A policy binding is an immutable JSON object under `registry/<alias>.json`:
 
 ```json
 {"alias": "roboareal-v1", "revision": 1, "kind": "full",
- "weight_sha256": "5d5e...", "model_path": "/models/Qwen3.5-9B"}
+ "weight_sha256": "5d5e...", "path": "/runs/example/checkpoints/v1/model"}
 ```
 
 LoRA bindings retain the old `adapter` path and add `kind: "lora"`; records
@@ -74,25 +65,16 @@ digest. Every trace stores `policy_revision`, `policy_version`
 its admitted digest, completion check against the active revision, and
 consumption check when training picks it up.
 
-Full-parameter identity is intentionally different from a portable file hash:
+LoRA uses `adapter_digest` over adapter tensors. Full training records two distinct identities.
 
-- LoRA: unchanged `adapter_digest` over adapter tensors.
-- Full: `full_parameters_digest` is a fast SHA-256 over every trainable
-  parameter's local FSDP shard, combined in rank order. It is bound to the FSDP
-  placement and is used for the policy revision id. It avoids all-gathering all
-  9B parameters per step.
-- Exported HF checkpoint: `full_model_digest` hashes sorted parameter names,
-  shapes, dtypes and bytes; it is stored as `exported_model_sha256` in the
-  result and is independent of FSDP placement.
-
-The exported checkpoint is a durability artifact, not the policy version. A
-full-parameter revision has no per-step model copy on disk: retention of many
-18 GB models would be both a memory and a storage problem. The registry keeps
-the digest and the serving process keeps the single resident copy.
+- `full_parameters_digest` combines per-rank hashes of local FSDP shards. The actor uses it to check that its trainable parameters changed. It depends on rank layout.
+- `full_model_digest` hashes ordered logical parameter names, shapes, dtypes and bytes from the HF export. The standard full trainer uses this portable identity for `weight_sha256` and records the rank-layout hash separately as `actor_sha256_after`. The older scaling driver uses the sharded identity during its benchmark and records the portable digest at final export.
 
 ## 4. Full-parameter weight publication
 
-`roboareal.trainer.scaling` drives the multi-rank FSDP actor. On startup:
+The standard launcher saves each committed revision under `checkpoints/vN/model`. Its publication fence drains requests, blocks admission during the in-place XCCL broadcast and publishes a new binding after transfer and verification. The previous on-disk checkpoint remains available for restart. See [storage and retention](checkpoints.md) for the deletion rules.
+
+The following describes the separate `roboareal.trainer.scaling` online benchmark.
 
 1. Every trainable rank loads the initial model and verifies its digest.
 2. Rank 0 starts one vLLM recorder using AReaL's vLLM worker extension; all
@@ -131,13 +113,12 @@ and the RUA/ManiSkill recipe checks.
 
 ## 5. Checkpoint vs. online synchronization
 
-| Concern | LoRA | Full parameter |
-| --- | --- | --- |
-| High-frequency online update | adapter disk load via vLLM runtime API | in-memory XCCL broadcast, in place |
-| Per-step durable artifact | adapter directory (small) | none (only final HF export) |
-| Final export | adapter | HF `model/` (~18 GB for 9B) |
-| Optimizer-state restore | existing journal path | not implemented for this driver |
-| Mid-run recovery | resume from journal | restart from an exported HF checkpoint; source config + digest check |
+| Property | Standard LoRA job | Standard full job | Older full scaling benchmark |
+| --- | --- | --- | --- |
+| Publication | Load adapter from disk | In-place XCCL | In-place XCCL |
+| Weights on disk | Adapter per update | HF checkpoint per update | Final HF export |
+| Optimizer, scheduler, RNG | Per update | Per update | No journal restore |
+| Resume | Original job and rank layout | Original job and rank layout | Start another benchmark from an export |
 
 Checkpoint reload was tested with
 [check_full_restore.py](../recipes/rua/check_full_restore.py): reload the
@@ -186,9 +167,5 @@ The separate `exported_model_sha256` in `result.json` is the portable HF file
   replica-aware router.
 - Multi-node interfaces are retained from AReaL (`ModelAllocation` / XCCL
   group) but **not tested** on this single-host cluster.
-- Full-parameter periodic checkpoints and optimizer-state resume are not
-  implemented; the tested recovery path is reloading the final HF export.
-- The per-step sharded digest is fast enough for this validation but currently
-  accounts for most of the non-compute time (see budget above).
-- The full-parameter path is validated through the multi-rank FSDP driver;
-  the single-GPU `PPOTrainer` async entry remains LoRA-only.
+- Native resume requires the original training rank count and compatible sharding. Resharding optimizer and RNG state across world sizes is unverified.
+- The scaling benchmark has only a final HF export. Its digest timings and reload checks above apply to that driver. The [standard training results](evidence/2026-12-15/full-training.md) include checkpoint writing and verification.

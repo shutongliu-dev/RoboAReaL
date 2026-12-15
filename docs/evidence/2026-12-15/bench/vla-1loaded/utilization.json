@@ -1,0 +1,23 @@
+[
+  {
+    "0": {
+      "mean_percent": 83.88,
+      "peak_mib": 22880.0,
+      "readings": 24
+    }
+  },
+  {
+    "0": {
+      "mean_percent": 77.5,
+      "peak_mib": 22880.0,
+      "readings": 26
+    }
+  },
+  {
+    "0": {
+      "mean_percent": 90.33,
+      "peak_mib": 22799.0,
+      "readings": 24
+    }
+  }
+]

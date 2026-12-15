@@ -110,7 +110,9 @@ export TRAIN_GPU=0 POLICY_GPU=1 OUT=runs/push-pull
 VARIANT=runtime bash recipes/rua/train.sh --steps 8 --max-lag 2
 ```
 
-The trainer creates a zero-delta LoRA adapter from the local model's tensor shapes. To continue an interrupted run, repeat the command with `--resume`. To seed a new experiment from a native checkpoint, pass `--initial /path/to/checkpoint`. For a different harness, supply an importable factory to `python -m roboareal.trainer` under torchrun. Pass a custom LoRA JSON to `--train-config` to choose the adapter explicitly; without one the legacy Qwen3.5 preset is used. The single-GPU PPOTrainer entry stays LoRA-only. Full-parameter RL uses [recipes/rua/train_full.sh](recipes/rua/train_full.sh) on multiple FSDP GPUs (see the [parameterization and weight-sync guide](docs/parameterization-and-weight-sync.md)).
+The default Qwen3.5 recipe creates a zero-delta LoRA adapter. For a new job, select the trainable weights in the configuration's `parameterization` field. Both LoRA and full-parameter training use `roboareal train --config ...`. See the [single-rank](configs/contact-full.json) and [two-rank](configs/contact-full-dp.json) full examples. Both require a separate vLLM GPU. Full training currently publishes to one serving instance.
+
+Use `--resume` with the original configuration after an interruption. The journal restores committed weights, optimizer, scheduler and rank RNG state. Preview old versions with `roboareal prune RUN --keep-last 3`. See [checkpoint retention](docs/checkpoints.md), [training and publication](docs/parameterization-and-weight-sync.md) and [paired evaluation](docs/evaluation.md).
 
 **Live GPU validation.** Qwen3.5-9B completed 18 native updates on the independent contact recipe. Greedy task success on fresh seeds increased from 0/32 to 16/32. All 16 successes started at table height. The harder hovering state remains unsolved on that checkpoint. A separate Uni-Robot-Agent session run exercised two vLLM replicas, MCP and OpenPI. See the [training and profiling study](docs/rua-gpu.md) for commands, negative results and limits.
 
@@ -142,6 +144,8 @@ flowchart LR
 Each simulator adapter owns its state codec and action semantics. The core provides scheduling, state and worker contracts. The training recipe uses fixed sampling by default. [Sampling strategies](roboareal/sampling.py) can supply task weights and group budgets independently, including the existing [learning-aware allocator](roboareal/allocation.py).
 
 ## Benchmarks
+
+The [experiment log](docs/evidence/2026-12-15/README.md) separates [one vs two OpenPI replicas](docs/evidence/2026-12-15/service-scaling.md), [external agent learning curves](docs/evidence/2026-12-15/libero.md) and [restart tests](docs/evidence/2026-12-15/full-training.md). Use `roboareal report RUN --output PROFILE` to [inspect a run](docs/profiling.md) without a running server.
 
 We ran **512 timed episodes** of PushCube and PullCube with Qwen3.5-9B, 16 warm ManiSkill workers and GPU rendering on a shared H100 server. Each episode involved two visual decisions. Actions and outcomes matched across configurations.
 

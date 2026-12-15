@@ -1,0 +1,41 @@
+{
+  "reference": 1,
+  "comparisons": [
+    {
+      "index": 1,
+      "slots": 1,
+      "requests": 16,
+      "differences": [],
+      "compared_tokens": 576,
+      "max_abs_logp": 0.0,
+      "mean_abs_logp": 0.0
+    },
+    {
+      "index": 0,
+      "slots": 2,
+      "requests": 16,
+      "differences": [],
+      "compared_tokens": 576,
+      "max_abs_logp": 0.13744866847991943,
+      "mean_abs_logp": 0.005132486007134673
+    },
+    {
+      "index": 2,
+      "slots": 2,
+      "requests": 16,
+      "differences": [],
+      "compared_tokens": 576,
+      "max_abs_logp": 0.10691237449645996,
+      "mean_abs_logp": 0.004169201544874015
+    },
+    {
+      "index": 3,
+      "slots": 2,
+      "requests": 16,
+      "differences": [],
+      "compared_tokens": 576,
+      "max_abs_logp": 0.12701904773712158,
+      "mean_abs_logp": 0.005066956130416855
+    }
+  ]
+}

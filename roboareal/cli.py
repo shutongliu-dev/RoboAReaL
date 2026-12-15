@@ -104,6 +104,8 @@ def main(argv=None):
     train = commands.add_parser("train", help="Launch an asynchronous training job")
     train.add_argument("--config", type=Path, required=True)
     train.add_argument("--resume", action="store_true", help="Continue from the last committed policy")
+    train.add_argument("--max-restarts", type=int, default=0,
+                       help="Restart the entire actor group at most N times after a worker failure")
     train.add_argument("--dry-run", action="store_true", help="Validate the config without starting any workers")
     train.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     status = commands.add_parser("status", help="Report committed work and queue state")
@@ -115,6 +117,8 @@ def main(argv=None):
         from .metrics import evidence
         print(json.dumps(evidence(cli.run) if cli.summary else run_metrics(cli.run), indent=2))
         return
+    if cli.max_restarts < 0:
+        parser.error("--max-restarts must be nonnegative")
     try:
         job = load_job(cli.config)
         actors, args = job_args(job, resume=cli.resume)
@@ -132,13 +136,24 @@ def main(argv=None):
         if os.environ.get("ROBOAREAL_JOB_SHA256") != signature:
             parser.error("Job configuration changed during launch")
         from .trainer.__main__ import start
-        start(args)
+        if cli.max_restarts:
+            start(args, launch_id=os.environ["ROBOAREAL_LAUNCH_ID"],
+                  attempt=int(os.environ["TORCHELASTIC_RESTART_COUNT"]))
+        else:
+            start(args)
         return
     env = dict(os.environ, AREAL_SPMD_MODE="1", CUDA_VISIBLE_DEVICES=",".join(map(str, actors)),
                ROBOAREAL_JOB_SHA256=signature)
     command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node",
                str(len(actors)), "--module", "roboareal.cli", "train", "--worker", "--config",
                str(cli.config.resolve())]
+    if cli.max_restarts:
+        import uuid
+        if args.output.exists() and not cli.resume:
+            parser.error("Output already exists. Use --resume for an existing training job")
+        env["ROBOAREAL_LAUNCH_ID"] = uuid.uuid4().hex
+        command.insert(command.index("--module"), f"--max-restarts={cli.max_restarts}")
+        command.append(f"--max-restarts={cli.max_restarts}")
     if cli.resume:
         command.append("--resume")
     os.execve(sys.executable, command, env)

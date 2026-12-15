@@ -52,3 +52,31 @@ class JobTests(unittest.TestCase):
             self.assertEqual(command[command.index("--nproc-per-node") + 1], "2")
             self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "2,6")
             self.assertNotIn("--resume", command)
+
+    def test_restarts_are_bounded_and_keep_the_launch_identity(self):
+        with patch("os.execve") as execute:
+            main(["train", "--config", self.path, "--max-restarts", "2"])
+            _, command, env = execute.call_args.args
+            self.assertEqual(command.count("--max-restarts=2"), 2)
+            with patch.dict(os.environ, env, TORCHELASTIC_RESTART_COUNT="1"), \
+                    patch("roboareal.trainer.__main__.start") as start:
+                main(command[command.index("train"):])
+                self.assertEqual(start.call_args.kwargs,
+                                 {"attempt": 1, "launch_id": env["ROBOAREAL_LAUNCH_ID"]})
+
+    def test_another_launch_fences_retries(self):
+        from pathlib import Path
+        import tempfile
+        from roboareal.backends.journal import RunJournal
+        with tempfile.TemporaryDirectory() as root:
+            journal = RunJournal(Path(root))
+            journal.begin_attempt("first", 0)
+            journal.begin_attempt("first", 1)
+            with self.assertRaises(RuntimeError):
+                journal.begin_attempt("first", 1)
+            journal.begin_attempt("manual", 0)
+            with self.assertRaises(RuntimeError):
+                journal.begin_attempt("first", 2)
+            journal.end_launch()
+            with self.assertRaises(FileNotFoundError):
+                journal.begin_attempt("manual", 1)

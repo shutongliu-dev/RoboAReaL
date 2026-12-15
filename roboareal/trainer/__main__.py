@@ -65,20 +65,36 @@ def parse_args(argv=None):
     return args
 
 
-def start(args):
+def start(args, *, launch_id=None, attempt=0):
     from .distributed import actor_group
     from .async_train import run_training
 
     with actor_group(args) as ranks:
+        if attempt:
+            if not launch_id:
+                raise ValueError("Cannot automatically resume an unowned launch")
+            args.resume = True
         if ranks.leader:
             if args.resume and not args.output.is_dir():
                 raise FileNotFoundError(args.output)
             args.output.mkdir(parents=True, exist_ok=args.resume)
         journal = RunJournal(args.output)
         with journal.lock() if ranks.leader else nullcontext():
+            def claim():
+                if launch_id:
+                    journal.begin_attempt(launch_id, attempt)
+                else:
+                    journal.end_launch()
+
+            ranks.primary(claim)
             if args.initial is None:
                 args.initial = args.output / "initial"
                 if ranks.leader and (not args.resume or not (args.initial / "native-update.json").exists()):
+                    if (args.output / "run.json").exists():
+                        raise FileNotFoundError("Missing initial policy receipt for a recorded run")
+                    if args.resume and args.initial.exists():
+                        import time
+                        args.initial.rename(args.output / f"interrupted-initial-{time.time_ns()}")
                     from transformers import AutoConfig
                     from roboareal.parameterization import resolve_training_spec
                     spec = resolve_training_spec(args.train_config, AutoConfig.from_pretrained(args.model, local_files_only=True))

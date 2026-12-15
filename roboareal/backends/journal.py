@@ -18,6 +18,25 @@ class RunJournal:
         self.groups = root / "groups"
         self.checkpoints = root / "checkpoints"
 
+    def begin_attempt(self, launch_id, attempt):
+        """Fence elastic retries against a different controller on the same output.
+
+        Called by the primary rank while holding the controller lock. The first
+        attempt already passed the explicit resume or exclusive creation check.
+        """
+        receipt = self.root / ".launch.json"
+        if not launch_id or attempt < 0:
+            raise ValueError("Invalid launch identity")
+        if attempt:
+            previous = read_json(receipt)
+            if previous["launch_id"] != launch_id or previous["attempt"] >= attempt:
+                raise RuntimeError("Another launch owns this run or a stale attempt tried to resume it")
+        store_json(receipt, {"launch_id": launch_id, "attempt": attempt})
+
+    def end_launch(self):
+        """Explicit manual ownership disallows retries of older attempts."""
+        (self.root / ".launch.json").unlink(missing_ok=True)
+
     @contextmanager
     def lock(self):
         import fcntl

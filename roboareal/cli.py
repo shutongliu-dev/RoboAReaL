@@ -125,7 +125,15 @@ def main(argv=None):
     evaluate.add_argument("--steps", type=int, nargs="+")
     evaluate.add_argument("--seeds", type=int, nargs="+", required=True)
     evaluate.add_argument("--resume", action="store_true")
+    compare = commands.add_parser("compare", help="Pair saved cases across complete evaluation panels")
+    compare.add_argument("panels", nargs="+", type=Path)
+    compare.add_argument("--baseline", type=int, default=0)
+    compare.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     cli = parser.parse_args(argv)
+    if cli.command == "compare":
+        from .rollout.compare import compare as compare_panels
+        print(json.dumps(compare_panels(cli.panels, cli.baseline, cli.draws), indent=2))
+        return
     if cli.command == "verify":
         from .backends.journal import RunJournal
         print(json.dumps(RunJournal(cli.run).verify(all_versions=cli.all), indent=2))

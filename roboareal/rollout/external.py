@@ -36,6 +36,11 @@ class Episode:
     state: dict = field(default_factory=dict)
     metrics: dict = field(default_factory=dict)
     terminal_ns: int | None = None
+    _cleanup: ExitStack = field(default_factory=ExitStack, repr=False)
+
+    def on_close(self, callback, *args, **kwargs):
+        """Release adapter-owned resources even on a failed agent invocation."""
+        return self._cleanup.callback(callback, *args, **kwargs)
 
     def observe(self):
         self.observation = self.gateway.environments.observe(self.environment_id)
@@ -138,7 +143,7 @@ class ExternalRollouts:
         started = time.time_ns()
         sid = secrets.token_hex(16)
         folder = location / sid
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, mode=0o700)
         with self.slots.lease() as slot, ExitStack() as stack:
             if not self.reuse:
                 stack.callback(slot.stop)
@@ -147,6 +152,7 @@ class ExternalRollouts:
             gateway.share_scheduler(self.resources)
             gateway.open_agent_session("external", session_id=sid, policy=binding)
             episode = Episode(folder, sid, task, gateway)
+            stack.enter_context(episode._cleanup)
             if slot.env is not None:
                 gateway.environments.register("env", lambda: slot.env, borrowed=True)
                 episode.environment_id, episode.observation = gateway.open_environment(
@@ -195,6 +201,11 @@ class ExternalRollouts:
             slot.uses += 1
             store_json(folder / "episode.json", row, immutable=True)
             return row
+
+    def sample_task(self, task, binding, output):
+        """Run a single specified evaluation case, with no group filter."""
+        self.slots.request(1, more=False)
+        return self._sample(deepcopy(task), binding, output)
 
     async def __call__(self, group_id, binding, output, slots, pool):
         task = self.adapter.task(group_id)

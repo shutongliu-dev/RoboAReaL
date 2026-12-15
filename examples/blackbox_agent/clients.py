@@ -14,7 +14,7 @@ NODE = os.environ.get("NODE_BIN", "node")
 def launch_spec(args, out, gateway_url, token, client_key, session_id, system, tools):
     if args.agent == "qwen-code":
         qwen_home = out / "qwen-home"
-        qwen_home.mkdir()
+        qwen_home.mkdir(mode=0o700)
         settings = {
             "security": {"auth": {"selectedType": "openai"}},
             "model": {"name": args.model_name},

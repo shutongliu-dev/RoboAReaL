@@ -111,7 +111,21 @@ def main(argv=None):
     status = commands.add_parser("status", help="Report committed work and queue state")
     status.add_argument("run", type=Path)
     status.add_argument("--summary", action="store_true", help="Aggregate timings, tokens, agents and version checks")
+    evaluate = commands.add_parser("evaluate", help="Run fixed held-out tasks through the original external agents")
+    evaluate.add_argument("run", type=Path)
+    evaluate.add_argument("--output", type=Path, required=True)
+    evaluate.add_argument("--policy-gpu", type=int, required=True)
+    evaluate.add_argument("--render-gpus", type=int, nargs="+", required=True)
+    evaluate.add_argument("--port", type=int, default=29992)
+    evaluate.add_argument("--memory-fraction", type=float, default=.38)
+    evaluate.add_argument("--steps", type=int, nargs="+")
+    evaluate.add_argument("--seeds", type=int, nargs="+", required=True)
+    evaluate.add_argument("--resume", action="store_true")
     cli = parser.parse_args(argv)
+    if cli.command == "evaluate":
+        from .rollout.evaluate import evaluate as run_evaluation
+        run_evaluation(cli)
+        return
     if cli.command == "status":
         from .backends.run_report import run_metrics
         from .metrics import evidence

@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -62,8 +63,16 @@ def server_command(args, binding, names=None):
             "--max-loras", "1", "--max-cpu-loras", str(max(4, args.max_lag + 2))]
 
 
+def check_loopback_port(port):
+    """Refuse occupied endpoints before the first readiness request."""
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
+
+
 @contextmanager
 def serve_policy(args, logs, traces, registry, binding):
+    check_loopback_port(args.port)
     env = os.environ.copy()
     for name in distributed_launch_keys(env):
         del env[name]

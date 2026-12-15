@@ -38,6 +38,11 @@ class Cube:
                     task=("PushCube-v1", "PullCube-v1")[index % 2],
                     stage=("hover", "contact_ready")[(index // 2) % 2])
 
+    def evaluation_tasks(self, seeds):
+        if not seeds or len(set(seeds)) != len(seeds) or set(seeds).intersection(self.seeds):
+            raise ValueError("Use unique held-out evaluation seeds outside the training set")
+        return [dict(self.task(index), seed=seed) for seed in seeds for index in range(4 * len(self.agents))]
+
     def environment(self, slot, gpu):
         return ManiSkillWorkerAdapter(
             python=self.args.maniskill_python, root=ROOT, gpu=gpu, timeout=self.args.episode_timeout,
@@ -109,6 +114,8 @@ class Cube:
             ura_root=os.environ.get("URA_ROOT", ""), ura_python=os.environ.get("URA_PYTHON", sys.executable),
         )
         (episode.directory / "scratch").mkdir()
+        if args.agent == "qwen-code":
+            episode.on_close((episode.directory / "qwen-home" / "settings.json").unlink, missing_ok=True)
         return launch_spec(args, episode.directory, endpoints.gateway_url, endpoints.gateway_key,
                            endpoints.client_key, episode.session_id, SYSTEM, episode.gateway.tools.tools)
 

@@ -34,7 +34,7 @@ from .native import (
 )
 from roboareal.inference.launch import engine_config, distributed_launch_keys, serve_policy
 from .distributed import ActorGroup, RolloutGate
-from .partition import partition
+from .partition import align_vision_microbatches, partition, uses_vision
 from .randomness import restore_rng, save_rng
 from .response_logits import ResponseLogits
 
@@ -46,6 +46,13 @@ class SamplingBudgetReached(Exception):
 class AgentActor(ResponseLogits, FSDPPPOActor):
     train_spec = None
     ranks = ActorGroup()
+
+    def _prepare_mb_list(self, *args, **kwargs):
+        result = super()._prepare_mb_list(*args, **kwargs)
+        ranks = getattr(self, "ranks", None)
+        if self.is_vision_model and ranks is not None and ranks.world > 1:
+            return align_vision_microbatches(result, ranks)
+        return result
 
     def _apply_peft_wrapper(self):
         spec = getattr(self, "train_spec", None) or getattr(self.config, "roboareal_spec", None)
@@ -93,7 +100,12 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
         batches = partition(batches, self.ranks.world)[self.ranks.rank]
         self.rank_tokens = sum(int(batch["loss_mask"].sum()) for batch in batches)
         self.rank_input_tokens = sum(batch["input_ids"].numel() for batch in batches)
-        self.config.mb_spec.n_mbs = math.ceil(len(batches)/self.calls_per_microbatch)
+        width = self.calls_per_microbatch
+        if self.ranks.world > 1 and len({uses_vision(row) for row in batches}) > 1:
+            # Packed calls can merge one rank's image paths but not its peers'.
+            width = 1
+            self.training_record["modality_lockstep"] = True
+        self.config.mb_spec.n_mbs = math.ceil(len(batches) / width)
         self.training_record["microbatches"] = self.config.mb_spec.n_mbs
         self.step_stats = None
         return batches

@@ -23,6 +23,18 @@ The [first panel](evidence/lib-panel.json) covers IDs 16–31. The [additional p
 
 Across 180 training episodes, the agents executed 11,472 post-reset control steps. A total of 926 calls were retained at collection and 353 post-terminal calls were excluded. Training used 568 calls with 43,388 supervised response tokens, zero supervised context positions and 2,514 image references with 2,184 processor cache hits. The observed 2,223.87 s includes interruption time and excludes startup and separate evaluation. Median episode latency was 14.64 s, p95 was 28.57 s and p99 was 75.10 s. An extra telemetry process survived the interruption for part of this run, so device sample counts and utilization means should not be used for scaling claims.
 
+## Two-rank full-parameter regression
+
+[Training receipts](evidence/lib-full.json) · [Verification of all four versions](evidence/verify-lib-full.json)
+
+Three Qwen Code episodes in the first non-constant group produced 5, 6 and 6 calls. Each started with pure text and then invoked the vision encoder. Splitting the combined 17 calls by length alone gave equal row counts but different sequences of FSDP collectives. One rank was already gathering log probabilities while its peer was still inside the final forward. Neither of the first two attempts committed an update.
+
+We partition text and image calls separately, dividing existing loss masks when required. After AReaL sorts by length, we restore the same modality order on every rank and compose the inverse permutation used to return scores. Mixed distributed groups use one call per microbatch. Each target contributes once. Insufficient target tokens or a mismatched layout produces an explicit error before the model forward.
+
+Resuming the same group committed four updates over 51 completed episodes with 3,323 control steps. There were 13 constant-reward groups. Three updates had zero lag and one lagged a single revision. The actor trained on 4,566 response tokens across 59 calls, including 47 visual calls. No context tokens entered the loss. Median on-policy log-probability MAE was 0.03746. Wall time includes the two failed attempts. Use this run to check correctness, not speed.
+
+To reproduce from the base recipe, select two actor GPUs and one separate inference/render device. Use `parameterization={"method":"full"}`, training seed 2028, 4 steps, 30 groups maximum and learning rate 0.000002. Remove `max_loras_per_batch` and `vllm_compilation` from `options`. Set `weight_chunk_mb=256` and `overlap_checkpoint=true`. The run used a private memory-backed filesystem with space for all four checkpoints.
+
 ## How the reset was validated
 
 We took the midpoint of the first and last close commands on eight demonstrations in each of three Spatial bowl tasks (center, cookie box and ramekin). All 24 checkpoints had contact. For this **separate state test only**, the replay uses the recorded suffix. We compare observations at chunk boundaries and final state hashes. Two local processes used CPU MuJoCo physics and different GPU renderers. This is a same-host migration check.

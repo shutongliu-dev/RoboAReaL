@@ -2,13 +2,15 @@
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from roboareal.backends.journal import RunJournal, read_json
 from roboareal.backends.publication import (
-    active_binding, native_rollout, restore_served_binding, store_json, verify_weight, weight_kind, weight_path,
+    active_binding, binding_path, native_rollout, restore_served_binding, store_json, verify_weight, weight_kind, weight_path,
 )
 from roboareal.inference.launch import engine_config, serve_policy
 from roboareal.inference.router import ReplicaPool
@@ -80,6 +82,21 @@ def serving_fraction(root, override):
     return read_json(last).get("memory_fraction", .38) if last is not None else .38
 
 
+@contextmanager
+def panel_registry(directory, bindings):
+    """Pin a recorder to its own resident weights, independent of live publication."""
+    first = bindings[0]
+    kind = weight_kind(first)
+    if any(weight_kind(b) != kind for b in bindings) or (kind == "full" and len(bindings) != 1):
+        raise ValueError("One full checkpoint or a set of LoRAs per evaluation process")
+    with TemporaryDirectory(dir=directory, prefix="bindings-") as tmp:
+        registry = Path(tmp)
+        for entry in bindings:
+            store_json(binding_path(registry, entry["alias"]), entry, immutable=True)
+        store_json(registry / "active.json", {"alias": first["alias"]}, immutable=True)
+        yield registry
+
+
 def evaluate(cli):
     journal = RunJournal(cli.run.resolve(strict=True))
     run = read_json(journal.root / "run.json")
@@ -128,7 +145,8 @@ def evaluate(cli):
         endpoint = f"http://127.0.0.1:{args.port}"
         if not full:
             verify_weight(start)
-            stack.enter_context(serve_policy(args, args.output, traces, journal.registry, start))
+            registry = stack.enter_context(panel_registry(args.output, bindings))
+            stack.enter_context(serve_policy(args, args.output, traces, registry, start))
             if proxy:
                 from transformers import AutoConfig
 
@@ -152,7 +170,8 @@ def evaluate(cli):
                     logs = args.output / f"server-{step}"
                     logs.mkdir(exist_ok=True)
                     args.steps = 0
-                    services.enter_context(serve_policy(args, logs, traces, journal.registry, binding))
+                    registry = services.enter_context(panel_registry(logs, [binding]))
+                    services.enter_context(serve_policy(args, logs, traces, registry, binding))
                 elif binding != start:
                     restore_served_binding(endpoint, binding, sglang=proxy)
                 if engine is not None:

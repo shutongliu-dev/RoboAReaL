@@ -7,7 +7,8 @@ from unittest.mock import Mock
 
 from examples.blackbox_agent.manipulation import Cube
 from roboareal.inference.launch import check_loopback_port
-from roboareal.rollout.evaluate import case_record, panel, serving_fraction, summarize
+from roboareal.backends.publication import active_binding, read_binding
+from roboareal.rollout.evaluate import case_record, panel, panel_registry, serving_fraction, summarize
 
 
 class AgentEvaluationTests(unittest.TestCase):
@@ -29,6 +30,24 @@ class AgentEvaluationTests(unittest.TestCase):
         for seeds in ([17], [101, 101], []):
             with self.assertRaises(ValueError):
                 self.adapter.evaluation_tasks(seeds)
+
+    def test_archived_full_model_has_an_independent_publication_fence(self):
+        early = dict(self.binding, alias="v0", kind="full")
+        late = dict(self.binding, kind="full", weight_sha256="b" * 64)
+        with tempfile.TemporaryDirectory() as tmp:
+            with panel_registry(tmp, [late]) as training, panel_registry(tmp, [early]) as replay:
+                self.assertEqual(active_binding(replay), early)
+                (training / "updating.json").touch()
+                self.assertFalse((replay / "updating.json").exists())
+                with self.assertRaises(FileNotFoundError):
+                    read_binding(replay, late["alias"])
+                self.assertEqual(active_binding(training), late)
+            self.assertFalse(replay.exists())
+            with self.assertRaises(ValueError), panel_registry(tmp, [early, late]):
+                self.fail("two full-weight aliases cannot be active together")
+            loras = [dict(x, kind="lora") for x in (early, late)]
+            with panel_registry(tmp, loras) as shared:
+                self.assertEqual(read_binding(shared, "v7"), loras[1])
 
     def test_serving_fraction_is_a_resumable_deployment_setting(self):
         with tempfile.TemporaryDirectory() as tmp:

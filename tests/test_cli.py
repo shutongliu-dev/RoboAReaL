@@ -1,0 +1,46 @@
+import os
+import unittest
+from unittest.mock import patch
+
+from roboareal.cli import job_args, load_job, main
+
+
+class JobTests(unittest.TestCase):
+    def setUp(self):
+        values = dict(MODEL=".", OUT="runs/some user/run", TRAIN_GPU="2", POLICY_GPU="3",
+                      MANISKILL_PYTHON="/opt/bin/sim python")
+        self.env = patch.dict(os.environ, values)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.path = "configs/contact-train.json"
+        self.job = load_job(self.path)
+
+    def test_config_is_the_same_as_the_contact_baseline(self):
+        actors, args = job_args(self.job, resume=True)
+        self.assertEqual(actors, [2])
+        self.assertEqual((args.render_gpus, args.policy_gpu), ([2, 3], 3))
+        self.assertEqual(args.maniskill_python, "/opt/bin/sim python")
+        self.assertEqual(args.backend_options, load_job("configs/rua-contact.json"))
+        self.assertTrue(args.profile_gpu and args.resume)
+        self.assertEqual(args.turn_limit, 7)
+
+    def test_no_implicit_hardware_changes_or_argument_injection(self):
+        for kwargs in (dict(train_gpu=0), dict(actor_gpus=[2, 2]), dict(inference_gpus=[2]),
+                       dict(training={"policy_gpu": 4}), dict(training={"profile_gpu": "false"}),
+                       dict(actor_gpus=[False])):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                job_args(dict(self.job, **kwargs))
+        with patch.dict(os.environ, {"MODEL": ""}), self.assertRaisesRegex(ValueError, "MODEL"):
+            load_job(self.path)
+
+    def test_no_shell_no_eval_and_job_is_pinned_across_launch(self):
+        with patch("os.execve") as execute:
+            main(["train", "--config", self.path, "--resume"])
+            _, command, env = execute.call_args.args
+            self.assertIn("--resume", command)
+            self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "2")
+            self.assertEqual(env["AREAL_SPMD_MODE"], "1")
+            self.assertEqual(len(env["ROBOAREAL_JOB_SHA256"]), 64)
+            with patch.dict(os.environ, env), patch("roboareal.trainer.__main__.start") as start:
+                main(command[command.index("train"):])
+                self.assertTrue(start.call_args.args[0].resume)

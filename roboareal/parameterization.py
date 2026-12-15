@@ -115,8 +115,10 @@ def legacy_qwen35_lora_spec(model_config) -> TrainingSpec:
     return TrainingSpec(method="lora", lora=LoRASpec(rank=8, alpha=16, target_modules=targets, layers=None))
 
 
-def resolve_training_spec(path: str|Path|None, model_config=None) -> TrainingSpec:
+def resolve_training_spec(path: str|Path|dict|None, model_config=None) -> TrainingSpec:
     """Load an explicit spec or the backwards-compatible Qwen preset."""
     if path is None:
         return legacy_qwen35_lora_spec(model_config)
+    if isinstance(path, dict):
+        return TrainingSpec.from_dict(path)
     return load_training_spec(path)

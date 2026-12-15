@@ -9,8 +9,8 @@ from .initialize import bootstrap
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", type=Path, required=True, help="Local Qwen3.5 model directory")
+    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    p.add_argument("--model", type=Path, required=True, help="Local Hugging Face checkpoint")
     p.add_argument("--environment", required=True, help="Importable module:factory")
     p.add_argument("--initial", type=Path, help="Optional native checkpoint receipt directory")
     p.add_argument("--train-config", type=Path, help="Explicit full-parameter or LoRA parameterization JSON")
@@ -65,8 +65,7 @@ def parse_args(argv=None):
     return args
 
 
-def main():
-    args = parse_args()
+def start(args):
     device = os.environ.get("CUDA_VISIBLE_DEVICES", "")
     if os.environ.get("WORLD_SIZE") != "1" or not device.isdigit() or int(device) in [args.policy_gpu, *args.replica_gpus]:
         raise SystemExit("Use torchrun with one visible actor GPU and a separate policy GPU")
@@ -93,4 +92,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    start(parse_args())

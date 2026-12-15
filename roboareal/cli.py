@@ -1,0 +1,146 @@
+"""One launcher for third-party rollout adapters and native AReaL trainers."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+
+def _expand(value):
+    if isinstance(value, list):
+        return [_expand(x) for x in value]
+    if isinstance(value, dict):
+        return {k: _expand(v) for k, v in value.items()}
+    if isinstance(value, str):
+        def resolve(match):
+            key = match.group(1)
+            if not os.environ.get(key):
+                raise ValueError(f"Set {key} before launching this job")
+            return os.environ[key]
+        return re.sub(r"\$\{([a-zA-Z_][a-zA-Z_0-9]*)\}", resolve, value)
+    return value
+
+
+def load_job(path):
+    text = Path(path).read_text(encoding="utf-8")
+    if Path(path).suffix.lower() in (".yml", ".yaml"):
+        try:
+            import yaml
+        except ImportError as error:
+            raise ValueError("Install roboareal[yaml] or provide a JSON config") from error
+        config = yaml.safe_load(text)
+    else:
+        config = json.loads(text)
+    if not isinstance(config, dict):
+        raise ValueError("Expected a job configuration object")
+    return _expand(config)
+
+
+def _devices(values, name):
+    if not isinstance(values, list) or not values or not all(
+        type(x) is int or (isinstance(x, str) and x.isdecimal()) for x in values
+    ):
+        raise ValueError(f"{name} must be a nonempty list of GPU indices")
+    result = [int(x) for x in values]
+    if min(result) < 0 or len(set(result)) != len(result):
+        raise ValueError(f"Require distinct nonnegative {name}")
+    return result
+
+
+def job_args(job, *, resume=False):
+    """Translate declarative jobs through the same parser as the legacy launch scripts."""
+    from .trainer.__main__ import parse_args
+
+    required = {"model", "output", "actor_gpus", "inference_gpus", "render_gpus", "rollout"}
+    missing = required - job.keys()
+    extra = job.keys() - required - {"options", "training", "parameterization"}
+    if missing or extra:
+        raise ValueError(f"Missing job keys {sorted(missing)}, unknown keys {sorted(extra)}")
+    actors = _devices(job["actor_gpus"], "actor_gpus")
+    inference = _devices(job["inference_gpus"], "inference_gpus")
+    render = _devices(job["render_gpus"], "render_gpus")
+    if set(actors) & set(inference):
+        raise ValueError("Training and inference require separate GPUs")
+    if not all(isinstance(job[k], str) and job[k] for k in ("model", "output", "rollout")):
+        raise ValueError("Model, output and rollout must be nonempty strings")
+    argv = ["--model", job["model"], "--output", job["output"], "--environment", job["rollout"],
+            "--policy-gpu", str(inference[0]), "--render-gpus", *map(str, render)]
+    if len(inference) > 1:
+        argv.extend(["--replica-gpus", *map(str, inference[1:])])
+    if resume:
+        argv.append("--resume")
+    training = job.get("training", {})
+    if not isinstance(training, dict) or not isinstance(job.get("options", {}), dict):
+        raise ValueError("Expected mappings for training and options")
+    blocked = {"model", "output", "environment", "backend_options", "train_config", "resume",
+               "config", "policy_gpu", "replica_gpus", "render_gpus"}
+    for name, value in training.items():
+        if not re.fullmatch("[a-z][a-z0-9_]*", name) or name in blocked:
+            raise ValueError(f"Invalid training option {name}")
+        flag = "--" + name.replace("_", "-")
+        if name in ("profile_gpu", "parallel_replicas"):
+            if type(value) is not bool:
+                raise ValueError(f"Expected a boolean for {name}")
+            if value:
+                argv.append(flag)
+        elif type(value) in (str, int, float):
+            argv.append(f"{flag}={value}")
+        else:
+            raise ValueError(f"Invalid value for {name}")
+    args = parse_args(argv)
+    args.backend_options = job.get("options", {})
+    if "parameterization" in job:
+        from .parameterization import TrainingSpec
+        args.train_config = TrainingSpec.from_dict(job["parameterization"]).to_dict()
+    return actors, args
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, prog="roboareal")
+    commands = parser.add_subparsers(dest="command", required=True)
+    train = commands.add_parser("train", help="Launch an asynchronous training job")
+    train.add_argument("--config", type=Path, required=True)
+    train.add_argument("--resume", action="store_true", help="Continue from the last committed policy")
+    train.add_argument("--dry-run", action="store_true", help="Validate the config without starting any workers")
+    train.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    status = commands.add_parser("status", help="Report committed work and queue state")
+    status.add_argument("run", type=Path)
+    cli = parser.parse_args(argv)
+    if cli.command == "status":
+        from .backends.run_report import run_metrics
+        print(json.dumps(run_metrics(cli.run), indent=2))
+        return
+    try:
+        job = load_job(cli.config)
+        actors, args = job_args(job, resume=cli.resume)
+        signature = hashlib.sha256(json.dumps(job, sort_keys=True, allow_nan=False).encode()).hexdigest()
+        if len(actors) != 1 or (args.train_config or {}).get("method") == "full":
+            raise ValueError("For multi-rank or full training use roboareal.trainer.scaling")
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if cli.dry_run:
+        print(json.dumps(dict(actor_gpus=actors, inference_gpus=[args.policy_gpu, *args.replica_gpus],
+                              render_gpus=args.render_gpus, output=str(args.output), rollout=args.environment,
+                              steps=args.steps, group_size=args.group_size, config_sha256=signature), indent=2))
+        return
+    if cli.worker:
+        if os.environ.get("ROBOAREAL_JOB_SHA256") != signature:
+            parser.error("Job configuration changed during launch")
+        from .trainer.__main__ import start
+        start(args)
+        return
+    env = dict(os.environ, AREAL_SPMD_MODE="1", CUDA_VISIBLE_DEVICES=",".join(map(str, actors)),
+               ROBOAREAL_JOB_SHA256=signature)
+    command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node",
+               str(len(actors)), "--module", "roboareal.cli", "train", "--worker", "--config",
+               str(cli.config.resolve())]
+    if cli.resume:
+        command.append("--resume")
+    os.execve(sys.executable, command, env)
+
+
+if __name__ == "__main__":
+    main()

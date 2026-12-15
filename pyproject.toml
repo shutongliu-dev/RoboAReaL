@@ -9,6 +9,12 @@ description = "Distributed RL infrastructure for post-training Robot-Use Agents"
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+roboareal = "roboareal.cli:main"
+
+[project.optional-dependencies]
+yaml = ["PyYAML>=6"]
+
 [tool.setuptools.packages.find]
 include = ["roboareal*"]
 namespaces = false

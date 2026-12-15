@@ -4,12 +4,13 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 from roboareal.backends.journal import RunJournal, read_json
-from roboareal.backends.publication import active_binding, adapter_digest, restore_served_binding, store_json
-from roboareal.inference.launch import serve_policy
+from roboareal.backends.publication import (
+    active_binding, native_rollout, restore_served_binding, store_json, verify_weight, weight_kind, weight_path,
+)
+from roboareal.inference.launch import engine_config, serve_policy
 from roboareal.inference.router import ReplicaPool
 from .external import ExternalRollouts
 
@@ -83,9 +84,12 @@ def evaluate(cli):
     args = SimpleNamespace(**run["configuration"], policy_gpu=cli.policy_gpu, render_gpus=cli.render_gpus,
                            port=cli.port, memory_fraction=cli.memory_fraction)
     opts = args.backend_options
-    if (args.environment != "roboareal.rollout.external:ExternalRollouts" or first.get("kind") == "full"
-            or opts.get("provider", "vllm") != "vllm"):
-        raise ValueError("This evaluator supports external agents using archived vLLM LoRA policies")
+    provider = opts.get("provider", "vllm")
+    proxy = provider == "areal-sglang"
+    full = weight_kind(first) == "full"
+    if (args.environment != "roboareal.rollout.external:ExternalRollouts"
+            or provider not in {"vllm", "areal-sglang"} or (proxy and full)):
+        raise ValueError("Expected an external agent with vLLM or an AReaL SGLang LoRA proxy")
     if not (0 < cli.port <= 65535 and 0 < cli.memory_fraction < 1 and min(cli.policy_gpu, *cli.render_gpus) >= 0):
         raise ValueError("Invalid server or GPU settings")
     args.router = ReplicaPool([args.port])
@@ -112,16 +116,43 @@ def evaluate(cli):
         else:
             store_json(receipt, plan, immutable=True)
         start = bindings[0]
-        if adapter_digest(Path(start["adapter"])) != start["weight_sha256"]:
-            raise ValueError("Archived checkpoint digest changed")
-        stack.enter_context(serve_policy(args, args.output, traces, journal.registry, start))
+        engine = None
+        endpoint = f"http://127.0.0.1:{args.port}"
+        if not full:
+            verify_weight(start)
+            stack.enter_context(serve_policy(args, args.output, traces, journal.registry, start))
+            if proxy:
+                from transformers import AutoConfig
+
+                config = engine_config(args, full=False, experiment="roboareal", trial="evaluation",
+                                       concurrency=backend.workers)
+                engine = stack.enter_context(native_rollout(endpoint, args.output, config))
+                model_config = AutoConfig.from_pretrained(args.model, local_files_only=True)
+                backend.connect_engine(engine, stack, model_config.image_token_id)
         results = []
         for step, binding in zip(steps, bindings, strict=True):
-            if binding != start:
-                restore_served_binding(f"http://127.0.0.1:{args.port}", binding)
-            args.router.admit(args.port, binding["alias"], binding["weight_sha256"])
-            stats = panel(backend, binding, tasks, args.output / f"step-{step}", backend.workers)
-            results.append(dict(step=step, digest=binding["weight_sha256"], **stats))
-            print(results[-1], flush=True)
-            store_json(args.output / "evaluation.json", results)
+            with ExitStack() as services:
+                if weight_kind(binding) != weight_kind(first):
+                    raise ValueError("Weight representation changed during evaluation")
+                if full:
+                    from roboareal.weights import full_model_digest
+
+                    if full_model_digest(weight_path(binding)) != binding["weight_sha256"]:
+                        raise ValueError("Archived checkpoint digest changed")
+                    # Only this version is resident. A separate process also
+                    # prevents KV or encoder state from crossing full policies.
+                    logs = args.output / f"server-{step}"
+                    logs.mkdir(exist_ok=True)
+                    args.steps = 0
+                    services.enter_context(serve_policy(args, logs, traces, journal.registry, binding))
+                elif binding != start:
+                    restore_served_binding(endpoint, binding, sglang=proxy)
+                if engine is not None:
+                    engine.set_version(binding["revision"])
+                args.router.admit(args.port, binding["alias"], binding["weight_sha256"])
+                stats = panel(backend, binding, tasks, args.output / f"step-{step}", backend.workers)
+                args.router.retire(binding["alias"], binding["weight_sha256"])
+                results.append(dict(step=step, digest=binding["weight_sha256"], **stats))
+                print(results[-1], flush=True)
+                store_json(args.output / "evaluation.json", results)
         return results

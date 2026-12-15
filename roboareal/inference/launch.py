@@ -1,5 +1,6 @@
 """Launch one loopback-only policy service for a training run."""
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import signal
@@ -33,6 +34,55 @@ def served_aliases(args, binding):
     return [alias]
 
 
+def engine_config(args, *, full, experiment, trial, concurrency):
+    """One AReaL backend and proxy configuration for training and evaluation."""
+    from areal.api.cli_args import InferenceEngineConfig
+
+    opts = args.backend_options or {}
+    provider = opts.get("provider", "vllm")
+    if provider not in ("vllm", "areal-sglang"):
+        raise ValueError(f"Unsupported model provider {provider}")
+    proxy = provider == "areal-sglang"
+    extra = {}
+    if proxy:
+        from areal.api.cli_args import AgentConfig
+        import secrets
+
+        if full:
+            raise ValueError("The AReaL proxy requires LoRA")
+        agent = AgentConfig(
+            agent_cls_path="roboareal.inference.areal_proxy._Agent",
+            admin_api_key=secrets.token_urlsafe(32), engine_max_tokens=args.max_model_len,
+            **opts.get("proxy", {}))
+        extra = {"agent": agent, "tokenizer_path": str(args.model)}
+    return InferenceEngineConfig(
+        backend="sglang:d1" if proxy else "vllm:d1", **extra,
+        experiment_name=experiment, trial_name=trial,
+        use_lora=not full, lora_name="roboareal", request_timeout=120 if full else 60, request_retries=1,
+        consumer_batch_size=1, max_head_offpolicyness=args.max_lag,
+        max_concurrent_rollouts=concurrency,
+        check_trajectory_format=False, queue_size=max(4, args.max_lag + 2),
+    )
+
+
+def sglang_options(args, options):
+    words = list(options.get("sglang_options", []))
+    if options.get("sglang_text_dimensions"):
+        # SGLang 0.5.10.post1's LoRA manager looks up text dimensions on
+        # the outer HF config. Use its documented override switch and leave
+        # both the multimodal checkpoint and the installed library unchanged.
+        if "--json-model-override-args" in words:
+            raise ValueError("Choose either text dimension forwarding or an explicit override")
+        config = json.loads((Path(args.model) / "config.json").read_text(encoding="utf-8"))
+        fields = ("vocab_size", "hidden_size", "head_dim", "num_attention_heads", "num_key_value_heads",
+                  "intermediate_size", "num_hidden_layers")
+        text = config.get("text_config", {})
+        overrides = {k: text[k] for k in fields if k not in config and k in text}
+        if overrides:
+            words.extend(["--json-model-override-args", json.dumps(overrides)])
+    return words
+
+
 def server_command(args, binding, names=None):
     """Build the recorder command. Full-weight runs swap weights in place via XCCL."""
     options = getattr(args, "backend_options", None) or {}
@@ -50,7 +100,7 @@ def server_command(args, binding, names=None):
                 "--max-running-requests", str(max(4, getattr(args, "max_sequences", 0))),
                 "--lora-paths", binding["alias"] + "=" + binding["adapter"],
                 "--max-loras-per-batch", str(slots or max(2, args.max_lag + 1)),
-                *options.get("sglang_options", [])]
+                *sglang_options(args, options)]
     model = weight_path(binding) if weight_kind(binding) == "full" and binding.get("path") else args.model
     common = [sys.executable, "-m", "roboareal.inference.recorder",
               "--host", "127.0.0.1", "--port", str(args.port), "--model", str(model),

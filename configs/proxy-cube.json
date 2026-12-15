@@ -52,6 +52,21 @@
       "--sampling-backend",
       "pytorch",
       "--disable-radix-cache"
-    ]
+    ],
+    "sglang_text_dimensions": true
+  },
+  "parameterization": {
+    "method": "lora",
+    "lora": {
+      "rank": 8,
+      "alpha": 16,
+      "target_modules": [
+        "down_proj"
+      ],
+      "layers": [
+        27,
+        31
+      ]
+    }
   }
 }

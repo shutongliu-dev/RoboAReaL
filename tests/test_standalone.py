@@ -15,6 +15,24 @@ from roboareal.trainer.__main__ import parse_args
 
 
 class StandaloneTests(unittest.TestCase):
+    def test_proxy_dimensions_leave_nested_model_unchanged(self):
+        from roboareal.inference.launch import sglang_options
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model = Path(tmp) / "config.json"
+            content = json.dumps({"hidden_size": 12, "text_config": {"hidden_size": 11, "vocab_size": 7,
+                                                                    "max_position_embeddings": 4096}})
+            model.write_text(content)
+            args = NS(model=tmp)
+            self.assertEqual(sglang_options(args, {}), [])
+            settings = {"sglang_text_dimensions": True}
+            words = sglang_options(args, settings)
+            self.assertEqual(words[0], "--json-model-override-args")
+            self.assertEqual(json.loads(words[1]), {"vocab_size": 7})
+            self.assertEqual(model.read_text(), content)
+            with self.assertRaisesRegex(ValueError, "either"):
+                sglang_options(args, dict(settings, sglang_options=words))
+
     def test_no_site_imports(self):
         # Run in a new interpreter so imports from other tests cannot mask dependencies.
         subprocess.run([sys.executable, "-c", """

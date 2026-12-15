@@ -13,7 +13,7 @@ from pathlib import Path
 import torch
 from areal.api import FinetuneSpec
 from areal.api.alloc_mode import ModelAllocation
-from areal.api.cli_args import InferenceEngineConfig, PPOConfig, RejectionSamplingConfig
+from areal.api.cli_args import PPOConfig, RejectionSamplingConfig
 from areal.api.io_struct import SaveLoadMeta, WeightUpdateMeta
 from areal.engine.fsdp_engine import FSDPPPOActor
 from areal.trainer.rl_trainer import PPOTrainer, _EmptyDataLoader
@@ -33,7 +33,7 @@ from .native import (
     actor_config, digest_trainable, load_served_adapter, training_batch,
     resolve_lora_targets,
 )
-from roboareal.inference.launch import distributed_launch_keys, serve_policy
+from roboareal.inference.launch import engine_config, distributed_launch_keys, serve_policy
 from .distributed import ActorGroup, RolloutGate
 from .partition import partition
 from .randomness import restore_rng, save_rng
@@ -414,30 +414,12 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     if (args.backend_options or {}).get("skip_zero",False):
         train_cfg.kl_ctl = 0.
     opts = args.backend_options or {}
-    provider = opts.get("provider", "vllm")
-    if provider not in ("vllm", "areal-sglang"):
-        raise ValueError(f"Unsupported model provider {provider}")
-    proxy = provider == "areal-sglang"
-    extra = {}
-    if proxy:
-        from areal.api.cli_args import AgentConfig
-        import secrets
-
-        if replicas or (ranks.leader and not hasattr(backend, "connect_engine")):
-            raise ValueError("The AReaL proxy requires a single server and a compatible external agent")
-        agent = AgentConfig(
-            agent_cls_path="roboareal.inference.areal_proxy._Agent",
-            admin_api_key=secrets.token_urlsafe(32), engine_max_tokens=args.max_model_len,
-            **opts.get("proxy", {}))
-        extra = {"agent": agent, "tokenizer_path": str(args.model)}
-    inference_cfg = InferenceEngineConfig(
-        backend="sglang:d1" if proxy else "vllm:d1", **extra,
-        experiment_name=train_cfg.experiment_name, trial_name=train_cfg.trial_name,
-        use_lora=not full, lora_name="roboareal", request_timeout=120 if full else 60, request_retries=1,
-        consumer_batch_size=1, max_head_offpolicyness=args.max_lag,
-        max_concurrent_rollouts=ranks.primary(lambda: getattr(backend, "concurrency", max(1, args.workers // args.group_size))),
-        check_trajectory_format=False, queue_size=max(4, args.max_lag + 2),
-    )
+    proxy = opts.get("provider") == "areal-sglang"
+    if proxy and (replicas or not ranks.primary(lambda: hasattr(backend, "connect_engine"))):
+        raise ValueError("The AReaL proxy requires a single server and a compatible external agent")
+    inference_cfg = engine_config(
+        args, full=full, experiment=train_cfg.experiment_name, trial=train_cfg.trial_name,
+        concurrency=ranks.primary(lambda: getattr(backend, "concurrency", max(1, args.workers // args.group_size))))
     steps = args.steps - len(history)
     config = PPOConfig(actor=train_cfg, rollout=inference_cfg, dynamic_bs=True,
                        total_train_epochs=1, total_train_steps=steps) if steps else None

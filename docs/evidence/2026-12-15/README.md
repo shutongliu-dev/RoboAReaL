@@ -1,5 +1,9 @@
 ### RoboAReaL experiment log · 15 December 2026
 
+- [Full-parameter training, paired publication costs and elastic failures](full-training.md)
+- [Physical state, continuation checks and two-level forks](physical.md)
+- [How to checkpoint an agent and its tools](../../physical-state.md)
+
 All runs here used a **single shared eight-H100 host**. Different jobs used subsets of these GPUs. Device-wide samples include other tenants. Rates start with the first group admitted and end at the last recorded decision or publication. They include restarts inside that interval and exclude initial deployment and final evaluation. Artifacts contain aggregate results and policy hashes. Raw agent prompts, credentials, images and host paths stay with the private runs.
 
 The actor used the [AReaL v2.1.1](https://github.com/areal-project/AReaL/tree/v2.1.1) FSDP PPO actor and trainer with LoRA, Qwen3.5-9B, Python 3.11.11, PyTorch 2.11.0+cu129, Transformers 5.8.1, PEFT 0.19.1 and vLLM 0.20.2+cu129. These installed versions exceed some [upstream dependency bounds](https://github.com/areal-project/AReaL/blob/v2.1.1/pyproject.toml). The observations below apply to this deployment.

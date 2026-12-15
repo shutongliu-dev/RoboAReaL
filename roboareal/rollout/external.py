@@ -107,10 +107,10 @@ class ExternalRollouts:
         self.adapter = getattr(import_module(module), name)(args, opts.get("adapter_options", {}))
         self.recovery = None
         if "simulator_recovery" in opts:
-            settings = opts["simulator_recovery"]
-            if not isinstance(settings, dict) or not callable(getattr(self.adapter, "environment", None)):
+            recovery = opts["simulator_recovery"]
+            if not isinstance(recovery, dict) or not callable(getattr(self.adapter, "environment", None)):
                 raise ValueError("Provide simulator_recovery settings and an isolated simulator factory")
-            self.recovery = Recovery(**settings)
+            self.recovery = Recovery(**recovery)
         self.concurrency = int(opts.get("concurrent_groups", 1))
         replicas = int(opts.get("workers_per_gpu", 1))
         if min(replicas, self.concurrency) < 1:
@@ -164,6 +164,9 @@ class ExternalRollouts:
             self.resources.close()
         profile = self.scheduler.profile()
         profile["scene_pool"] = self.slots.profile()
+        worker_metrics = getattr(self.adapter, "worker_metrics", None)
+        if worker_metrics is not None:
+            profile["simulator_rpc"] = worker_metrics.profile()
         if self.resources.services:
             profile["services"] = {key: service.profile() for key, service in self.resources.services.items()}
         if prep is not None:

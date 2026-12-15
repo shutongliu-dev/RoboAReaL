@@ -6,7 +6,7 @@ import shlex
 import os
 from pathlib import Path
 
-from .wire import frame, length, unpack
+from .wire import LIMIT, frame, json_line, length, unpack
 
 
 def worker_command(python, root, module, *, gpu, host=None, arguments=()):
@@ -34,16 +34,23 @@ class SimulatorWorker:
         self.timeout = timeout
 
     async def __aenter__(self):
+        from roboareal.inference.launch import distributed_launch_keys
+        env = os.environ.copy()
+        for key in distributed_launch_keys(env) | {
+            "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ROBOAREAL_GATEWAY_TOKEN",
+            "ROBOAREAL_AGENT_CONTEXT", "ROBOAREAL_SESSION_ID",
+        }:
+            env.pop(key, None)
         with self.log.open("ab") as stderr:
             self.process = await asyncio.create_subprocess_exec(
                 *self.command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=stderr, limit=2**21,
+                stderr=stderr, limit=LIMIT, env=env,
             )
         return self
 
     async def exchange(self, action):
         async with asyncio.timeout(self.timeout):
-            data = frame(action) if self.binary else (json.dumps(action) + "\n").encode()
+            data = frame(action) if self.binary else json_line(action)
             self.sent += len(data)
             self.process.stdin.write(data)
             await self.process.stdin.drain()

@@ -19,9 +19,9 @@ class RoboAReaL:
     """
 
     def __init__(self, config: str | Path | Mapping, *, agent: Sequence[str] | None = None,
-                 tasks=None, reward=None, environment=None, setup=None, evaluation_tasks=None):
+                 tasks=None, reward=None, environment=None, setup=None, evaluation_tasks=None, workers=None):
         from .cli import load_job
-        from .rollout.command import reference
+        from .hooks import reference
 
         spec = deepcopy(dict(config)) if isinstance(config, Mapping) else load_job(config, expand=False)
         hooks = dict(reward=reward, environment=environment, setup=setup, evaluation_tasks=evaluation_tasks)
@@ -30,7 +30,9 @@ class RoboAReaL:
                 raise ValueError("Provide an agent argument list, tasks and reward together, once")
             spec["agent"] = dict(command=list(agent), tasks=deepcopy(list(tasks)),
                                  **{k: reference(v) for k, v in hooks.items() if v is not None})
-        elif tasks is not None or any(v is not None for v in hooks.values()):
+            if workers is not None:
+                spec["agent"]["workers"] = deepcopy(workers)
+        elif workers is not None or tasks is not None or any(v is not None for v in hooks.values()):
             raise ValueError("Pass agent with Python project hooks")
         self._config = spec
 

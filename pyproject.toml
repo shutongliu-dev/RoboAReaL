@@ -19,6 +19,7 @@ roboareal = "roboareal.cli:main"
 
 [project.optional-dependencies]
 yaml = ["PyYAML>=6"]
+workers = ["msgpack>=1"]
 
 [tool.setuptools.packages.find]
 include = ["roboareal*"]

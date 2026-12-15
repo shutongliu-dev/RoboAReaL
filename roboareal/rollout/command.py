@@ -1,45 +1,47 @@
 """Config-only bridge for projects that own an executable agent and scoring code."""
 
 from copy import deepcopy
-from importlib import import_module
 import json
 from pathlib import Path
 from typing import Any
 
+from roboareal.backends.environment import EnvironmentWorker, WorkerTarget, WorkerMetrics
 from roboareal.blackbox import AgentLaunchSpec
+from roboareal.hooks import reference, resolve
 
 
 EXTERNAL = "roboareal.rollout.external:ExternalRollouts"
 COMMAND = "roboareal.rollout.command:CommandAgent"
 
 
-def reference(value):
-    """Return a portable import path. Never pickle agent or trainer code."""
-    if callable(value):
-        module = getattr(value, "__module__", None)
-        name = getattr(value, "__qualname__", None)
-        if not module or not name or getattr(import_module(module), name, None) is not value:
-            raise ValueError("Use a top-level function from an importable project module")
-        value = f"{module}:{name}"
-    module, _, name = value.partition(":") if isinstance(value, str) else ("", "", "")
-    if module == "__main__" or not all(p.isidentifier() for p in module.split(".")) or not name.isidentifier():
-        raise ValueError("Use an importable module:function reference")
-    return value
-
-
-def resolve(ref):
-    module, name = reference(ref).split(":")
-    fn = getattr(import_module(module), name, None)
-    if not callable(fn):
-        raise ValueError(f"Expected a callable at {ref}")
-    return fn
+def worker_routes(options, devices):
+    """Each render device accepts one target and an optional dedicated standby."""
+    if "workers" not in options:
+        return []
+    workers = options["workers"]
+    if ("environment" not in options or not isinstance(workers, list)
+            or len(workers) not in (1, len(devices)) or not workers):
+        raise ValueError("Provide an environment and one worker template or one worker per render GPU")
+    routes = []
+    for entry in workers:
+        if not isinstance(entry, dict):
+            raise ValueError("Each worker must be a mapping")
+        primary = dict(entry)
+        standby = primary.pop("standby", {})
+        if not isinstance(standby, dict):
+            raise ValueError("Worker standby must be a mapping")
+        try:
+            routes.append((WorkerTarget(**primary), WorkerTarget(**{**primary, **standby})))
+        except TypeError as exc:
+            raise ValueError(f"Invalid worker options: {exc}") from exc
+    return routes
 
 
 def validate_agent(options):
     if not isinstance(options, dict):
         raise ValueError("agent must be a mapping")
     required = {"command", "tasks", "reward"}
-    extra = set(options) - required - {"name", "cwd", "environment", "setup", "evaluation_tasks", "capabilities"}
+    extra = set(options) - required - {"name", "cwd", "environment", "setup", "evaluation_tasks", "capabilities", "workers"}
     if extra or not required.issubset(options):
         raise ValueError(f"Missing agent keys {sorted(required - options.keys())}, unknown keys {sorted(extra)}")
     name = options.get("name", "external")
@@ -69,6 +71,8 @@ def adapt_job(job: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Use the command agent or a custom rollout adapter, once per job")
     agent = job["agent"]
     validate_agent(agent)
+    devices = job.get("render_gpus")
+    worker_routes(agent, devices if isinstance(devices, list) else [])
     result = {k: v for k, v in job.items() if k != "agent"}
     result.update(rollout=EXTERNAL, options=dict(options, adapter=COMMAND, adapter_options=agent))
     return result
@@ -83,8 +87,19 @@ class CommandAgent:
         self.timeout = args.episode_timeout
         self.reward = resolve(options["reward"])
         self._setup = resolve(options["setup"]) if "setup" in options else None
-        if "environment" in options:
+        if "workers" in options:
+            self.routes = worker_routes(options, args.render_gpus)
+            self.logs = Path(args.output) / "simulators"
+            self.worker_metrics = WorkerMetrics()
+            self.environment = self.replacement_environment = self._remote
+        elif "environment" in options:
             self.environment = resolve(options["environment"])
+
+    def _remote(self, slot, gpu, generation=0):
+        primary, standby = self.routes[slot % len(self.routes)]
+        target = standby if generation % 2 else primary
+        return EnvironmentWorker(self.options["environment"], slot, gpu, target,
+                                 self.logs / f"slot-{slot}-{generation}.log", metrics=self.worker_metrics)
 
     def task(self, group):
         tasks = self.options["tasks"]

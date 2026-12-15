@@ -1,0 +1,184 @@
+"""A trusted environment factory running inside a replaceable local or SSH worker."""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from math import isfinite
+import os
+import sys
+from threading import RLock
+from time import perf_counter_ns
+import traceback
+
+from roboareal.capabilities import CapabilityOffer
+from roboareal.hooks import reference, resolve
+from .wire import frame, json_line, lines, requests
+from .worker import WorkerClient, worker_command
+
+
+@dataclass(frozen=True)
+class WorkerTarget:
+    python: str
+    root: str
+    host: str | None = None
+    gpu: int | None = None
+    transport: str = "json"
+    timeout: float = 120
+
+    def __post_init__(self):
+        if not all(isinstance(s, str) and s.strip() and "\x00" not in s for s in (self.python, self.root)):
+            raise ValueError("A worker needs an interpreter and an import root on its host")
+        if self.host is not None and (not isinstance(self.host, str) or not self.host
+                                      or self.host.startswith("-") or any(c.isspace() or c == "\x00" for c in self.host)):
+            raise ValueError("Expected an SSH host or alias")
+        if self.gpu is not None and (type(self.gpu) is not int or self.gpu < 0):
+            raise ValueError("Expected a nonnegative worker GPU")
+        if self.transport not in ("json", "msgpack"):
+            raise ValueError("Choose json or msgpack for worker transport")
+        if type(self.timeout) not in (float, int) or not isfinite(self.timeout) or self.timeout <= 0:
+            raise ValueError("Expected a positive finite worker timeout")
+
+
+class WorkerMetrics:
+    """Aggregate requests from all generations, without recording actions or images."""
+
+    def __init__(self):
+        self.lock = RLock()
+        self.counters = defaultdict(Counter)
+
+    def record(self, operation, **fields):
+        with self.lock:
+            self.counters[operation].update(calls=1, **fields)
+
+    def profile(self):
+        with self.lock:
+            return {op: dict(counts) for op, counts in self.counters.items()}
+
+
+class EnvironmentWorker:
+    """One process per leased simulator with a sequence-fenced synchronous pipe."""
+
+    def __init__(self, factory, slot, gpu, target, log_path, *, kwargs=None, metrics=None):
+        if target.gpu is not None:
+            gpu = target.gpu
+        command = worker_command(target.python, target.root, "roboareal.backends.environment",
+                                 gpu=gpu, host=target.host,
+                                 arguments=(reference(factory), slot, gpu, target.transport))
+        self.metrics = metrics if metrics is not None else WorkerMetrics()
+        self.sequence = 0
+        self.contract = None
+        self.client = WorkerClient(command, log_path, target.timeout, binary=target.transport == "msgpack")
+        try:
+            self.capabilities = CapabilityOffer.from_dict(self._call("open", **(kwargs or {})))
+        except BaseException:
+            self.close()
+            raise
+
+    def _call(self, op, /, **arguments):
+        with self.client.lock:
+            self.sequence += 1
+            channel = self.client.worker
+            before = channel.sent, channel.received
+            start = perf_counter_ns()
+            server = 0
+            failed = True
+            try:
+                response = self.client.exchange(dict(seq=self.sequence, op=op, arguments=arguments))
+                if response.get("seq") != self.sequence:
+                    raise ValueError("Simulator response sequence mismatch")
+                server = response["compute_ns"]
+                if "contract" in response:
+                    self.contract = response["contract"]
+                result = response["result"]
+                failed = False
+                return result
+            except BaseException:
+                self.close()
+                raise
+            finally:
+                self.metrics.record(op, roundtrip_ns=perf_counter_ns()-start, compute_ns=server,
+                                    sent_bytes=channel.sent-before[0], received_bytes=channel.received-before[1],
+                                    failures=int(failed))
+
+    def reset(self, seed, options=None):
+        return self._call("reset", seed=seed, options=options or {})
+
+    def observe(self):
+        return self._call("observe")
+
+    def snapshot(self):
+        return self._call("snapshot")
+
+    def restore(self, state):
+        return self._call("restore", state=state)
+
+    def step(self, action):
+        return self._call("step", action=action)
+
+    def close(self):
+        self.client.close()
+
+
+def _property(environment, name):
+    value = getattr(environment, name, None)
+    return value() if callable(value) else value
+
+
+def serve(factory, slot, gpu, incoming, send):
+    """Only the launcher chooses the factory. Never invoke methods supplied by tools."""
+    env = None
+    try:
+        for seq, request in enumerate(incoming, 1):
+            try:
+                started = perf_counter_ns()
+                op, arguments = request["op"], request["arguments"]
+                if request["seq"] != seq:
+                    raise ValueError("Simulator request sequence mismatch")
+                if env is None:
+                    if op != "open":
+                        raise ValueError("Open the environment before issuing calls")
+                    env = resolve(factory)(slot, gpu, **arguments)
+                    offer = _property(env, "capabilities")
+                    if offer is None:
+                        offer = CapabilityOffer(level=1, contract="environment-proxy")
+                    result = offer.to_dict() if isinstance(offer, CapabilityOffer) else offer
+                elif op == "reset":
+                    result = env.reset(arguments["seed"], arguments["options"])
+                elif op == "step":
+                    result = env.step(arguments["action"])
+                elif op == "observe":
+                    result = env.observe()
+                elif op == "snapshot":
+                    result = env.snapshot()
+                elif op == "restore":
+                    result = env.restore(arguments["state"])
+                else:
+                    raise ValueError("Unknown simulator request")
+                response = dict(seq=seq, result=result, compute_ns=perf_counter_ns()-started)
+                if op in ("reset", "restore"):
+                    response["contract"] = _property(env, "contract")
+                send(response)
+            except Exception as error:
+                traceback.print_exc()
+                send({"error": f"{type(error).__name__}: {error}"[:2048]})
+                return
+    finally:
+        if env is not None:
+            env.close()
+
+
+def main():
+    factory, slot, gpu, transport = sys.argv[1:]
+    # Libraries can write to the stdout descriptor directly, including through C.
+    with os.fdopen(os.dup(1), "wb") as out:
+        os.dup2(2, 1)
+        decode, encode = (requests, frame) if transport == "msgpack" else (lines, json_line)
+
+        def send(payload):
+            out.write(encode(payload))
+            out.flush()
+
+        serve(factory, int(slot), int(gpu), decode(sys.stdin.buffer), send)
+
+
+if __name__ == "__main__":
+    main()

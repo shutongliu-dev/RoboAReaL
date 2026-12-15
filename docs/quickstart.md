@@ -76,6 +76,8 @@ The reward hook takes `(episode, process)` and returns a finite number. For a si
 | `setup` | `(episode)` registers tools in the session gateway and can register cleanup with `episode.on_close`. Call `episode.finish()` when physics reaches its terminal state. |
 | `evaluation_tasks` | `(seeds) -> iterable[dict]` supplies held-out tasks. The command adapter rejects identical training tasks. Check scene and distribution overlap in your project. |
 
+If the simulator needs another Python environment, add `workers` next to `environment` in Python or YAML. Each worker loads the factory on its own host. See [simulator processes, placement and failover](simulator-workers.md).
+
 A custom adapter can additionally own the task generator, reset plan, per-agent capability negotiation and resource pool. See the [two-agent ManiSkill example](../examples/blackbox_agent/manipulation.py) and the [environment and tool contracts](integration-guide.md). Choose either the `agent` mapping or a `rollout` factory.
 
 ## Run a real training job

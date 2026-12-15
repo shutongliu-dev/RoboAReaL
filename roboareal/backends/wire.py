@@ -1,7 +1,22 @@
 """Optional framed MessagePack transport. Large local RGB frames can bypass RPC."""
+import json
 import struct
 
 LIMIT = 8 << 20
+
+
+def json_line(obj):
+    data = json.dumps(obj, allow_nan=False, separators=(",", ":")).encode() + b"\n"
+    if len(data) > LIMIT:
+        raise ValueError("Worker message too large")
+    return data
+
+
+def lines(stream):
+    while data := stream.readline(LIMIT + 1):
+        if len(data) > LIMIT or not data.endswith(b"\n"):
+            raise ValueError("Truncated or oversized JSON message")
+        yield json.loads(data)
 
 
 def frame(obj):
@@ -26,4 +41,10 @@ def unpack(data):
 
 def requests(stream):
     while header := stream.read(4):
-        yield unpack(stream.read(length(header)))
+        if len(header) != 4:
+            raise EOFError("Truncated worker frame header")
+        size = length(header)
+        data = stream.read(size)
+        if len(data) != size:
+            raise EOFError("Truncated worker frame")
+        yield unpack(data)

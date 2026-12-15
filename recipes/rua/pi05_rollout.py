@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 
 from roboareal.backends.publication import store_json
-from roboareal.metrics import percentiles
+from roboareal.metrics import device_samples, percentiles, utilization
 from roboareal.resource_plane import ResourceGateway
 from roboareal.states import digest
 from .env_adapter import ManiSkillWorkerAdapter
@@ -42,7 +42,7 @@ def run(args, owner):
     envs = []
     for idx in range(args.workers):
         env = ManiSkillWorkerAdapter(python=args.sim, root=Path(__file__).resolve().parents[2],
-                                     gpu=args.render, pose=True, rgb_dir=directory, slot=idx,
+                                     gpu=args.render[idx % len(args.render)], pose=True, rgb_dir=directory, slot=idx,
                                      fresh_scene=True, binary=True, log_path=args.output/f"sim-{idx}.log")
         owner.on_close(env.close)
         envs.append(env)
@@ -68,10 +68,11 @@ def run(args, owner):
                 return [episode(envs[lane], service, 60 + index, tasks[index % 2])
                         for index in range(lane, args.episodes, args.workers)]
 
-            started = time.monotonic()
+            begin, started = time.time(), time.monotonic()
             cases = sorted((x for rows in workers.map(sample, range(args.workers)) for x in rows),
                            key=lambda r: r["seed"])
             seconds = time.monotonic() - started
+            end = time.time()
             for case in cases:
                 ref = expected.setdefault(case["seed"], case)
                 if any(case[k] != ref[k] for k in ("initial", "task", "start_qpos")):
@@ -87,11 +88,13 @@ def run(args, owner):
                           vla_ms=percentiles(t["vla_ms"] for c in cases for t in c["trace"]),
                           env_ms=percentiles(t["env_ms"] for c in cases for t in c["trace"]))
             result["steps_s"] = result["steps"]/seconds
+            result.update(begin=begin, end=end)
             print(result, flush=True)
             trials.append(dict(**result, cases=cases))
             store_json(args.output/"report.json", dict(workers=args.workers, window_ms=args.window_ms,
                                                        fixed_shape=args.fixed_shape, width=args.width,
                                                        replicas=len(args.gpus), trials=trials))
+        return trials
 
 
 def main():
@@ -102,7 +105,8 @@ def main():
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--checkpoint", type=Path, required=True)
     p.add_argument("--gpus", type=int, required=True, nargs="+")
-    p.add_argument("--render", type=int, required=True)
+    p.add_argument("--render", type=int, nargs="+", required=True)
+    p.add_argument("--profile-gpu", action="store_true")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--width", type=int, default=4)
     p.add_argument("--window-ms", type=float, default=8)
@@ -118,7 +122,14 @@ def main():
     owner = ResourceGateway(args.output)
     try:
         owner.attach_scheduler({"vla": len(args.gpus)})
-        run(args, owner)
+        if args.profile_gpu:
+            raw = args.output/"device.csv"
+            with device_samples(raw, [*args.render, *args.gpus]):
+                trials = run(args, owner)
+            store_json(args.output/"utilization.json", [
+                utilization(raw, t["begin"], t["end"]) for t in trials])
+        else:
+            run(args, owner)
     finally:
         owner.close()
 

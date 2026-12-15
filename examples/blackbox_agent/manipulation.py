@@ -51,6 +51,7 @@ class Cube:
     def bind_resources(self, owner):
         if self.pi05 is not None:
             from recipes.rua.pi05_service import provision
+            self.service_gpus = self.pi05["gpus"]
             self.directory, self.delegate = provision(owner, self.args.output/"resource-pool", self.pi05)
 
     def environment(self, slot, gpu):

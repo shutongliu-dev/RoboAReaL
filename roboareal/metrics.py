@@ -1,13 +1,37 @@
 """Portable, aggregate evidence from committed runs. Excludes prompts and machine paths."""
 
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime
 import math
+import subprocess
 from statistics import mean
 
 from .backends.journal import read_json, RunJournal
+from .backends.child_guard import guarded_command
 from .backends.publication import active_binding
 from .backends.run_report import artifact_bytes
+
+
+@contextmanager
+def device_samples(path, devices):
+    """Sample the explicitly allocated devices only for this experiment."""
+    indices = sorted(set(devices))
+    if not indices or any(type(i) is not int or i < 0 for i in indices):
+        raise ValueError("Require nonnegative GPU indices to profile")
+    command = guarded_command(["nvidia-smi", "-i", ",".join(map(str, indices)),
+                               "--query-gpu=timestamp,index,utilization.gpu,memory.used",
+                               "--format=csv,noheader,nounits", "-lms", "500"])
+    with path.open("a") as stream:
+        with subprocess.Popen(command, stdout=stream, start_new_session=True) as monitor:
+            try:
+                yield
+            finally:
+                monitor.terminate()
+                try:
+                    monitor.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    monitor.kill()
 
 
 def utilization(file, begin, end):

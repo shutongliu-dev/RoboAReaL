@@ -109,6 +109,9 @@ class ExternalRollouts:
         if self.reset_cache.budget and (not self.reset_plan or not hasattr(self.adapter, "environment")):
             raise ValueError("reset_cache_bytes requires an adapter with environment() and reset_plan()")
         self.prefetch = None
+        self.prefetch_distance = opts.get("reset_prefetch_distance", self.concurrency)
+        if type(self.prefetch_distance) is not int or self.prefetch_distance < 1:
+            raise ValueError("reset_prefetch_distance must be a positive integer")
         if "reset_prefetch_gpu" in opts:
             device = opts["reset_prefetch_gpu"]
             if type(device) is not int or device < 0 or not callable(getattr(self.adapter, "preview_reset", None)):
@@ -124,6 +127,7 @@ class ExternalRollouts:
             bind = getattr(self.adapter, "bind_resources", None)
             if bind is not None:
                 bind(self.resources)
+            self.service_gpus = tuple(map(int, getattr(self.adapter, "service_gpus", ())))
         except BaseException:
             self.resources.close()
             if self.prefetch:
@@ -249,8 +253,9 @@ class ExternalRollouts:
 
     async def __call__(self, group_id, binding, output, slots, pool):
         task = self.adapter.task(group_id)
-        if self.prefetch and group_id + 1 < self.args.max_groups:
-            self.prefetch.submit(self.adapter.preview_reset, group_id + 1)
+        preview = group_id + self.prefetch_distance
+        if self.prefetch and preview < self.args.max_groups:
+            self.prefetch.submit(self.adapter.preview_reset, preview)
         loop = asyncio.get_running_loop()
         self.slots.request(self.args.group_size, more=False)
         results = await asyncio.gather(*(loop.run_in_executor(

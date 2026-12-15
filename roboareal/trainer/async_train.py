@@ -5,7 +5,6 @@ import importlib
 import math
 import os
 import time
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
@@ -20,7 +19,7 @@ from areal.trainer.rl_trainer import PPOTrainer, _EmptyDataLoader
 from transformers import AutoConfig
 
 from roboareal.backends.journal import read_json
-from roboareal.backends.child_guard import guarded_command
+from roboareal.metrics import device_samples
 from roboareal.backends.publication import (
     active_binding, adapter_digest, make_binding, native_rollout, publish_native, restore_served_binding, store_json,
     disk_update, sync_checkpoint, weight_path, weight_kind,
@@ -325,13 +324,21 @@ class AgentTrainer(PPOTrainer):
 
 
 def run_training(args, journal, *, backend_factory=None, policy_context=serve_policy, runtime_keys=(), ranks=ActorGroup()):
-    torch.manual_seed(812)
+    seed = getattr(args, "seed", None)
+    torch.manual_seed(812 if seed is None else seed)
+    if seed is not None:
+        import random
+        import numpy as np
+        random.seed(seed)
+        np.random.seed(seed)
     args.workers = len(args.render_gpus)
     settings = read_json(args.config) if args.config else {}
     transient = {"resume", "workers", "profile_gpu","parallel_replicas", "replica_gpus", "policy_gpu", "render_gpus", "port", "memory_fraction", *runtime_keys}
     configuration = {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()
                      if key not in transient}
     # Preserve compatibility with pre-option journals using the old defaults.
+    if seed is None:
+        configuration.pop("seed", None)
     if getattr(args,"lr",None) == 2e-5:
         configuration.pop("lr",None)
     if getattr(args,"calls_per_microbatch",None) == 1:
@@ -423,6 +430,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         concurrency=ranks.primary(lambda: getattr(backend, "concurrency", max(1, args.workers // args.group_size))))
     steps = args.steps - len(history)
     config = PPOConfig(actor=train_cfg, rollout=inference_cfg, dynamic_bs=True,
+                       **({"seed": seed} if seed is not None else {}),
                        total_train_epochs=1, total_train_steps=steps) if steps else None
     endpoint = f"http://127.0.0.1:{args.port}"
     with ExitStack() as stack:
@@ -430,12 +438,8 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             devices = {*map(int, os.environ["CUDA_VISIBLE_DEVICES"].split(",")), args.policy_gpu, *replicas}
             if not args.worker_host:
                 devices.update(args.render_gpus)
-            stream = stack.enter_context(args.output.with_suffix(".gpu").open("a"))
-            monitor = subprocess.Popen(guarded_command(["nvidia-smi", "-i", ",".join(map(str,sorted(devices))),
-                "--query-gpu=timestamp,index,utilization.gpu,memory.used",
-                "--format=csv,noheader,nounits","-lms","500"]), stdout=stream, start_new_session=True)
-            stack.callback(monitor.wait)
-            stack.callback(monitor.terminate)
+            devices.update(getattr(backend, "service_gpus", ()))
+            stack.enter_context(device_samples(args.output.with_suffix(".gpu"), devices))
         if getattr(backend, "close", None):
             stack.callback(backend.close)
         if ranks.leader:

@@ -60,6 +60,23 @@ if importlib.util.find_spec("areal"):
         self.assertIn("127.0.0.1", cmd)
         self.assertIn("policy=weights", cmd)
         self.assertEqual(cmd[cmd.index("--max-loras")+1], "1")
+        self.assertIn("--enforce-eager", cmd)
+        self.assertNotIn("--seed", cmd)
+        args.seed = 0
+        cmd = server_command(args, dict(alias="test", adapter="weights"))
+        self.assertEqual(cmd[cmd.index("--seed")+1], "0")
+        args.backend_options = {"provider": "areal-sglang"}
+        cmd = server_command(args, dict(alias="test", adapter="weights"))
+        self.assertEqual(cmd[cmd.index("--random-seed")+1], "0")
+        args.backend_options = {"vllm_compilation": {"mode": 0}, "prefix_caching": False}
+        cmd = server_command(args, dict(alias="test", adapter="weights"))
+        self.assertNotIn("--enforce-eager", cmd)
+        self.assertEqual(json.loads(cmd[cmd.index("--compilation-config")+1]), {"mode": 0})
+        self.assertIn("--no-enable-prefix-caching", cmd)
+        for settings in ({"prefix_caching": "false"}, {"vllm_compilation": True}):
+            args.backend_options = settings
+            with self.assertRaises(ValueError):
+                server_command(args, dict(alias="test", adapter="weights"))
         for slots in [2, 6]:
             args.backend_options = {"max_loras_per_batch": slots}
             cmd = server_command(args, dict(alias="test", adapter="weights"))

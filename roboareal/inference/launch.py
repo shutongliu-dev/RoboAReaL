@@ -87,6 +87,7 @@ def server_command(args, binding, names=None):
     """Build the recorder command. Full-weight runs swap weights in place via XCCL."""
     options = getattr(args, "backend_options", None) or {}
     slots = options.get("max_loras_per_batch")
+    seed = getattr(args, "seed", None)
     if slots is not None and (type(slots) is not int or slots < 1 or weight_kind(binding) == "full"):
         raise ValueError("max_loras_per_batch must be a positive integer for LoRA serving")
     if options.get("provider") == "areal-sglang":
@@ -100,14 +101,28 @@ def server_command(args, binding, names=None):
                 "--max-running-requests", str(max(4, getattr(args, "max_sequences", 0))),
                 "--lora-paths", binding["alias"] + "=" + binding["adapter"],
                 "--max-loras-per-batch", str(slots or max(2, args.max_lag + 1)),
-                *sglang_options(args, options)]
+                *(["--random-seed", str(seed)] if seed is not None else []), *sglang_options(args, options)]
     model = weight_path(binding) if weight_kind(binding) == "full" and binding.get("path") else args.model
     common = [sys.executable, "-m", "roboareal.inference.recorder",
               "--host", "127.0.0.1", "--port", str(args.port), "--model", str(model),
               "--max-num-seqs", str(max(4, len(args.render_gpus), getattr(args, "max_sequences", 0))),
               "--gpu-memory-utilization", str(args.memory_fraction),
               "--max-model-len", str(args.max_model_len), "--mm-processor-cache-gb", str(getattr(args, "processor_cache", 0)),
-              "--generation-config", "vllm", "--dtype", "bfloat16", "--enforce-eager"]
+              "--generation-config", "vllm", "--dtype", "bfloat16"]
+    if seed is not None:
+        common.extend(["--seed", str(seed)])
+    compilation = options.get("vllm_compilation")
+    if compilation is None:
+        common.append("--enforce-eager")
+    elif isinstance(compilation, dict):
+        common.extend(["--compilation-config", json.dumps(compilation, allow_nan=False)])
+    else:
+        raise ValueError("vllm_compilation must be an object")
+    if "prefix_caching" in options:
+        enabled = options["prefix_caching"]
+        if type(enabled) is not bool or (enabled and weight_kind(binding) == "full"):
+            raise ValueError("Set prefix_caching to a boolean and enable it only for immutable LoRA policies")
+        common.append("--enable-prefix-caching" if enabled else "--no-enable-prefix-caching")
     if weight_kind(binding) == "full":
         names = list(names or served_aliases(args, binding))
         return [*common, "--served-model-name", *names,

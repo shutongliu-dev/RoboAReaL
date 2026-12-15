@@ -1,0 +1,84 @@
+{
+  "model": "${MODEL}",
+  "output": "${OUT}",
+  "actor_gpus": [
+    "${TRAIN_GPU}"
+  ],
+  "inference_gpus": [
+    "${POLICY_GPU}"
+  ],
+  "render_gpus": [
+    "${POLICY_GPU}"
+  ],
+  "rollout": "roboareal.rollout.external:ExternalRollouts",
+  "training": {
+    "maniskill_python": "${MANISKILL_PYTHON}",
+    "steps": 64,
+    "lr": 0.00012,
+    "group_size": 4,
+    "max_groups": 180,
+    "turn_limit": 6,
+    "max_lag": 1,
+    "port": 29869,
+    "profile_gpu": true,
+    "memory_fraction": 0.5,
+    "max_model_len": 24576,
+    "episode_timeout": 510
+  },
+  "options": {
+    "adapter": "examples.blackbox_agent.manipulation:Cube",
+    "adapter_options": {
+      "agents": [
+        "ura",
+        "qwen-code"
+      ],
+      "seeds": [
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28
+      ]
+    },
+    "workers_per_gpu": 8,
+    "concurrent_groups": 2,
+    "processor_cache_gb": 0.5,
+    "chat_options": [
+      "--enable-auto-tool-choice",
+      "--tool-call-parser",
+      "qwen3_coder",
+      "--reasoning-parser",
+      "qwen3",
+      "--default-chat-template-kwargs",
+      "{\"enable_thinking\":false}"
+    ],
+    "response_logits": true,
+    "max_sequences": 10,
+    "max_loras_per_batch": 2
+  },
+  "parameterization": {
+    "method": "lora",
+    "lora": {
+      "rank": 16,
+      "alpha": 32,
+      "target_modules": [
+        "q_proj",
+        "v_proj",
+        "o_proj"
+      ],
+      "layers": [
+        19,
+        23,
+        27,
+        31
+      ]
+    }
+  }
+}

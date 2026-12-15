@@ -30,6 +30,7 @@ def parse_args(argv=None):
     p.add_argument("--calls-per-microbatch", type=int, default=1)
     p.add_argument("--profile-gpu", action="store_true")
     p.add_argument("--steps", type=int, default=12)
+    p.add_argument("--seed", type=int, help="Initialize adapter, trainer and model serving RNGs")
     p.add_argument("--group-size", type=int, default=4)
     p.add_argument("--turn-limit", type=int, default=2)
     p.add_argument("--max-lag", type=int, default=1)
@@ -39,6 +40,8 @@ def parse_args(argv=None):
     p.add_argument("--episode-timeout", type=int, default=650)
     p.add_argument("--startup-timeout", type=int, default=600)
     args = p.parse_args(argv)
+    if args.seed is not None and not 0 <= args.seed < 2**31:
+        p.error("Specify a training seed in [0, 2**31)")
     if args.environment.count(":") != 1 or not all(args.environment.split(":")):
         p.error("Provide an environment as module:factory")
     if bool(args.worker_host) != bool(args.worker_root):
@@ -99,7 +102,7 @@ def start(args, *, launch_id=None, attempt=0):
                     from roboareal.parameterization import resolve_training_spec
                     spec = resolve_training_spec(args.train_config, AutoConfig.from_pretrained(args.model, local_files_only=True))
                     if spec.method == "lora":
-                        bootstrap(args.model, args.initial, spec=spec)
+                        bootstrap(args.model, args.initial, seed=args.seed if args.seed is not None else 812, spec=spec)
                     else:
                         from .initialize import full_model_receipt
                         full_model_receipt(args.model, args.initial)

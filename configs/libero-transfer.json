@@ -1,0 +1,90 @@
+{
+  "model": "${MODEL}",
+  "output": "${OUT}",
+  "actor_gpus": [
+    "${TRAIN_GPU}"
+  ],
+  "inference_gpus": [
+    "${POLICY_GPU}"
+  ],
+  "render_gpus": [
+    "${POLICY_GPU}"
+  ],
+  "rollout": "roboareal.rollout.external:ExternalRollouts",
+  "training": {
+    "steps": 36,
+    "lr": 0.0001,
+    "group_size": 3,
+    "max_groups": 156,
+    "turn_limit": 6,
+    "max_lag": 1,
+    "port": 29871,
+    "profile_gpu": true,
+    "memory_fraction": 0.4,
+    "max_model_len": 24576,
+    "episode_timeout": 480
+  },
+  "options": {
+    "adapter": "examples.blackbox_agent.libero_transfer:BowlTransfer",
+    "adapter_options": {
+      "data": "${LIBERO_DATA}",
+      "python": "${LIBERO_PYTHON}",
+      "agents": [
+        "ura",
+        "qwen-code"
+      ],
+      "size": 160,
+      "offsets": [
+        14
+      ]
+    },
+    "workers_per_gpu": 6,
+    "concurrent_groups": 2,
+    "processor_cache_gb": 0.5,
+    "chat_options": [
+      "--enable-auto-tool-choice",
+      "--tool-call-parser",
+      "qwen3_coder",
+      "--reasoning-parser",
+      "qwen3",
+      "--default-chat-template-kwargs",
+      "{\"enable_thinking\":false}"
+    ],
+    "response_logits": true,
+    "max_sequences": 8,
+    "reset_cache_bytes": 16777216,
+    "max_loras_per_batch": 2,
+    "vllm_compilation": {
+      "mode": 0,
+      "cudagraph_mode": "FULL_DECODE_ONLY",
+      "cudagraph_capture_sizes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    }
+  },
+  "parameterization": {
+    "method": "lora",
+    "lora": {
+      "rank": 8,
+      "alpha": 16,
+      "target_modules": [
+        "q_proj",
+        "v_proj",
+        "o_proj"
+      ],
+      "layers": [
+        19,
+        23,
+        27,
+        31
+      ]
+    }
+  }
+}

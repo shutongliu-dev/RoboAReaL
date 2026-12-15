@@ -1,0 +1,203 @@
+{
+  "baseline": 0,
+  "bootstrap_draws": 5000,
+  "steps": [
+    {
+      "step": 0,
+      "digest": "0f78feff2d944ffc8b0b2dbedf7e37fdae8c65843e940f4a9ead6d769c73448b",
+      "agents": {
+        "qwen-code": {
+          "n": 16,
+          "mean_reward": 0.3125,
+          "delta_reward": 0.0,
+          "truncated": 14,
+          "hits": 5,
+          "gained": 0,
+          "lost": 0,
+          "delta_pp": 0,
+          "seeds": 16,
+          "paired_seed_bootstrap_95_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "ura-codex": {
+          "n": 16,
+          "mean_reward": 0.5,
+          "delta_reward": 0.0,
+          "truncated": 0,
+          "hits": 8,
+          "gained": 0,
+          "lost": 0,
+          "delta_pp": 0,
+          "seeds": 16,
+          "paired_seed_bootstrap_95_pp": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "n": 32,
+      "mean_reward": 0.40625,
+      "delta_reward": 0.0,
+      "truncated": 14,
+      "hits": 13,
+      "gained": 0,
+      "lost": 0,
+      "delta_pp": 0,
+      "seeds": 16,
+      "paired_seed_bootstrap_95_pp": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "step": 12,
+      "digest": "593a5daf4553293a45d120c68663080e7dc4d984d7f41e187db46768518071c7",
+      "agents": {
+        "qwen-code": {
+          "n": 16,
+          "mean_reward": 0.375,
+          "delta_reward": 0.0625,
+          "truncated": 14,
+          "hits": 6,
+          "gained": 5,
+          "lost": 4,
+          "delta_pp": 6.25,
+          "seeds": 16,
+          "paired_seed_bootstrap_95_pp": [
+            -31.25,
+            43.75
+          ]
+        },
+        "ura-codex": {
+          "n": 16,
+          "mean_reward": 0.625,
+          "delta_reward": 0.125,
+          "truncated": 0,
+          "hits": 10,
+          "gained": 5,
+          "lost": 3,
+          "delta_pp": 12.5,
+          "seeds": 16,
+          "paired_seed_bootstrap_95_pp": [
+            -18.75,
+            43.75
+          ]
+        }
+      },
+      "n": 32,
+      "mean_reward": 0.5,
+      "delta_reward": 0.09375,
+      "truncated": 14,
+      "hits": 16,
+      "gained": 10,
+      "lost": 7,
+      "delta_pp": 9.375,
+      "seeds": 16,
+      "paired_seed_bootstrap_95_pp": [
+        -12.5,
+        31.25
+      ]
+    },
+    {
+      "step": 24,
+      "digest": "bffa5159e3355271e78905f84770d53a4735a5ccc49ca18446e3289d4a279e91",
+      "agents": {
+        "qwen-code": {
+          "n": 16,
+          "mean_reward": 0.6875,
+          "delta_reward": 0.375,
+          "truncated": 15,
+          "hits": 11,
+          "gained": 7,
+          "lost": 1,
+          "delta_pp": 37.5,
+          "seeds": 16,
+          "paired_seed_bootstrap_95_pp": [
+            6.25,
+            62.5
+          ]
+        },
+        "ura-codex": {
+          "n": 16,
+          "mean_reward": 0.6875,
+          "delta_reward": 0.1875,
+          "truncated": 0,
+          "hits": 11,
+          "gained": 6,
+          "lost": 3,
+          "delta_pp": 18.75,
+          "seeds": 16,
+          "paired_seed_bootstrap_95_pp": [
+            -18.75,
+            50.0
+          ]
+        }
+      },
+      "n": 32,
+      "mean_reward": 0.6875,
+      "delta_reward": 0.28125,
+      "truncated": 15,
+      "hits": 22,
+      "gained": 13,
+      "lost": 4,
+      "delta_pp": 28.125,
+      "seeds": 16,
+      "paired_seed_bootstrap_95_pp": [
+        9.375,
+        46.875
+      ]
+    },
+    {
+      "step": 36,
+      "digest": "a425f5aacde94cea064b6b3b6f9881c49691f3fdc852d2858c210afcb812e22e",
+      "agents": {
+        "qwen-code": {
+          "n": 16,
+          "mean_reward": 0.5625,
+          "delta_reward": 0.25,
+          "truncated": 14,
+          "hits": 9,
+          "gained": 6,
+          "lost": 2,
+          "delta_pp": 25.0,
+          "seeds": 16,
+          "paired_seed_bootstrap_95_pp": [
+            -6.25,
+            56.25
+          ]
+        },
+        "ura-codex": {
+          "n": 16,
+          "mean_reward": 0.6875,
+          "delta_reward": 0.1875,
+          "truncated": 0,
+          "hits": 11,
+          "gained": 4,
+          "lost": 1,
+          "delta_pp": 18.75,
+          "seeds": 16,
+          "paired_seed_bootstrap_95_pp": [
+            -6.25,
+            43.75
+          ]
+        }
+      },
+      "n": 32,
+      "mean_reward": 0.625,
+      "delta_reward": 0.21875,
+      "truncated": 14,
+      "hits": 20,
+      "gained": 10,
+      "lost": 3,
+      "delta_pp": 21.875,
+      "seeds": 16,
+      "paired_seed_bootstrap_95_pp": [
+        6.25,
+        37.5
+      ]
+    }
+  ],
+  "panel_sha256": "b06b97e28e353b0435aa6d40406f45a1648696b5c4e9589bfbbd59aac306e59e"
+}

@@ -1,0 +1,203 @@
+{
+  "baseline": 0,
+  "bootstrap_draws": 5000,
+  "steps": [
+    {
+      "step": 0,
+      "digest": "0f78feff2d944ffc8b0b2dbedf7e37fdae8c65843e940f4a9ead6d769c73448b",
+      "agents": {
+        "qwen-code": {
+          "n": 18,
+          "mean_reward": 0.3888888888888889,
+          "delta_reward": 0.0,
+          "truncated": 18,
+          "hits": 7,
+          "gained": 0,
+          "lost": 0,
+          "delta_pp": 0,
+          "seeds": 18,
+          "paired_seed_bootstrap_95_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "ura-codex": {
+          "n": 18,
+          "mean_reward": 0.6666666666666666,
+          "delta_reward": 0.0,
+          "truncated": 0,
+          "hits": 12,
+          "gained": 0,
+          "lost": 0,
+          "delta_pp": 0,
+          "seeds": 18,
+          "paired_seed_bootstrap_95_pp": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "n": 36,
+      "mean_reward": 0.5277777777777778,
+      "delta_reward": 0.0,
+      "truncated": 18,
+      "hits": 19,
+      "gained": 0,
+      "lost": 0,
+      "delta_pp": 0,
+      "seeds": 18,
+      "paired_seed_bootstrap_95_pp": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "step": 12,
+      "digest": "593a5daf4553293a45d120c68663080e7dc4d984d7f41e187db46768518071c7",
+      "agents": {
+        "qwen-code": {
+          "n": 18,
+          "mean_reward": 0.6111111111111112,
+          "delta_reward": 0.2222222222222222,
+          "truncated": 17,
+          "hits": 11,
+          "gained": 6,
+          "lost": 2,
+          "delta_pp": 22.22222222222222,
+          "seeds": 18,
+          "paired_seed_bootstrap_95_pp": [
+            -5.555555555555555,
+            50.0
+          ]
+        },
+        "ura-codex": {
+          "n": 18,
+          "mean_reward": 0.7222222222222222,
+          "delta_reward": 0.05555555555555555,
+          "truncated": 0,
+          "hits": 13,
+          "gained": 5,
+          "lost": 4,
+          "delta_pp": 5.555555555555555,
+          "seeds": 18,
+          "paired_seed_bootstrap_95_pp": [
+            -27.77777777777778,
+            38.888888888888886
+          ]
+        }
+      },
+      "n": 36,
+      "mean_reward": 0.6666666666666666,
+      "delta_reward": 0.1388888888888889,
+      "truncated": 17,
+      "hits": 24,
+      "gained": 11,
+      "lost": 6,
+      "delta_pp": 13.88888888888889,
+      "seeds": 18,
+      "paired_seed_bootstrap_95_pp": [
+        -5.555555555555555,
+        36.111111111111114
+      ]
+    },
+    {
+      "step": 24,
+      "digest": "bffa5159e3355271e78905f84770d53a4735a5ccc49ca18446e3289d4a279e91",
+      "agents": {
+        "qwen-code": {
+          "n": 18,
+          "mean_reward": 0.6111111111111112,
+          "delta_reward": 0.2222222222222222,
+          "truncated": 18,
+          "hits": 11,
+          "gained": 7,
+          "lost": 3,
+          "delta_pp": 22.22222222222222,
+          "seeds": 18,
+          "paired_seed_bootstrap_95_pp": [
+            -11.11111111111111,
+            55.55555555555556
+          ]
+        },
+        "ura-codex": {
+          "n": 18,
+          "mean_reward": 0.7222222222222222,
+          "delta_reward": 0.05555555555555555,
+          "truncated": 0,
+          "hits": 13,
+          "gained": 3,
+          "lost": 2,
+          "delta_pp": 5.555555555555555,
+          "seeds": 18,
+          "paired_seed_bootstrap_95_pp": [
+            -16.666666666666668,
+            27.77777777777778
+          ]
+        }
+      },
+      "n": 36,
+      "mean_reward": 0.6666666666666666,
+      "delta_reward": 0.1388888888888889,
+      "truncated": 18,
+      "hits": 24,
+      "gained": 10,
+      "lost": 5,
+      "delta_pp": 13.88888888888889,
+      "seeds": 18,
+      "paired_seed_bootstrap_95_pp": [
+        -8.333333333333334,
+        36.111111111111114
+      ]
+    },
+    {
+      "step": 36,
+      "digest": "a425f5aacde94cea064b6b3b6f9881c49691f3fdc852d2858c210afcb812e22e",
+      "agents": {
+        "qwen-code": {
+          "n": 18,
+          "mean_reward": 0.4444444444444444,
+          "delta_reward": 0.05555555555555555,
+          "truncated": 17,
+          "hits": 8,
+          "gained": 2,
+          "lost": 1,
+          "delta_pp": 5.555555555555555,
+          "seeds": 18,
+          "paired_seed_bootstrap_95_pp": [
+            -11.11111111111111,
+            22.22222222222222
+          ]
+        },
+        "ura-codex": {
+          "n": 18,
+          "mean_reward": 0.7777777777777778,
+          "delta_reward": 0.1111111111111111,
+          "truncated": 0,
+          "hits": 14,
+          "gained": 5,
+          "lost": 3,
+          "delta_pp": 11.11111111111111,
+          "seeds": 18,
+          "paired_seed_bootstrap_95_pp": [
+            -16.666666666666668,
+            38.888888888888886
+          ]
+        }
+      },
+      "n": 36,
+      "mean_reward": 0.6111111111111112,
+      "delta_reward": 0.08333333333333333,
+      "truncated": 17,
+      "hits": 22,
+      "gained": 7,
+      "lost": 4,
+      "delta_pp": 8.333333333333332,
+      "seeds": 18,
+      "paired_seed_bootstrap_95_pp": [
+        -11.11111111111111,
+        27.77777777777778
+      ]
+    }
+  ],
+  "panel_sha256": "72c12e4b42bfe335f923663277cb338169478ffce0973d059598980f0c61967d"
+}

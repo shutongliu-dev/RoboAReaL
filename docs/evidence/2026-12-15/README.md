@@ -1,5 +1,7 @@
 ### RoboAReaL experiment log · 15 December 2026
 
+- [LIBERO dual-view continuation, reset fidelity and lookahead](libero.md)
+
 - [100 continuous updates on two external agents, held-out results and the SGLang proxy](external.md)
 - [Serving simultaneous policy versions](mixed-version.md)
 

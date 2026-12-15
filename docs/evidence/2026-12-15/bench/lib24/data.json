@@ -1,0 +1,1553 @@
+{
+  "chunk": 10,
+  "cold_ms": [
+    2747.454117,
+    2271.100109,
+    4695.153851,
+    2217.330448,
+    2762.957669,
+    2610.360338
+  ],
+  "summary": {
+    "cases": 24,
+    "with_contact": 24,
+    "source_success": 24,
+    "snapshot_ms": {
+      "p50": 0.7888,
+      "p95": 1.00488,
+      "p99": 1.02492
+    },
+    "paths": {
+      "resident": {
+        "exact": 24,
+        "final_state": 24,
+        "frames": 24,
+        "succeeded": 24,
+        "prepare_ms": {
+          "p50": 10.80314,
+          "p95": 12.01562,
+          "p99": 13.44959
+        },
+        "with_snapshot_ms": {
+          "p50": 11.64461,
+          "p95": 12.94204,
+          "p99": 14.41368
+        }
+      },
+      "migration": {
+        "exact": 24,
+        "final_state": 24,
+        "frames": 24,
+        "succeeded": 24,
+        "prepare_ms": {
+          "p50": 10.23612,
+          "p95": 103.6191,
+          "p99": 214.34483
+        },
+        "with_snapshot_ms": {
+          "p50": 10.94674,
+          "p95": 104.24885,
+          "p99": 215.24782
+        }
+      },
+      "replay": {
+        "exact": 8,
+        "final_state": 8,
+        "frames": 8,
+        "succeeded": 23,
+        "prepare_ms": {
+          "p50": 1550.77072,
+          "p95": 2241.75989,
+          "p99": 2416.47988
+        },
+        "with_snapshot_ms": {
+          "p50": 1550.77072,
+          "p95": 2241.75989,
+          "p99": 2416.47988
+        }
+      },
+      "no_gripper_memory": {
+        "exact": 0,
+        "final_state": 0,
+        "frames": 0,
+        "succeeded": 1,
+        "prepare_ms": {
+          "p50": 10.51738,
+          "p95": 254.91271,
+          "p99": 282.59827
+        },
+        "with_snapshot_ms": {
+          "p50": 11.46556,
+          "p95": 255.6735,
+          "p99": 283.62319
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "demo": 0,
+      "prefix": 66,
+      "suffix": 37,
+      "state": "04f3e93e480e827efb18a2c74862adce645566ccc7d048eeb9b045117632875f",
+      "expected": {
+        "observations": "84a3b1a68f4cc9c76ab7bf939f9ecf7c8fbde8472732ada40dedec4129eea598",
+        "end": "6d3a1e63998f5c498bedb5516029dd28c27e1e3b9dcd43eb754832bec3e134b1",
+        "success": true,
+        "terminal": true,
+        "steps": 92,
+        "contacts": 53
+      },
+      "wire_bytes": 13383,
+      "prefix_ms": 1659.872449,
+      "snapshot_ms": 0.893178,
+      "grip_steps": 27,
+      "paths": {
+        "resident": {
+          "prepare_ms": 11.229925,
+          "suffix_ms": 541.268885,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "migration": {
+          "prepare_ms": 12.064373,
+          "suffix_ms": 757.434809,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "replay": {
+          "prepare_ms": 1468.12618,
+          "suffix_ms": 531.150042,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 92
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 9.254469,
+          "suffix_ms": 1007.44675,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 103
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "demo": 1,
+      "prefix": 83,
+      "suffix": 40,
+      "state": "9813dcda5e37dd1c4c00fa055a94979d9a4d23e54b48f696835d9263b2d1c99a",
+      "expected": {
+        "observations": "95e28a25900e4878d1490461f8aa0afec8a70e77c1afa1cc71fef9f856702241",
+        "end": "57b7ffacf3392ebd627a42e04224751229c7cc84dfbe2e90cda376a0cd633fb4",
+        "success": true,
+        "terminal": true,
+        "steps": 111,
+        "contacts": 52
+      },
+      "wire_bytes": 13383,
+      "prefix_ms": 1478.097228,
+      "snapshot_ms": 0.837211,
+      "grip_steps": 24,
+      "paths": {
+        "replay": {
+          "prepare_ms": 1955.124107,
+          "suffix_ms": 569.875441,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 111
+        },
+        "migration": {
+          "prepare_ms": 7.500891,
+          "suffix_ms": 530.784705,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 111
+        },
+        "resident": {
+          "prepare_ms": 9.645225,
+          "suffix_ms": 521.980439,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 111
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 9.494507,
+          "suffix_ms": 763.161228,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 123
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "demo": 2,
+      "prefix": 72,
+      "suffix": 50,
+      "state": "803e5ca5a7770a4b50eef4b824aca3d67b0ffad657b9da880f3528c0dd6f5b86",
+      "expected": {
+        "observations": "8c2dfb318622460bbdc8081dabeaafe90b74f214f61c067aff4fdfd7e20f7662",
+        "end": "a358381f960d7c4b5c5903b7df608e11ced83208d7cbeae2d6df2de3ac3b4f13",
+        "success": true,
+        "terminal": true,
+        "steps": 96,
+        "contacts": 56
+      },
+      "wire_bytes": 13383,
+      "prefix_ms": 1422.25866,
+      "snapshot_ms": 0.72308,
+      "grip_steps": 32,
+      "paths": {
+        "resident": {
+          "prepare_ms": 10.580313,
+          "suffix_ms": 512.447522,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 96
+        },
+        "migration": {
+          "prepare_ms": 10.322162,
+          "suffix_ms": 513.103461,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 96
+        },
+        "replay": {
+          "prepare_ms": 1393.533,
+          "suffix_ms": 519.414863,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 96
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 7.924051,
+          "suffix_ms": 1026.409932,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 122
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "demo": 3,
+      "prefix": 62,
+      "suffix": 40,
+      "state": "260aba5b20ef6bdc2507cccd3887ca7bd33c0f75f873372a6e1393b14fd5aea9",
+      "expected": {
+        "observations": "5aa032347e95b6917bc9394972fab47ef4a9354026b1d6942ff5327ed052a8a5",
+        "end": "f477b693befc0130e315d1b219ff4e8b5541e697ee6f74b9ebbce799fd4aa4ee",
+        "success": true,
+        "terminal": true,
+        "steps": 92,
+        "contacts": 53
+      },
+      "wire_bytes": 13383,
+      "prefix_ms": 1130.714407,
+      "snapshot_ms": 0.76931,
+      "grip_steps": 23,
+      "paths": {
+        "replay": {
+          "prepare_ms": 1123.763687,
+          "suffix_ms": 547.865685,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 92
+        },
+        "migration": {
+          "prepare_ms": 7.853757,
+          "suffix_ms": 564.254342,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "resident": {
+          "prepare_ms": 9.969521,
+          "suffix_ms": 552.555172,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 9.310996,
+          "suffix_ms": 728.379753,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 102
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "demo": 4,
+      "prefix": 71,
+      "suffix": 40,
+      "state": "41ee0c481807767976e95f22b48d734cb9f8f7d91172c836f78b4caf8186d177",
+      "expected": {
+        "observations": "634b7b6185fb8b253be1cc9e06e707d7d3b49e60f61430cc4c4095ab3f0c97d2",
+        "end": "7f64ac6e296c6f98113d95b893c1212670cf7524259c87654e9e61d4d8264778",
+        "success": true,
+        "terminal": true,
+        "steps": 102,
+        "contacts": 60
+      },
+      "wire_bytes": 13383,
+      "prefix_ms": 1314.662458,
+      "snapshot_ms": 0.710624,
+      "grip_steps": 29,
+      "paths": {
+        "resident": {
+          "prepare_ms": 11.258059,
+          "suffix_ms": 638.043745,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 102
+        },
+        "migration": {
+          "prepare_ms": 10.236116,
+          "suffix_ms": 649.136924,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 102
+        },
+        "replay": {
+          "prepare_ms": 1306.201911,
+          "suffix_ms": 646.275904,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 102
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 8.074269,
+          "suffix_ms": 807.801145,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 111
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "demo": 5,
+      "prefix": 78,
+      "suffix": 33,
+      "state": "2ec159d1add811aefc78e8bf2d2641d5ea59161aab6ce2b56cf0a402378270c5",
+      "expected": {
+        "observations": "b36c9e732c0a49c1c74db57cb5276c6efd6b7a1665ebeabf2ca5c829be124ed5",
+        "end": "414a0bd9492f3810a658f46ac36c0f3c680adefe99e2fafcc0485bb2f0d81fbd",
+        "success": true,
+        "terminal": true,
+        "steps": 96,
+        "contacts": 52
+      },
+      "wire_bytes": 13383,
+      "prefix_ms": 1529.769484,
+      "snapshot_ms": 0.984473,
+      "grip_steps": 36,
+      "paths": {
+        "replay": {
+          "prepare_ms": 1503.154736,
+          "suffix_ms": 539.695677,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 103
+        },
+        "migration": {
+          "prepare_ms": 7.805657,
+          "suffix_ms": 371.63229,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 96
+        },
+        "resident": {
+          "prepare_ms": 10.480322,
+          "suffix_ms": 360.385077,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 96
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 10.517378,
+          "suffix_ms": 575.13024,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 111
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "demo": 6,
+      "prefix": 68,
+      "suffix": 41,
+      "state": "67abed6907943e52ad556e7ebc0acafe7ef03e09f072fe8debd90b6124a68d14",
+      "expected": {
+        "observations": "3bb8320af53842967b79601b2049cee9332955e9e03ce35e66493db7a9ed0c2f",
+        "end": "cb2bf56d5319b41324cd447c8e8cd338fe38da3b5c75a8f48a507dcbed7b14ab",
+        "success": true,
+        "terminal": true,
+        "steps": 92,
+        "contacts": 45
+      },
+      "wire_bytes": 13383,
+      "prefix_ms": 1238.091893,
+      "snapshot_ms": 0.801134,
+      "grip_steps": 21,
+      "paths": {
+        "resident": {
+          "prepare_ms": 11.217709,
+          "suffix_ms": 557.365886,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "migration": {
+          "prepare_ms": 9.344217,
+          "suffix_ms": 489.147861,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "replay": {
+          "prepare_ms": 1340.69675,
+          "suffix_ms": 641.880542,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 9.82951,
+          "suffix_ms": 1031.926185,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 109
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "demo": 7,
+      "prefix": 77,
+      "suffix": 46,
+      "state": "3e3051d2ea7feb0d277ad11878713ad6c8ece927eb4569ba25a85868547997d0",
+      "expected": {
+        "observations": "78c7391260e9cc7b3ce05dcf904ffc48a530475f1b32c3c004506320f102e486",
+        "end": "10fe5017e34fcb9ebc3efa678723931de46d731220ebfeb516154550d4dcee43",
+        "success": true,
+        "terminal": true,
+        "steps": 89,
+        "contacts": 51
+      },
+      "wire_bytes": 13383,
+      "prefix_ms": 1936.546554,
+      "snapshot_ms": 0.964096,
+      "grip_steps": 39,
+      "paths": {
+        "replay": {
+          "prepare_ms": 1550.770721,
+          "suffix_ms": 227.400675,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 89
+        },
+        "migration": {
+          "prepare_ms": 7.652673,
+          "suffix_ms": 228.004131,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 89
+        },
+        "resident": {
+          "prepare_ms": 13.449587,
+          "suffix_ms": 327.168686,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 89
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 10.844878,
+          "suffix_ms": 994.983034,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 123
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "demo": 0,
+      "prefix": 84,
+      "suffix": 39,
+      "state": "00f14fa024bbdfef563be80a8e54b8d0405109231b54e1296470999814c3d62a",
+      "expected": {
+        "observations": "3b355c4de5c161d7af34dedb5d2da89f1e06064c73aaed1f5f17ad9da20e1d52",
+        "end": "5432302756a00307ce3dc36bd4f7c2d762c687c7b94ef414d9e9ff5ab73e50fc",
+        "success": true,
+        "terminal": true,
+        "steps": 113,
+        "contacts": 62
+      },
+      "wire_bytes": 13388,
+      "prefix_ms": 1973.625679,
+      "snapshot_ms": 0.72774,
+      "grip_steps": 33,
+      "paths": {
+        "resident": {
+          "prepare_ms": 10.634071,
+          "suffix_ms": 625.031717,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 113
+        },
+        "migration": {
+          "prepare_ms": 10.654109,
+          "suffix_ms": 644.558059,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 113
+        },
+        "replay": {
+          "prepare_ms": 1576.056313,
+          "suffix_ms": 667.906154,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 113
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 10.471126,
+          "suffix_ms": 864.145973,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 123
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "demo": 1,
+      "prefix": 90,
+      "suffix": 47,
+      "state": "49335717f41d542c943a2d6187ddb922894be5b2f928a5478dab9058be57a37e",
+      "expected": {
+        "observations": "b261075088ac4f6aaadcbd215e795b9db3b5f531684f75838f96effd8cb5023f",
+        "end": "137045233e08e01c631d22ce5874f296cb82506bf2f6ec07a0e8820138331d66",
+        "success": true,
+        "terminal": true,
+        "steps": 125,
+        "contacts": 74
+      },
+      "wire_bytes": 13388,
+      "prefix_ms": 1630.765672,
+      "snapshot_ms": 0.78553,
+      "grip_steps": 39,
+      "paths": {
+        "replay": {
+          "prepare_ms": 2241.759894,
+          "suffix_ms": 932.16653,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 125
+        },
+        "migration": {
+          "prepare_ms": 10.706578,
+          "suffix_ms": 934.620254,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 125
+        },
+        "resident": {
+          "prepare_ms": 11.207874,
+          "suffix_ms": 672.542555,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 125
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 10.944707,
+          "suffix_ms": 1095.104141,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 137
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "demo": 2,
+      "prefix": 70,
+      "suffix": 55,
+      "state": "9ccdcb581537af0d36642d38a38906da7a4670bae0d2d529826c075220113273",
+      "expected": {
+        "observations": "399aca71a97a4f1abcae8a6563501cebf7a31de6da430d49d94e67a86df1e65c",
+        "end": "e6f24bc50c8a583d0808f815f06ac7124b606f1f543d8561225c17ceaeae841d",
+        "success": true,
+        "terminal": true,
+        "steps": 110,
+        "contacts": 50
+      },
+      "wire_bytes": 13388,
+      "prefix_ms": 1224.292178,
+      "snapshot_ms": 0.762541,
+      "grip_steps": 21,
+      "paths": {
+        "resident": {
+          "prepare_ms": 11.380839,
+          "suffix_ms": 749.690677,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 110
+        },
+        "migration": {
+          "prepare_ms": 10.41667,
+          "suffix_ms": 779.343418,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 110
+        },
+        "replay": {
+          "prepare_ms": 1246.479364,
+          "suffix_ms": 763.346747,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 110
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 7.720709,
+          "suffix_ms": 987.109295,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 125
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "demo": 3,
+      "prefix": 72,
+      "suffix": 36,
+      "state": "eca630155f59b33577cf58ac5ba998a5648a0db172e67112276376577f6c5358",
+      "expected": {
+        "observations": "0e3c180c40b98a2df3a48f32f857989b09026bf0152a82fa23960b8bd664000d",
+        "end": "2217f3fe2ae5a1f2637e5da3f858dffc7feba5dd7c454afeb61fb30d38afa6af",
+        "success": true,
+        "terminal": true,
+        "steps": 97,
+        "contacts": 52
+      },
+      "wire_bytes": 13388,
+      "prefix_ms": 1300.144094,
+      "snapshot_ms": 0.738454,
+      "grip_steps": 27,
+      "paths": {
+        "replay": {
+          "prepare_ms": 1315.781542,
+          "suffix_ms": 463.521871,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 97
+        },
+        "migration": {
+          "prepare_ms": 7.74697,
+          "suffix_ms": 461.678911,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 97
+        },
+        "resident": {
+          "prepare_ms": 9.509566,
+          "suffix_ms": 464.880744,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 97
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 10.727108,
+          "suffix_ms": 641.9064,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 108
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "demo": 4,
+      "prefix": 87,
+      "suffix": 36,
+      "state": "e9ff432c94f2d8776869621871198bf1015aca53ccb6f97cb4a64f7a42a85177",
+      "expected": {
+        "observations": "e61dd7a95d68285bedd262b435e0ad566e50008f08982df22972037edacebd16",
+        "end": "4c2c00efb43aa7963677269b38eb5b33ac75771e5239156f089a3afcb3abb3cb",
+        "success": true,
+        "terminal": true,
+        "steps": 113,
+        "contacts": 50
+      },
+      "wire_bytes": 13388,
+      "prefix_ms": 1569.560388,
+      "snapshot_ms": 0.765906,
+      "grip_steps": 24,
+      "paths": {
+        "resident": {
+          "prepare_ms": 10.404585,
+          "suffix_ms": 518.873882,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 113
+        },
+        "migration": {
+          "prepare_ms": 9.78568,
+          "suffix_ms": 533.464946,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 113
+        },
+        "replay": {
+          "prepare_ms": 1548.625866,
+          "suffix_ms": 546.765279,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 113
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 7.334528,
+          "suffix_ms": 643.151228,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 123
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "demo": 5,
+      "prefix": 82,
+      "suffix": 48,
+      "state": "534d0b5724d36e23239e9ebbdd0dde188d63a7cc1ae9351192a92e8d4f7f6ca3",
+      "expected": {
+        "observations": "03faf5f7092dcaf2dabfd7b3e117a51b9b73bd2ae208e54b0f8ba13c4c56d4ff",
+        "end": "b484f8939692d9776611834271ebbbb2c0f4319589322a36cc426b43ace61e37",
+        "success": true,
+        "terminal": true,
+        "steps": 108,
+        "contacts": 58
+      },
+      "wire_bytes": 13388,
+      "prefix_ms": 1448.21067,
+      "snapshot_ms": 0.734443,
+      "grip_steps": 32,
+      "paths": {
+        "replay": {
+          "prepare_ms": 1487.236027,
+          "suffix_ms": 500.285721,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 107
+        },
+        "migration": {
+          "prepare_ms": 8.149956,
+          "suffix_ms": 500.233289,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 108
+        },
+        "resident": {
+          "prepare_ms": 9.512949,
+          "suffix_ms": 475.356683,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 108
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 11.295788,
+          "suffix_ms": 847.77671,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 130
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "demo": 6,
+      "prefix": 70,
+      "suffix": 54,
+      "state": "b907dbbf359aab7a34648b3e44e8224345be3e56ae340557181df0808098d4d0",
+      "expected": {
+        "observations": "c794b83d740271194470a9b61e725f6903e8484154a1ecdbdcbd2c8b600c6b67",
+        "end": "3e9f10dc21143480cd62505524ff604f594379d623c7659a32663d03673ed962",
+        "success": true,
+        "terminal": true,
+        "steps": 92,
+        "contacts": 48
+      },
+      "wire_bytes": 13388,
+      "prefix_ms": 1274.68004,
+      "snapshot_ms": 0.841464,
+      "grip_steps": 26,
+      "paths": {
+        "resident": {
+          "prepare_ms": 10.803141,
+          "suffix_ms": 437.406426,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "migration": {
+          "prepare_ms": 10.583357,
+          "suffix_ms": 428.164889,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "replay": {
+          "prepare_ms": 1315.771695,
+          "suffix_ms": 446.762158,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 92
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 7.48314,
+          "suffix_ms": 975.055479,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 124
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "demo": 7,
+      "prefix": 79,
+      "suffix": 44,
+      "state": "5118f7739e326cf30ef8c3a8ffb9052698c08cb71dc94ecf4ef31f12a38f4fd7",
+      "expected": {
+        "observations": "b2a781aba17bdea80e167f840ceacfe521d919c30c5f94c9c9254004807d4d80",
+        "end": "d7ac1c8b74509060a5bb49a12f07169818efab360fb51cff86bd1bc3801a0d27",
+        "success": true,
+        "terminal": true,
+        "steps": 112,
+        "contacts": 61
+      },
+      "wire_bytes": 13388,
+      "prefix_ms": 1444.607931,
+      "snapshot_ms": 1.004884,
+      "grip_steps": 30,
+      "paths": {
+        "replay": {
+          "prepare_ms": 1838.723768,
+          "suffix_ms": 702.800096,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 112
+        },
+        "migration": {
+          "prepare_ms": 7.468464,
+          "suffix_ms": 804.769797,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 112
+        },
+        "resident": {
+          "prepare_ms": 9.724356,
+          "suffix_ms": 636.209001,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 112
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 22.563706,
+          "suffix_ms": 1025.529089,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 123
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "demo": 0,
+      "prefix": 77,
+      "suffix": 60,
+      "state": "d11ae8f8322b65202cd726bda9eadb0e2db26ff7c0bf545b41cf7fccfc263ca0",
+      "expected": {
+        "observations": "efccd919bea3b1b360948d05fd4df7f6d9fb2a4df1f3b3444d8508444f3a8388",
+        "end": "6d7d7f129994956fab6b6f6964ad745d414b34b5d9d0dc7192692b4873aec27f",
+        "success": true,
+        "terminal": true,
+        "steps": 118,
+        "contacts": 79
+      },
+      "wire_bytes": 13380,
+      "prefix_ms": 1774.993199,
+      "snapshot_ms": 0.902986,
+      "grip_steps": 38,
+      "paths": {
+        "resident": {
+          "prepare_ms": 10.881392,
+          "suffix_ms": 774.545868,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 118
+        },
+        "migration": {
+          "prepare_ms": 214.344834,
+          "suffix_ms": 1089.615244,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 118
+        },
+        "replay": {
+          "prepare_ms": 1939.039687,
+          "suffix_ms": 1092.432656,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 122
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 8.494118,
+          "suffix_ms": 1407.543658,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 137
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "demo": 1,
+      "prefix": 76,
+      "suffix": 55,
+      "state": "7a71cbd6e70175a97c51fb7bc4d8320bfbafa10f89c11ae9503ec202c7d5df9f",
+      "expected": {
+        "observations": "bd63ffd1919060fbae088f86ab42168721ef153abc1daa11b0071f87b3c9ba1c",
+        "end": "3d37389cb7126dec50d60c93cc3f742e80da0d88ec7588135a29ad0e1ab7117c",
+        "success": true,
+        "terminal": true,
+        "steps": 102,
+        "contacts": 59
+      },
+      "wire_bytes": 13380,
+      "prefix_ms": 1534.496382,
+      "snapshot_ms": 0.924663,
+      "grip_steps": 33,
+      "paths": {
+        "replay": {
+          "prepare_ms": 2188.733678,
+          "suffix_ms": 665.328881,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 102
+        },
+        "migration": {
+          "prepare_ms": 8.055083,
+          "suffix_ms": 619.88233,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 102
+        },
+        "resident": {
+          "prepare_ms": 10.143462,
+          "suffix_ms": 478.189478,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 102
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 88.101694,
+          "suffix_ms": 1484.145709,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 131
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "demo": 2,
+      "prefix": 73,
+      "suffix": 48,
+      "state": "9918f053b0aa3f7758e27c5f110015b062fc298c3323274ff937ed23e8f5c40d",
+      "expected": {
+        "observations": "f60b0c88feb301294f3fb6cb4b563100a0f246ec6766df9f770af422170e29fc",
+        "end": "989f48b1f258947f86401153bf6ade2184fedb30fb3762a9fbb5313da0495214",
+        "success": true,
+        "terminal": true,
+        "steps": 111,
+        "contacts": 77
+      },
+      "wire_bytes": 13380,
+      "prefix_ms": 1530.162386,
+      "snapshot_ms": 0.964473,
+      "grip_steps": 40,
+      "paths": {
+        "resident": {
+          "prepare_ms": 11.083376,
+          "suffix_ms": 790.980432,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 111
+        },
+        "migration": {
+          "prepare_ms": 11.500934,
+          "suffix_ms": 997.133777,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 111
+        },
+        "replay": {
+          "prepare_ms": 1994.766107,
+          "suffix_ms": 1047.616335,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 109
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 87.710708,
+          "suffix_ms": 1331.585994,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 121
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "demo": 3,
+      "prefix": 70,
+      "suffix": 51,
+      "state": "48db88f4852fdf3f392788b801c97301d809a8d880a9393f16869a95420247b9",
+      "expected": {
+        "observations": "c83fbc8980f2bba1868427877467b24337e5b9e74dad26f63f8c8c1037ffc04f",
+        "end": "0628504c5cd8e7adf5e21d671718f95d20a0a5d95fdb52700814192deefbe5fa",
+        "success": true,
+        "terminal": true,
+        "steps": 97,
+        "contacts": 56
+      },
+      "wire_bytes": 13380,
+      "prefix_ms": 1385.797947,
+      "snapshot_ms": 0.788796,
+      "grip_steps": 29,
+      "paths": {
+        "replay": {
+          "prepare_ms": 2196.162539,
+          "suffix_ms": 1616.932363,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 121
+        },
+        "migration": {
+          "prepare_ms": 7.986241,
+          "suffix_ms": 624.319229,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 97
+        },
+        "resident": {
+          "prepare_ms": 9.561658,
+          "suffix_ms": 502.480899,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 97
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 11.999514,
+          "suffix_ms": 1052.386907,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 121
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "demo": 4,
+      "prefix": 69,
+      "suffix": 50,
+      "state": "e0c4583c75d2709fad71d8f889c420d88fff7cae908c4b609e6c174c18ea3636",
+      "expected": {
+        "observations": "565091b25818bab90159ac60bde2dd0893250af9fcb2b54396dcebf098062c07",
+        "end": "937878e229484b19aae9dc85068119c10ae2ba34e4fe6ffa9e365c69376a7bda",
+        "success": true,
+        "terminal": true,
+        "steps": 91,
+        "contacts": 57
+      },
+      "wire_bytes": 13380,
+      "prefix_ms": 1496.119257,
+      "snapshot_ms": 0.760786,
+      "grip_steps": 35,
+      "paths": {
+        "resident": {
+          "prepare_ms": 12.015619,
+          "suffix_ms": 457.388913,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 91
+        },
+        "migration": {
+          "prepare_ms": 100.396049,
+          "suffix_ms": 717.562335,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 91
+        },
+        "replay": {
+          "prepare_ms": 2416.479882,
+          "suffix_ms": 672.762239,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 91
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 254.912713,
+          "suffix_ms": 1513.41332,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 119
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "demo": 5,
+      "prefix": 59,
+      "suffix": 41,
+      "state": "1bdf1bab66054a6a24162714428811031091116b267c56e68c9b930315ae1f73",
+      "expected": {
+        "observations": "f05453790284796bb810d01c922b94108449be401b48031fb5c97381a27f4a57",
+        "end": "08bc5137e97535c61bb12212f0f59599869bce1220c0b011dbf8da1d1680ffbd",
+        "success": true,
+        "terminal": true,
+        "steps": 86,
+        "contacts": 51
+      },
+      "wire_bytes": 13380,
+      "prefix_ms": 1541.70047,
+      "snapshot_ms": 0.629749,
+      "grip_steps": 24,
+      "paths": {
+        "replay": {
+          "prepare_ms": 1698.218354,
+          "suffix_ms": 788.224422,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 86
+        },
+        "migration": {
+          "prepare_ms": 103.619099,
+          "suffix_ms": 759.439176,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 86
+        },
+        "resident": {
+          "prepare_ms": 11.835797,
+          "suffix_ms": 621.025091,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 86
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 133.229505,
+          "suffix_ms": 1514.652728,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 100
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "demo": 6,
+      "prefix": 60,
+      "suffix": 41,
+      "state": "94ce98c173701ad5b72a84a67ed8c215de58cdc45e09ee5358387ea499587eab",
+      "expected": {
+        "observations": "d35af374a39652767c2ab2d9ff52c715b982200521b9d7c900152227333371f2",
+        "end": "ba1a88b0485d6f70964e841faae91cebc78552ed3da2f88ed04f3b5a43702dc2",
+        "success": true,
+        "terminal": true,
+        "steps": 90,
+        "contacts": 52
+      },
+      "wire_bytes": 13380,
+      "prefix_ms": 1299.322568,
+      "snapshot_ms": 0.95668,
+      "grip_steps": 22,
+      "paths": {
+        "resident": {
+          "prepare_ms": 10.852345,
+          "suffix_ms": 537.505489,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 90
+        },
+        "migration": {
+          "prepare_ms": 87.348028,
+          "suffix_ms": 690.58176,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 90
+        },
+        "replay": {
+          "prepare_ms": 1656.625892,
+          "suffix_ms": 669.977928,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 90
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 253.596985,
+          "suffix_ms": 902.134752,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": false,
+          "actual_steps": 101
+        }
+      }
+    },
+    {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "demo": 7,
+      "prefix": 74,
+      "suffix": 55,
+      "state": "72b1575f73f59fe6ab41b5cc38735b7a745ec22fce25040ba77d4716e144e9a5",
+      "expected": {
+        "observations": "e124371bbc66e877e10d0aa9877dddaeca2cbec2fe0028e5cd9946d3e17f6df4",
+        "end": "5d082303433fde99c5cb8c93ccf20d6ddca7e4b7635e1c26eca58dfda74c04f9",
+        "success": true,
+        "terminal": true,
+        "steps": 114,
+        "contacts": 53
+      },
+      "wire_bytes": 13380,
+      "prefix_ms": 1626.156171,
+      "snapshot_ms": 1.024918,
+      "grip_steps": 13,
+      "paths": {
+        "replay": {
+          "prepare_ms": 2154.518801,
+          "suffix_ms": 1081.945443,
+          "observation": false,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 114
+        },
+        "migration": {
+          "prepare_ms": 87.833148,
+          "suffix_ms": 1129.089414,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 114
+        },
+        "resident": {
+          "prepare_ms": 11.917121,
+          "suffix_ms": 941.878737,
+          "observation": true,
+          "start": true,
+          "end": true,
+          "frames": true,
+          "success": true,
+          "actual_steps": 114
+        },
+        "no_gripper_memory": {
+          "prepare_ms": 282.598272,
+          "suffix_ms": 1297.623813,
+          "observation": true,
+          "start": false,
+          "end": false,
+          "frames": false,
+          "success": true,
+          "actual_steps": 111
+        }
+      }
+    }
+  ]
+}

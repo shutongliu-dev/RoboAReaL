@@ -1,0 +1,73 @@
+# LIBERO contact, state reuse and policy learning
+
+[Configuration](../../../configs/libero-transfer.json) · [Adapter](../../../examples/blackbox_agent/libero_transfer.py) · [Training](evidence/lib-transfer.json) · [Audit](evidence/verify-lib-transfer.json) · [Matched evaluation](evidence/lib-combined.json)
+
+## What the policy learns
+
+The experiment starts during a manipulation in [LIBERO Spatial](https://github.com/Lifelong-Robot-Learning/LIBERO). The stock task is to place the black bowl from the center of the table on the plate. We restore the recorded initial state and play demonstration actions up to index `first_close + 14` (exclusive). The initial contact can vary. The continuation policy has to finish the transfer. This is a single-task continuation benchmark. It does not test grasping from reset, new objects or new instructions.
+
+Two external programs, Uni-Robot-Agent CodexAgent and Qwen Code, keep their own loops and tool history. They see live 160 × 160 scene and wrist views and the arm state. They can observe, submit up to two calls per program or finish. The five bounded calls are `lift`, `transfer`, `lower`, `release` and `hold`. The controller includes a fixed destination on this layout. The agent never sees the remaining demonstration, privileged contact or object poses. Reward is the simulator success bit. We keep turn-limited attempts in the denominator, even if the agent fails to finish gracefully after the simulator has already succeeded. A process crash or timeout is an infrastructure failure.
+
+### Training and held-out cases
+
+One actor GPU updated a Qwen3.5-4B LoRA. A second GPU served vLLM with six resident environment slots. Each group had three episodes with one scene, agent and version. The two slots for groups alternated agents. The schedule wrapped around training demo IDs 0–15. Of 60 completed groups, 23 had constant reward, one exceeded the lag budget and 36 trained the model. Ten updates used the current policy and 26 were one version behind. The optimizer and RNG were restored following an interruption after v27.
+
+| Update | URA | Qwen Code | Total | Gained / lost vs v0 | Change in success, paired 95% interval |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 20/34 | 12/34 | 32/68 | 0 / 0 | reference |
+| 12 | 23/34 | 17/34 | 40/68 | 21 / 13 | +11.8 pp [−2.9, 27.9] |
+| 24 | 24/34 | 22/34 | 46/68 | 23 / 9 | +20.6 pp [5.9, 35.3] |
+| 36 | 25/34 | 17/34 | 42/68 | 17 / 7 | +14.7 pp [1.5, 27.9] |
+
+The [first panel](evidence/lib-panel.json) covers IDs 16–31. The [additional panel](evidence/lib-confirm.json) covers IDs 32–49. Results pair both agents on each of the 34 held-out IDs and bootstrap the IDs 5,000 times. The intervals describe variation among these scenes, conditional on one training run and one rollout per cell. They do not measure training-seed uncertainty or correct for checkpoint selection. v24 is the highest observed score. v36 is the planned endpoint. The Qwen Code process reached its turn limit on 31–33 of 34 attempts per checkpoint. Its final simulator state determines the outcome.
+
+Across 180 training episodes, the agents executed 11,472 post-reset control steps. A total of 926 calls were retained at collection and 353 post-terminal calls were excluded. Training used 568 calls with 43,388 supervised response tokens, zero supervised context positions and 2,514 image references with 2,184 processor cache hits. The observed 2,223.87 s includes interruption time and excludes startup and separate evaluation. Median episode latency was 14.64 s, p95 was 28.57 s and p99 was 75.10 s. An extra telemetry process survived the interruption for part of this run, so device sample counts and utilization means should not be used for scaling claims.
+
+## How the reset was validated
+
+We took the midpoint of the first and last close commands on eight demonstrations in each of three Spatial bowl tasks (center, cookie box and ramekin). All 24 checkpoints had contact. For this **separate state test only**, the replay uses the recorded suffix. We compare observations at chunk boundaries and final state hashes. Two local processes used CPU MuJoCo physics and different GPU renderers. This is a same-host migration check.
+
+The state includes the [MuJoCo integration state](https://mujoco.readthedocs.io/en/stable/programming/simulation.html#integration-state) and wrapper state. A persistent reset initially restored the physics but carried over a gripper command accumulator. Replaying from the original start matched in only [8/24 cases](bench/lib24/data.json), even though 23/24 still succeeded. Reset now restores that accumulator. Omitting it on purpose still fails the equivalence check.
+
+| Path after fix | Exact, chunk 10 | Median preparation | Exact, chunk 100 | Median preparation |
+|---|---:|---:|---:|---:|
+| Replay prefix | 24/24 | 1,496 ms | 24/24 | 1,433 ms |
+| Restore locally | 24/24 | 10.71 ms | 24/24 | 11.02 ms |
+| Restore on peer | 24/24 | 9.41 ms | 24/24 | 12.91 ms |
+| Drop gripper memory | 0/24 | 10.06 ms | 0/24 | 10.31 ms |
+
+[Chunk 10](bench/lib24fix/data.json) · [Chunk 100](bench/lib24bulk/data.json). Snapshot cost is separate (median 0.82 and 0.90 ms). Chunk size changes the number of rendered observations. Match rates apply within each configuration.
+
+## Does a faster reset speed up the whole workload?
+
+[Warm repeated variants](bench/setupA/report.json) · [Reversed order with lookahead](bench/setupB/report.json) · [Benchmark](../../../recipes/libero/setup_bench.py)
+
+In the second experiment three parallel workers run eight setups with a fixed continuation, for 24 episodes per sweep. Two sweeps per variant ran in forward then reverse order. The group cache starts empty each time. Lookahead uses one extra simulator to prepare the next prefix concurrently. Each variant achieved 18/24 with matching trajectories.
+
+| Variant | Foreground workers + preparation | Elapsed times | Prefix steps avoided per sweep |
+|---|---:|---:|---:|
+| Independent replay | 3 + 0 | 22.21, 20.34 s | 0 |
+| Share the cold reset | 3 + 0 | 23.45, 19.37 s | 858 |
+| Share and prepare ahead | 3 + 1 | 15.36, 12.46 s | 858 |
+
+The cold cache saves physics work but its peers wait for the first setup. Mean sweep time was essentially unchanged. Lookahead served 21 of 24 foreground requests from the cache and reduced mean wall time by 34.6%. These numbers exclude policy inference and learning. They cannot estimate time to accuracy.
+
+## Reproduction
+
+Use the [external training guide](../../external-training.md) to install the trainer and both agent runtimes. The simulator interpreter needs LIBERO, MuJoCo 3.9, robosuite 1.4, h5py and EGL. Make the checkout importable there. The trainer needs h5py to read the reset prefix. Set `LIBERO_DATA` to the datasets directory containing `libero_spatial`. Set `MODEL` to a local Qwen3.5-4B directory. Use free GPUs and an unused port.
+
+```bash
+export PYTHONPATH="$PWD:$PYTHONPATH"
+export OUT="$PWD/runs/libero-train" TRAIN_GPU=0 POLICY_GPU=1
+roboareal train --config configs/libero-transfer.json --max-restarts 2
+roboareal verify --all "$OUT"
+roboareal evaluate "$OUT" --output "$OUT-panel" --steps 0 12 24 36 \
+  --seeds $(seq 16 49) --policy-gpu "$POLICY_GPU" --render-gpus "$POLICY_GPU" --port 29881
+roboareal compare "$OUT-panel"
+"$LIBERO_PYTHON" -m recipes.libero.branch_bench "$LIBERO_DATA" "$OUT-branch" \
+  --gpus "$TRAIN_GPU" "$POLICY_GPU" --controls --chunk 10
+"$LIBERO_PYTHON" -m recipes.libero.setup_bench "$LIBERO_DATA" "$OUT-setup" \
+  --gpu "$POLICY_GPU" --prefetch
+```
+
+To exercise online prefetch, set `options.reset_prefetch_gpu` to a rendering device and supply an adapter with a pure `preview_reset(group)`. The default distance is the number of concurrent groups. Override it with `options.reset_prefetch_distance`. The reported training run used a shared reset cache without lookahead.

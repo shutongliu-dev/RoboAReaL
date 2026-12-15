@@ -97,8 +97,10 @@ class RunJournal:
             if group in committed or not (directory / "admission.json").exists():
                 continue
             admission = read_json(directory / "admission.json")
-            decision = directory / "completion.json"
-            if decision.exists() and not read_json(decision)["accepted"]:
+            if (directory / "discard.json").exists() or any(
+                path.exists() and not read_json(path)["accepted"]
+                for path in (directory / "completion.json", directory / "consumption.json")
+            ):
                 continue
             if revision - admission["policy"]["revision"] > max_lag:
                 store_json(directory / "discard.json", {"reason": "stale_on_resume", "active_revision": revision})

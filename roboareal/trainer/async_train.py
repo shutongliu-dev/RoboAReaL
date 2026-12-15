@@ -31,6 +31,7 @@ from .native import (
     resolve_lora_targets,
 )
 from roboareal.inference.launch import distributed_launch_keys, serve_policy
+from .randomness import restore_rng, save_rng
 
 
 class AgentActor(FSDPPPOActor):
@@ -160,11 +161,12 @@ class AgentTrainer(PPOTrainer):
         directory.mkdir(parents=True)
         adapter = directory / "adapter"
         self.actor.save(SaveLoadMeta(str(adapter), "hf", with_optim=True))
+        rng_digest = save_rng(adapter)
         sync_checkpoint(adapter)
         fingerprints = optimizer_fingerprints(adapter)
         record = {**training, "optimizer": stats, "parameter_sha256_before": previous["weight_sha256"],
                   "parameter_sha256_after": after, "source_revision": revision - 1,
-                  "exported_optimizer_sha256": fingerprints, "update_steps": 1}
+                  "exported_optimizer_sha256": fingerprints, "rng_sha256": rng_digest, "update_steps": 1}
 
         def prepare_commit(publication):
             # Do not let collectors see a revision until every replica confirms it.
@@ -332,7 +334,9 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         actor.create_process_group(parallel_strategy=ModelAllocation.from_str(train_cfg.backend).parallel)
         try:
             tokens = args.group_size * args.turn_limit
-            actor.initialize(None, FinetuneSpec(total_train_epochs=1, dataset_size=tokens * steps,
+            # Rebuilding a LambdaLR with only the remaining steps would change its
+            # decay curve even after loading the original last_epoch.
+            actor.initialize(None, FinetuneSpec(total_train_epochs=1, dataset_size=tokens * args.steps,
                                                 train_batch_size=tokens))
             load_served_adapter(actor.model, weights)
             actor.set_version(revision)
@@ -355,6 +359,8 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                 trainer = AgentTrainer(config, actor, rollout, endpoint, registry, args.output, steps, revision, history)
                 trainer.replicas = endpoints[1:]
                 trainer.router = args.router
+                if previous.get("rng_sha256"):
+                    restore_rng(weights, previous["rng_sha256"])
                 try:
                     trainer.train(workflow=workflow, dynamic_filter_fn=workflow.accept)
                 finally:
@@ -368,4 +374,5 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             actor.destroy()
     store_json(args.output / "routing.json", args.router.services)
     store_json(args.output / "result.json", {"updates": trainer.updates, "initial": initial, "final": final,
-                                             "optimizer_restored": bool(optimizer_state)})
+                                             "optimizer_restored": bool(optimizer_state),
+                                             "rng_restored": bool(previous.get("rng_sha256"))})

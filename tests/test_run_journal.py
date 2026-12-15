@@ -1,4 +1,5 @@
 import subprocess
+import importlib.util
 import sys
 import tempfile
 import time
@@ -72,6 +73,36 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(set(prune_candidates(self.journal, 1)),
                          {self.journal.checkpoint(6) / "adapter", Path(v6["adapter"])})
         self.assertFalse(prune_candidates(self.journal, 3))
+
+    def test_recovery_skips_rejected_and_discarded_groups(self):
+        for group in range(4):
+            self.admit(group, self.initial, ready=True)
+        for group, file in enumerate(("completion", "consumption", "discard")):
+            store_json(self.journal.groups / f"{group:04d}" / f"{file}.json", {"accepted": False})
+        self.assertEqual(self.journal.backlog(set(), 5, 1), ([3], 4))
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_training_rng_restores_all_streams_and_detects_corruption(self):
+        import random
+        import torch
+        import numpy as np
+        from roboareal.trainer.randomness import save_rng, restore_rng
+
+        def sample():
+            values = [random.random(), np.random.normal(), torch.rand(1).item()]
+            if torch.cuda.is_initialized():
+                values.append(torch.rand(1, device="cuda").item())
+            return values
+
+        sample()
+        digest = save_rng(self.root)
+        expected = sample()
+        sample()
+        restore_rng(self.root, digest)
+        self.assertEqual(sample(), expected)
+        (self.root / "rng-rank-0.pt").write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "digest"):
+            restore_rng(self.root, digest)
 
     def test_ssh_command_uses_worker_host_paths(self):
         command = worker_command("/env/bin/python", "/srv/RoboAReaL Work", "recipes.maniskill.worker",

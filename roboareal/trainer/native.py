@@ -14,10 +14,10 @@ def optimizer_fingerprints(path):
     path = Path(path)
     files = sorted(path.glob("optim_world_size_*_rank_*.pt"))
     scheduler = path / "lr_scheduler.pt"
-    if not files and not scheduler.exists():
-        raise FileNotFoundError(f"No optimizer state files in {path}")
+    if not files or not scheduler.is_file():
+        raise FileNotFoundError(f"Incomplete optimizer/scheduler checkpoint in {path}")
     fingerprints = {}
-    for file in ([scheduler] if scheduler.exists() else []) + files:
+    for file in [scheduler, *files]:
         with file.open("rb") as stream:
             fingerprints[file.name] = hashlib.file_digest(stream, "sha256").hexdigest()
     return fingerprints

@@ -1,10 +1,12 @@
 """Join model calls to a black-box session without access to its messages."""
 from pathlib import Path
+from contextlib import contextmanager
+import hashlib
 import math
 import re
+import secrets
 
 from roboareal.trajectory import Turn
-from .features import load_trace
 
 
 def episode_from_calls(calls, *, binding, session_digest, identity, case, reward,
@@ -38,10 +40,35 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
                 image_counts=[count for _, _, count in selected])
 
 
+@contextmanager
+def scoped_capture(folder, alias):
+    """Authorize exactly one random credential for a single immutable alias."""
+    client_key = "roboareal-" + secrets.token_hex(24)
+    digest = hashlib.sha256(("Bearer " + client_key).encode()).hexdigest()
+    directory = Path(folder) / "sessions" / digest
+    directory.mkdir(parents=True, mode=0o700)
+    admission = directory / "alias"
+    admission.write_text(alias, encoding="utf-8")
+    try:
+        yield client_key, digest
+    finally:
+        admission.unlink(missing_ok=True)
+
+
 def trace_index(folder, sessions):
-    """Keep only metadata for matching sessions. Reload visual tensors during collation."""
-    for path in Path(folder).glob("*.pt"):
-        trace = load_trace(path)
-        if trace.get("session_digest") in sessions:
-            trace.pop("vision", None)
-            yield path.resolve(), trace
+    """Read only the requested session directories, without touching feature blobs."""
+    import torch
+
+    root = Path(folder)
+    if not all(re.fullmatch("[0-9a-f]{64}", sid) for sid in sessions):
+        raise ValueError("Invalid session digest")
+    scoped = root / "sessions"
+    dirs = [scoped / sid for sid in sessions] if scoped.is_dir() else [root]
+    for directory in dirs:
+        for path in directory.glob("*.pt"):
+            trace = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+            if directory != root and trace.get("session_digest") != directory.name:
+                raise ValueError("Cross-session capture")
+            if trace.get("session_digest") in sessions:
+                trace.pop("vision", None)
+                yield path.resolve(), trace

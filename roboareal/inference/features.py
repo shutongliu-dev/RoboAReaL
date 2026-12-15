@@ -33,17 +33,31 @@ def archive(root, processor_key, payload):
     return key
 
 
+def _read_feature(folder, key):
+    import torch
+
+    if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+        raise ValueError("Bad visual trace key")
+    return torch.load(folder / "features" / (key + ".pt"), mmap=True, map_location="cpu", weights_only=True)
+
+
 def load_trace(path):
+    """Join camera inputs in request order, including repeated images and mixed cache hits."""
     import torch
 
     row = torch.load(path, map_location="cpu", weights_only=True)
+    folder = Path(path).parent
+    if row.get("session_digest") == folder.name and folder.parent.name == "sessions":
+        folder = folder.parents[1]
     if "vision_ref" in row:
-        key = row["vision_ref"]
-        if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
-            raise ValueError("Bad visual trace key")
-        # Memory-mapped tensors have private copy-on-write semantics. The kernel
-        # can reuse their page cache without sharing mutable training inputs.
-        row["vision"] = torch.load(
-            Path(path).parent / "features" / (key + ".pt"), mmap=True, map_location="cpu", weights_only=True
-        )
+        row["vision"] = _read_feature(folder, row["vision_ref"])
+    elif "vision_refs" in row:
+        refs = row["vision_refs"]
+        if not refs or len(refs) != len(row["vision_layout"]["image"]):
+            raise ValueError("Feature references do not match the image layout")
+        # Only pre-encoder pixels are shared. Forward, position encoding and
+        # gradients are always recomputed under the current actor weights.
+        images = {key: _read_feature(folder, key) for key in set(refs)}
+        row["vision"] = {k: torch.cat([images[key][k] for key in refs], dim=0)
+                         for k in ("pixel_values", "image_grid_thw")}
     return row

@@ -29,7 +29,7 @@ def encode_turn(raw, image_token_id, policy_version):
     if turn.policy_version != policy_version:
         raise ValueError("Turn policy version does not match the manifest")
     ids = torch.tensor([turn.prompt_ids + turn.response_ids], dtype=torch.long)
-    visual = ids.eq(image_token_id)
+    visual = ids.eq(image_token_id) if image_token_id is not None else torch.zeros_like(ids, dtype=torch.bool)
     spans = raw["vision_layout"].get("image", [])
     expected = torch.zeros_like(visual)
     for offset, length in spans:
@@ -46,6 +46,14 @@ def encode_turn(raw, image_token_id, policy_version):
         raise ValueError("The recipe requires recorded Qwen image tensors")
     if spans and len(payload["image_grid_thw"]) != len(spans):
         raise ValueError("Image grid count does not match image spans")
+    if raw.get("vision_refs") or raw.get("vision_ref"):
+        pixels = payload["pixel_values"]
+        grids = payload["image_grid_thw"].prod(dim=1).tolist()
+        if not spans or sum(grids) != pixels.size(0) or any(
+            grid <= 0 or grid % length or grid * spans[0][1] != grids[0] * length
+            for grid, (_, length) in zip(grids, spans, strict=True)
+        ):
+            raise ValueError("Image grid sizes disagree with cached token layout")
     # AReaL's PPO actor consumes next-token positions after advantage preprocessing.
     mask = torch.tensor([turn.loss_mask], dtype=torch.float32).roll(-1, dims=-1)
     behavior = torch.zeros_like(mask)
@@ -73,7 +81,7 @@ def training_batch(episodes, image_token_id, revision, *, alias=None, skip_zero=
         raise ValueError("No groups have a nonzero advantage")
 
     trace_stats = dict(turns=0, vision_turns=0, prompt_tokens=0, response_tokens=0,
-                       context_tokens_in_loss=0, non_prefix_transitions=0)
+                       context_tokens_in_loss=0, non_prefix_transitions=0, images=0, processor_hits=0)
     if alias is not None:
         trace_stats["provider_seconds"] = 0.0
     per_episode = []
@@ -98,6 +106,8 @@ def training_batch(episodes, image_token_id, revision, *, alias=None, skip_zero=
             turns.append(batch)
             trace_stats["turns"] += 1
             trace_stats["vision_turns"] += bool(raw["vision"])
+            trace_stats["images"] += len(raw["vision_layout"].get("image", []))
+            trace_stats["processor_hits"] += raw.get("processor_hits", int(raw.get("processor_hit", False)))
             trace_stats["prompt_tokens"] += len(turn.prompt_ids)
             trace_stats["response_tokens"] += len(turn.response_ids)
             trace_stats["context_tokens_in_loss"] += int(batch["loss_mask"][:, :len(turn.prompt_ids) - 1].sum())

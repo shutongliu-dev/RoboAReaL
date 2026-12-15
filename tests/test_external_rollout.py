@@ -1,4 +1,7 @@
 import unittest
+import importlib.util
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
@@ -56,6 +59,44 @@ class EpisodeTests(unittest.TestCase):
                        dict(old_logps=[]), dict(session_digest="c"*64), dict(captured_at_ns=1)):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 episode_from_calls([("trace", dict(self.row, **change))], **self.kwargs)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_mixed_cache_hit_repeated_camera_order_and_scoped_session(self):
+        import torch
+        from roboareal.inference.episodes import scoped_capture, trace_index
+        from roboareal.inference.features import load_trace
+        from roboareal.inference.recorder import extract_input
+
+        def image(value):
+            return NS(get_data=lambda: {"pixel_values": torch.full((4, 8), value),
+                                        "image_grid_thw": torch.tensor([1, 2, 2])})
+
+        def render(keys, items):
+            return extract_input(dict(
+                prompt_token_ids=[2, 88, 3] * len(items),
+                mm_placeholders={"image": [NS(offset=3*i+1, length=1) for i in range(len(items))]},
+                mm_kwargs={"image": items}, mm_hashes={"image": keys}), root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with scoped_capture(root, "v0") as (token, sid):
+                folder = root / "sessions" / sid
+                self.assertNotIn(token, (folder / "alias").read_text())
+                render(["a"], [image(1)])
+                row = render(["b", "a", "b"], [None, None, image(2)])
+                self.assertEqual(row["processor_hits"], 2)
+                torch.save(dict(row, session_digest=sid), folder / "turn.pt")
+            self.assertFalse((folder / "alias").exists())
+            self.assertEqual(len(list((root / "features").glob("*.pt"))), 2)
+            (root / "other.pt").write_bytes(b"not a trace")
+            [(path, meta)] = trace_index(root, {sid})
+            self.assertNotIn("vision", meta)
+            pixels = load_trace(path)["vision"]["pixel_values"]
+            self.assertEqual(pixels[:, 0].tolist(), [2]*4 + [1]*4 + [2]*4)
+            pixels[0].zero_()
+            self.assertTrue(load_trace(path)["vision"]["pixel_values"][0].eq(2).all())
+            with self.assertRaisesRegex(ValueError, "cache hit"):
+                render(["unknown"], [None])
 
     def test_worker_target_survives_observation_and_restore(self):
         env = object.__new__(ManiSkillWorkerAdapter)

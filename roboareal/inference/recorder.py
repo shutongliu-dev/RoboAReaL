@@ -21,16 +21,28 @@ def extract_input(engine_input, root=None):
     if spans and root is not None:
         from .features import archive
         hashes = (engine_input.get("mm_hashes") or {}).get("image", [])
-        if len(hashes)!=1 or len(spans)!=1 or not hashes[0]:
-            raise ValueError("The cached recorder requires a single processor image hash")
-        missing = kwargs["image"][0] is None
-        payload = None
-        if not missing:
-            payload = {k:v.detach().cpu().clone() for k,v in kwargs.get_data(device="cpu").items()}
-            if set(payload)!={"pixel_values","image_grid_thw"}:
+        if not all(hashes) or len(spans) != len(hashes) or len(kwargs["image"]) != len(spans):
+            raise ValueError("Require one processor hash and item per image span")
+        refs = {}
+        hits = []
+        # A repeated image can be a placeholder before its one materialized
+        # occurrence in this prompt. Archive misses before resolving references.
+        for key, item in zip(hashes, kwargs["image"], strict=True):
+            hits.append(item is None)
+            if item is None or key in refs:
+                continue
+            payload = item.get_data()
+            if set(payload) != {"pixel_values", "image_grid_thw"}:
                 raise ValueError("Unexpected image payload")
-        return dict(prompt_ids=ids,vision_layout={"image":spans},
-                    vision_ref=archive(root,hashes,payload),processor_hit=missing)
+            grid = payload["image_grid_thw"].detach().cpu().reshape(1, 3)
+            pixels = payload["pixel_values"].detach().cpu()
+            if pixels.ndim != 2 or pixels.shape[0] != int(grid.prod()):
+                raise ValueError("Processor rows do not match the image patch grid")
+            refs[key] = archive(root, [key], dict(pixel_values=pixels.clone(), image_grid_thw=grid.clone()))
+        keys = [refs[key] if key in refs else archive(root, [key], None) for key in hashes]
+        stored = {"vision_ref": keys[0]} if len(keys) == 1 else {"vision_refs": keys}
+        return dict(prompt_ids=ids, vision_layout={"image": spans}, processor_hit=all(hits),
+                    processor_hits=sum(hits), **stored)
     tensors = kwargs.get_data(device="cpu") if kwargs else {}
     if set(tensors) != ({"pixel_values", "image_grid_thw"} if spans else set()):
         raise ValueError("Incomplete image tensors. Disable multimodal processor caching")
@@ -61,7 +73,10 @@ def save_tokens(root, entry, trace, ids, logps, reason):
     trace.update(response_ids=ids, old_logps=logps, finish_reason=reason,
                  policy_version=entry["weight_sha256"][:16], policy_revision=entry["revision"],
                  model_alias=entry["alias"], completed_at_ns=time.time_ns())
-    destination = root / (trace["request_id"] + ".pt")
+    directory = root
+    if trace.get("session_digest") and os.getenv("ROBOAREAL_SCOPED_CAPTURE") == "1":
+        directory = root / "sessions" / trace["session_digest"]
+    destination = directory / (trace["request_id"] + ".pt")
     with NamedTemporaryFile(dir=root, delete=False) as output:
         tmp = Path(output.name)
         try:
@@ -150,6 +165,10 @@ def install(chat, registry, traces):
             if not auth.startswith("Bearer ") or (request.n or 1) != 1:
                 raise ValueError("Require a scoped client and one completion")
             trace.update(session_digest=hashlib.sha256(auth.encode()).hexdigest(), stream=request.stream)
+            if os.getenv("ROBOAREAL_SCOPED_CAPTURE") == "1":
+                admission = traces / "sessions" / trace["session_digest"] / "alias"
+                if not admission.is_file() or admission.read_text() != entry["alias"]:
+                    raise ValueError("Unknown session or mismatched policy alias")
             if request.stream:
                 trace.update(_binding=entry, _requested=(request.logprobs, request.top_logprobs))
             else:

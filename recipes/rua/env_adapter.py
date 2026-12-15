@@ -6,10 +6,10 @@ prompts, policies or task-specific reward logic live here.
 """
 from pathlib import Path
 import json
+import math
 import os
 import select
 import subprocess
-import time
 
 from roboareal.backends.worker import worker_command
 from roboareal.capabilities import CapabilityOffer
@@ -43,6 +43,7 @@ class ManiSkillWorkerAdapter:
         self.reward = 0.0
         self.steps = 0
         self._last_obs = None
+        self.fixture = None
 
     def _call(self, payload):
         if self.process.poll() is not None:
@@ -62,7 +63,7 @@ class ManiSkillWorkerAdapter:
 
     def _render(self, extra=None):
         r = self._call({"op": "observe_state"}) if self.headless else self._call({"op": "render"})
-        result = {"tcp": r["tcp"], "task": self.task, "step": self.steps,
+        result = {"tcp": r["tcp"], "task": self.task, "step": self.steps, "fixture": self.fixture,
                   "success": self.success, "terminated": self.terminal}
         if not self.headless:
             result["image"] = r["image"]
@@ -75,6 +76,7 @@ class ManiSkillWorkerAdapter:
         self.task = (options or {}).get("task", self.task)
         response = self._call({"op": "reset", "task": self.task, "seed": int(seed)})
         self.contract = response["contract"]
+        self.fixture = response["fixture"]
         self.terminal = False
         self.success = False
         self.reward = 0.0
@@ -88,9 +90,12 @@ class ManiSkillWorkerAdapter:
         if self.terminal:
             raise RuntimeError("No action allowed after termination")
         if isinstance(action, dict) and "target" in action:
-            response = self._call({"op": "execute", "target": list(action["target"]),
-                                   "speed": float(action.get("speed", 0.85)),
-                                   "steps": int(action.get("steps", 10))})
+            target = list(action["target"])
+            speed, steps = action.get("speed", 0.85), action.get("steps", 10)
+            if (len(target) != 3 or not all(math.isfinite(x) for x in target)
+                    or not 0 < speed <= 1 or type(steps) is not int or not 1 <= steps <= 40):
+                raise ValueError("Expected finite xyz, 0 < speed <= 1 and 1..40 steps")
+            response = self._call({"op": "execute", "target": target, "speed": speed, "steps": steps})
         else:
             raise ValueError("ManiSkill adapter expects {'target': [x,y,z], 'speed': ..., 'steps': ...}")
         self.success = bool(response.get("success"))
@@ -102,7 +107,8 @@ class ManiSkillWorkerAdapter:
 
     def snapshot(self):
         response = self._call({"op": "snapshot"})
-        return {"physical": response["physical"], "contract": response["contract"]}
+        return {"physical": response["physical"], "contract": response["contract"],
+                "fixture": self.fixture, "success": self.success}
 
     def restore(self, state):
         contract = state["contract"]
@@ -113,8 +119,10 @@ class ManiSkillWorkerAdapter:
         key = digest(frame)
         response = self._call({"op": "restore", "state": frame, "key": key})
         self.contract = response["contract"]
+        self.task = contract["task"]
+        self.fixture = state.get("fixture")
         self.terminal = bool(physical.get("terminal"))
-        self.success = bool(physical.get("success", False))
+        self.success = bool(state.get("success", physical.get("success", False)))
         self.reward = float(physical.get("reward", 0.0))
         self.steps = int(physical.get("elapsed", 0))
         return response

@@ -29,6 +29,7 @@ While one group explores those choices, workers can prepare the next scene and [
 
 ## 📰 News
 
+- **2026-12-15** · [External agent training](docs/external-training.md) — Qwen Code and Uni-Robot-Agent collected visual ManiSkill trajectories for two successive LoRA updates. Both used the final policy in a fresh episode.
 - **2026-12-15**
 - **2026-12-15** · [Full-parameter RL and weight sync](docs/parameterization-and-weight-sync.md) — Qwen3.5-9B full-weight FSDP training on 4 H100s with in-memory XCCL publication, versioned routing, checkpoint reload and a LoRA regression run.
 - **2026-12-14** · [Distributed training](docs/pipeline-scaling.md) — Live ManiSkill rollouts with two and four FSDP training GPUs, matched replay timings and a replica routing test.

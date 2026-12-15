@@ -16,7 +16,6 @@ import json
 import re
 import time
 import uuid
-from pathlib import Path
 
 
 def _present(name):
@@ -55,7 +54,8 @@ def probe_areal():
     for name, module in required.items():
         try:
             loaded = importlib.import_module(module)
-            present = hasattr(loaded, name)
+            # AReaL 2.1.1 exports a FastAPI app from this module.
+            present = hasattr(loaded, "app" if name == "proxy_rollout_server" else name)
         except Exception as exc:
             present = False
             report.setdefault("import_errors", {})[module] = f"{type(exc).__name__}: {exc}"
@@ -121,7 +121,6 @@ def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_vers
     ids = tensor["input_ids"].squeeze(0).tolist()
     mask = tensor["loss_mask"].squeeze(0).tolist()
     logps = tensor["logprobs"].squeeze(0).tolist()
-    versions = tensor["versions"].squeeze(0).tolist() if "versions" in tensor else []
     split = next((i for i, flag in enumerate(mask) if flag), None)
     if split is None or split == 0 or split == len(ids):
         raise ValueError("Interaction has no prompt/output boundary")

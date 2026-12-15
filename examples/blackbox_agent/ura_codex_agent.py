@@ -36,9 +36,9 @@ def request(url, *, body=None, token=None, timeout=60):
 SYSTEM = """You are a robot-use agent. You may only call the provided roboareal MCP tools:
 - observe_robot: return current TCP [x,y,z] and the goal (fixture) point.
 - move_robot: move the end-effector toward a target [x,y,z].
-- finish_task: report whether the target was reached.
+- finish: report whether the target was reached.
 Do not use shell, file or any other tool. Call observe_robot first, then move_robot
-towards the fixture point, observe again, and finish_task when the TCP is within 3 cm."""
+towards the fixture point, observe again, and finish when the TCP is within 3 cm."""
 
 
 def main():
@@ -79,16 +79,17 @@ def main():
         return handler
 
     toolkit.register_tools([
-        ToolDef(name=tool["name"], spec={"name": tool["name"], "description": tool["description"],
+        ToolDef(name=name, spec={"name": name, "description": tool["description"],
                                          "input_schema": tool["inputSchema"]},
-                handler=make_handler(tool), readonly=True, provider_id="roboareal")
+                handler=make_handler(tool), readonly=name == "observe_robot", provider_id="roboareal")
         for tool in tools
+        for name in ["finish" if tool["name"] == "finish_task" else tool["name"]]
     ])
     executor = SerialToolExecutor(toolkit)
     executor.bind_event_bus(bus)
     artifacts = ArtifactStore(out)
     agent = create_agent("codex", model=args.model, timeout_s=args.timeout,
-                         api_key="roboareal-local-provider", cwd=str(scratch),
+                         api_key=os.environ["OPENAI_API_KEY"], cwd=str(scratch),
                          base_prompt="robot", reasoning_effort=args.reasoning_effort)
     runtime = agent.model_runtime("omnirouter.chat_completions", bus)
     base_adapter = runtime.adapter

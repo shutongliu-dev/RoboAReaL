@@ -1,5 +1,6 @@
-"""Request-local trace recording for vLLM's non-streaming OpenAI chat API."""
+"""Request-local token capture for native calls and opt-in external clients."""
 from contextvars import ContextVar
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -38,7 +39,6 @@ def extract_input(engine_input, root=None):
 
 
 def record_response(root, entry, trace, response):
-    import torch
 
     # vLLM echoes the first served-model-name for in-place full-weight servers
     # while LoRA responses echo the pinned adapter name. Identity is already
@@ -50,9 +50,15 @@ def record_response(root, entry, trace, response):
     choice = response.choices[0]
     ids = list(choice.token_ids or ())
     logps = [float(row.logprob) for row in choice.logprobs.content]
+    save_tokens(root, entry, trace, ids, logps, choice.finish_reason)
+
+
+def save_tokens(root, entry, trace, ids, logps, reason):
+    import torch
+
     if not ids or len(logps) != len(ids) or not all(map(math.isfinite, logps)):
         raise ValueError("Expected one finite log probability per generated token")
-    trace.update(response_ids=ids, old_logps=logps, finish_reason=choice.finish_reason,
+    trace.update(response_ids=ids, old_logps=logps, finish_reason=reason,
                  policy_version=entry["weight_sha256"][:16], policy_revision=entry["revision"],
                  model_alias=entry["alias"], completed_at_ns=time.time_ns())
     destination = root / (trace["request_id"] + ".pt")
@@ -68,10 +74,50 @@ def record_response(root, entry, trace, response):
             tmp.unlink(missing_ok=True)
 
 
+async def capture_deltas(source, trace, commit):
+    """Observe vLLM DELTA outputs before reasoning and tool parsers rewrite text."""
+    ids, logps = [], []
+    terminal = False
+    async for chunk in source:
+        if terminal or len(chunk.outputs) != 1:
+            raise ValueError("Expected one continuous response")
+        if chunk.prompt_token_ids is not None and list(chunk.prompt_token_ids) != trace["prompt_ids"]:
+            raise ValueError("Stream prompt mismatch")
+        output = chunk.outputs[0]
+        for token, scores in zip(output.token_ids, output.logprobs or (), strict=True):
+            ids.append(int(token))
+            logps.append(float(scores[token].logprob))
+        if chunk.finished:
+            if output.finish_reason not in ("stop", "length"):
+                raise ValueError("Unsuccessful completion")
+            terminal = True
+            commit(ids, logps, output.finish_reason)
+        yield chunk
+    if not terminal:
+        raise ValueError("Incomplete stream")
+
+
 def install(chat, registry, traces):
     """Instrument only the policy server process. Concurrent requests keep separate captures."""
     original_render, original_complete = chat.render_chat_request, chat.create_chat_completion
     active = ContextVar("roboareal_request", default=None)
+    external = os.environ.get("ROBOAREAL_EXTERNAL_CAPTURE") == "1"
+    if external:
+        original_stream = chat.chat_completion_stream_generator
+
+        def stream(self, request, result_generator, request_id, model_name, *args, **kwargs):
+            trace = active.get()
+            entry = trace.pop("_binding")
+            if weight_kind(entry) == "lora" and entry["alias"] != model_name:
+                raise ValueError("Unexpected streaming adapter")
+            # Sampling parameters already contain logprobs. Preserve client-facing fields.
+            request.logprobs, request.top_logprobs = trace.pop("_requested")
+            def commit(ids, logps, reason):
+                save_tokens(traces, entry, trace, ids, logps, reason)
+            source = capture_deltas(result_generator, trace, commit)
+            return original_stream(self, request, source, request_id, model_name, *args, **kwargs)
+
+        chat.chat_completion_stream_generator = stream
 
     async def render(self, request):
         rendered = await original_render(self, request)
@@ -87,7 +133,7 @@ def install(chat, registry, traces):
         name = request.request_id
         if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,200}", name):
             raise ValueError("Invalid trace identifier")
-        if request.stream or not request.return_token_ids or not request.logprobs or request.top_logprobs is None:
+        if not external and (request.stream or not request.return_token_ids or not request.logprobs or request.top_logprobs is None):
             raise ValueError("Collect non-streaming token IDs and log probabilities")
         # Fence publication: old full-weight aliases are not allowed to start a
         # new request while/after the single resident model is rewritten.
@@ -99,6 +145,17 @@ def install(chat, registry, traces):
             if current["alias"] != entry["alias"] or current["weight_sha256"] != entry["weight_sha256"]:
                 raise ValueError("Stale full-weight policy alias")
         trace = dict(request_id=name, captured_at_ns=time.time_ns())
+        if external:
+            auth = raw_request.headers.get("authorization", "")
+            if not auth.startswith("Bearer ") or (request.n or 1) != 1:
+                raise ValueError("Require a scoped client and one completion")
+            trace.update(session_digest=hashlib.sha256(auth.encode()).hexdigest(), stream=request.stream)
+            if request.stream:
+                trace.update(_binding=entry, _requested=(request.logprobs, request.top_logprobs))
+            else:
+                request.return_token_ids = True
+            request.logprobs = True
+            request.top_logprobs = request.top_logprobs or 0
         token = active.set(trace)
         try:
             response = await original_complete(self, request, raw_request)

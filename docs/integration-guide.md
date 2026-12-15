@@ -131,6 +131,9 @@ fresh-episode fallback. A simulator snapshot alone is **not** a Level 2 state.
 
 ## 6. Reward and failure attribution
 
+See the [external training walkthrough](external-training.md) for session matching,
+terminal reward boundaries and validation of the published policy on ManiSkill.
+
 - Reward can come from a tool callback (`finish_task` handler calling
   `gateway.reward`), direct HTTP, or an explicit terminal observation.
 - Put outcome, progress, skill and penalty breakdowns in `breakdown`; do not

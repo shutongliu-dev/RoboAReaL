@@ -46,7 +46,16 @@ def train(args):
     if spec.method != kind:
         raise ValueError(f"Training spec {spec.method!r} does not match initial binding kind {kind!r}")
     online = bool(args.serve_gpus)
-    updates = [None] * args.steps if online else read(args.run / "result.json")["updates"][: args.steps]
+    collected = getattr(args, "collected_group", None)
+    if collected:
+        if online or args.steps != 1:
+            raise ValueError("A collected group requires one offline update")
+        group = read(collected)
+        if group["policy"] != initial or not group["episodes"]:
+            raise ValueError("Collected group must match the initial policy")
+        updates = [dict(group=group["group"], behavior_sha256=initial["weight_sha256"], lag=0)]
+    else:
+        updates = [None] * args.steps if online else read(args.run / "result.json")["updates"][: args.steps]
     live = None
     if online and rank == 0:
         from .live import LiveGroups
@@ -96,8 +105,13 @@ def train(args):
                 message = [live.take(step) if live else None]
                 dist.broadcast_object_list(message, src=0, group=actor.cpu_group)
                 record = message[0]
-            group = read((args.output if online else args.run) / "groups" / f"{record['group']:04d}" / "rollouts.json")
+            if not collected:
+                group = read((args.output if online else args.run) / "groups" / f"{record['group']:04d}" / "rollouts.json")
             policy = group["policy"]
+            if collected and (len({row["identity"] for row in group["episodes"]}) != len(group["episodes"])
+                              or any(row["policy_version"] != policy["weight_sha256"][:16]
+                                     for row in group["episodes"])):
+                raise ValueError("Duplicate or mixed-version external episodes")
             version = initial["revision"] + step
             age = version - policy["revision"]
             if policy["weight_sha256"] != record["behavior_sha256"] or age != record["lag"] or age < 0:
@@ -142,7 +156,8 @@ def train(args):
                               optimizer_finished_ns=optimizer_finished_ns, group=record["group"],
                               policy=policy["weight_sha256"], tokens=masks["trained_tokens"],
                               seconds=max(p["seconds"] for p in peers),
-                              original_match=None if online else digest == record["parameter_sha256_after"],
+                              original_match=None if online or collected else digest == record["parameter_sha256_after"],
+                              masks=masks, logp_p95=actor.training_record["logp_p95"],
                               ranks=peers, revision=version + 1, lag=age, context_loss=masks["context_tokens_in_loss"]))
             if online:
                 if kind == "lora":
@@ -216,6 +231,7 @@ if __name__ == "__main__":
     p.add_argument("--source-run", dest="run", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--steps", type=int, default=8)
+    p.add_argument("--collected-group", type=Path, help="One fresh external rollout group at the starting revision")
     p.add_argument("--train-config", type=Path, help="Explicit LoRA/full parameterization JSON")
     p.add_argument("--chunked-mem-mb", type=int, default=1024)
     p.add_argument("--serve-gpus", type=int, nargs="+", help="Enable online rollouts on separate policy GPUs")

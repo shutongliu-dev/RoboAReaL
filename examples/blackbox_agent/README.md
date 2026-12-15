@@ -1,5 +1,8 @@
 # Black-box agent examples
 
+For two real ManiSkill rollouts, token capture, training and hot publication,
+follow the [external agent training study](../../docs/external-training.md).
+
 These examples treat the agent as an external process. RoboAReaL imports no
 agent code and defines no agent base class; it only supplies a model address, a
 resource gateway, a session id and a reward callback.
@@ -28,16 +31,15 @@ reward logic stay yours.
 ## Black-box external agent runners
 
 - [run_qwen_code_mcp.py](run_qwen_code_mcp.py): launches the third-party
-  **Qwen Code 0.29.4 CLI** with its original system prompt and tool-call loop,
-  configured only with a model base URL and an HTTP MCP server URL
-  (`http://<gateway>/mcp`). It proves that an external agent can be integrated
-  by changing configuration, not by importing or subclassing RoboAReaL.
+  **Qwen Code 0.29.4 CLI** with its own tool-call loop. The example supplies
+  the robot system prompt, task, model URL and HTTP MCP server URL
+  (`http://<gateway>/mcp`). Set `QWEN_CLI` to the CLI JavaScript entry and
+  `NODE_BIN` to Node, or put `qwen` on PATH.
 - [ura_codex_agent.py](ura_codex_agent.py): thin launcher for **Uni-Robot-Agent
   0.2.0**'s own `CodexAgent`, `ProviderGateway`, `Prompt`, `Toolkit` and
   `SerialToolExecutor`. It forwards the gateway's tool descriptors into a URA
-  Toolkit; URA keeps its original agent loop. Start it with the URA Python env
-  (`$URA_PYTHON` on H100) and
-  `PYTHONPATH=$URA_ROOT`.
+  Toolkit. URA keeps its original agent loop. Set `URA_PYTHON` to its Python
+  executable and `URA_ROOT` to its source checkout if needed.
 - [goal_env.py](goal_env.py): deterministic 2-D goal-reaching environment used
   only to verify the external-agent transport without a GPU. It is not a robot
   simulator and is not part of `roboareal`.

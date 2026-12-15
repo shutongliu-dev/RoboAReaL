@@ -144,7 +144,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
             else:
                 result = {"content": [{"type": "text", "text": json.dumps(value, default=str)}]}
             if isinstance(value, dict):
-                result["structuredContent"] = value
+                # The JPEG is already an MCP image part. Duplicating it as structured
+                # text can trigger a client-side file spill and a spurious read tool.
+                result["structuredContent"] = meta if value.get("image") else value
         else:
             return {"jsonrpc": "2.0", "id": request_id,
                     "error": {"code": -32601, "message": f"Unknown method: {method}"}}

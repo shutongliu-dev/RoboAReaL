@@ -63,6 +63,11 @@ def serve_policy(args, logs, traces, registry, binding):
         env["ROBOAREAL_AREAL_SERVER"] = "1"
     env["ROBOAREAL_FEATURES"] = "1" if getattr(args,"processor_cache",0) else "0"
     command = server_command(args, binding)
+    if getattr(args, "external_capture", False):
+        if getattr(args, "processor_cache", 0):
+            raise ValueError("External multi-image sessions need uncached visual inputs")
+        env["ROBOAREAL_EXTERNAL_CAPTURE"] = "1"
+        command.extend(args.chat_options)
     if sys.platform.startswith("linux"):
         command = [sys.executable, child_guard.__file__, str(os.getpid()), *command]
     log = logs / "policy.log"

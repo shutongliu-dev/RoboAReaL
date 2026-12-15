@@ -66,6 +66,26 @@ In the second experiment three parallel workers run eight setups with a fixed co
 
 The cold cache saves physics work but its peers wait for the first setup. Mean sweep time was essentially unchanged. Lookahead served 21 of 24 foreground requests from the cache and reduced mean wall time by 34.6%. These numbers exclude policy inference and learning. They cannot estimate time to accuracy.
 
+## Reuse after the policy takes control
+
+[Logged command choices](bench/transition65/choices.json) · [Per-group timings and digests](bench/transition65/report.json) · [Cache contract](../../transition-reuse.md)
+
+The original 36-update run produced 60 complete groups of three agents. We replayed their 636 executed commands through the LIBERO tool handlers with three persistent workers and a single rendering GPU. Both arms used a 16 MiB cache for initial states. One arm also used a separate 16 MiB cache for verified simulator transitions. The order alternated per group and reversed for the second pass. Each pass began with fresh caches.
+
+| Pass | Direct execution | Transition reuse | Direct p95 group | Reuse p95 group |
+| --- | ---: | ---: | ---: | ---: |
+| A | 99.91 s | 79.17 s | 2.55 s | 2.48 s |
+| B | 100.42 s | 80.31 s | 2.72 s | 2.73 s |
+
+Across the two passes, throughput went from **1.80 to 2.26 episodes/s (+25.6%)**. Each pass avoided 311 of 636 motion calls and 6,552 of 11,472 post-reset controls (57.1%). Of those 311 calls, 56 shared a computation that was still in flight. Each arm matched all 180 recorded success flags and step counts. Across arms and repeats, all per-command observation and final state hashes matched. The cache held 4,497,383 logical bytes including key charges, with no evictions.
+
+The p95 group latency did not improve consistently. Workers can wait on an in-flight computation, and each caller still executes terminal commands. The panel repeatedly uses 16 starting demonstrations. Hit rates depend on that repetition and the discrete program vocabulary. These timings include resets, gateway work and verification. They exclude model inference, learning and service startup. No end-to-end training speedup follows from this experiment alone.
+
+```bash
+python -m recipes.libero.transition_bench docs/evidence/2026-12-15/bench/transition65/choices.json \
+  "$LIBERO_DATA" runs/transitions --python "$LIBERO_PYTHON" --gpus 0 --repeats 2
+```
+
 ## Reproduction
 
 Use the [external training guide](../../external-training.md) to install the trainer and both agent runtimes. The simulator interpreter needs LIBERO, MuJoCo 3.9, robosuite 1.4, h5py and EGL. Make the checkout importable there. The trainer needs h5py to read the reset prefix. Set `LIBERO_DATA` to the datasets directory containing `libero_spatial`. Set `MODEL` to a local Qwen3.5-4B directory. Use free GPUs and an unused port.

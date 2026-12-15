@@ -1,0 +1,2525 @@
+{
+  "groups": 60,
+  "width": 3,
+  "devices": 1,
+  "choices": "22104c32a40ce369ad4373e14426fe0d25cbb913e45305ca39fd495a9b180b3a",
+  "cache_budget": 16777216,
+  "trials": [
+    {
+      "trial": 0,
+      "mode": "direct",
+      "seconds": 99.90848306200002,
+      "episodes_s": 1.8016488138279283,
+      "latency_s": {
+        "p50": 1.5694,
+        "p95": 2.55344,
+        "p99": 3.69675
+      },
+      "resets": {
+        "bytes": 325715,
+        "hits": 132,
+        "misses": 16,
+        "coalesced": 32,
+        "evicted": 0
+      },
+      "transitions": null,
+      "calls": 636,
+      "controls": 11472,
+      "shared_calls": 0,
+      "shared_controls": 0,
+      "shared_inflight": 0,
+      "records": [
+        {
+          "group": 0,
+          "seconds": 2.496789156,
+          "outcome": "b16db70218372c92acf37e587318898c9621800fba1f70a5485d52feb536a440",
+          "calls": 13,
+          "controls": 197,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 1,
+          "seconds": 1.198470924,
+          "outcome": "40537d520e9d1a770859e02b87b1606fb553e5ec916f83059cf433f2e2db4b6c",
+          "calls": 12,
+          "controls": 198,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 2,
+          "seconds": 2.223894433,
+          "outcome": "96c623c661cedbfde29c6d1b711026b38a4575fb99b599f9e18eff3fe3e85ce0",
+          "calls": 14,
+          "controls": 229,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 3,
+          "seconds": 1.17788061,
+          "outcome": "30d4796bdac58f437162a18af0c47a0925d6efdea4086415df5baf2554a03622",
+          "calls": 8,
+          "controls": 171,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 4,
+          "seconds": 1.954665973,
+          "outcome": "41b777f75cf64514869f3856129e1d68be270a138624976d8bfb71f0f1666124",
+          "calls": 12,
+          "controls": 192,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 5,
+          "seconds": 1.180685937,
+          "outcome": "431a6565a09a204b975e8fc16741b201e0293675e86a1ab54e6ee169d2c113e4",
+          "calls": 12,
+          "controls": 201,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 6,
+          "seconds": 1.869726191,
+          "outcome": "646fd3dcb24b6d8879f5b7be1eed500f746e0b764c3d2e38ccb345db1ba64d14",
+          "calls": 13,
+          "controls": 224,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 7,
+          "seconds": 0.923167556,
+          "outcome": "d3a25c8d5904c1ddfc423e7b96c38f47f1dd367289fe73c663d8087d563f6e4d",
+          "calls": 10,
+          "controls": 148,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 8,
+          "seconds": 1.946393997,
+          "outcome": "c069ed1eb5669c49f1da45ba1aec0b6e97969d5617b7da20e62cd0df240236aa",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 9,
+          "seconds": 1.904223563,
+          "outcome": "6134210b98cad4f79574a96191de421c8437a11a0468054df58b65d3d7971639",
+          "calls": 9,
+          "controls": 161,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 10,
+          "seconds": 2.366629237,
+          "outcome": "677b850be80fa03dbf6d3654de0551b15974084c30f7e568aa8df5412d3f7223",
+          "calls": 14,
+          "controls": 234,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 11,
+          "seconds": 1.132448332,
+          "outcome": "d5c8b6137ba2243895baa2fa6f15560adbafd4748d5046e1479283954086bd09",
+          "calls": 10,
+          "controls": 154,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 12,
+          "seconds": 1.777538689,
+          "outcome": "6f36dbf968e826aed5b5e0dfee44d974d29ae756abe5c7d2a60d6ca2c7795308",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 13,
+          "seconds": 1.574033104,
+          "outcome": "682349a644663f72b29a280962d349cd1f5335a1d036c0c6dcca5d04baad7784",
+          "calls": 8,
+          "controls": 157,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 14,
+          "seconds": 1.821764343,
+          "outcome": "a650cca78e9fbb75f90414d3b9c357786529126f42f4a419b36beac31d8e509e",
+          "calls": 9,
+          "controls": 189,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 15,
+          "seconds": 1.744034903,
+          "outcome": "bf4af1760aae89221f7916087ace92c35960f37c45acf662487cfb81eb0c485c",
+          "calls": 9,
+          "controls": 182,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 16,
+          "seconds": 2.191675159,
+          "outcome": "6c924c14ed0670f30499ae7d9e6cfcb11d88e3ce1bb4553fbfd43cf2fda4a6ce",
+          "calls": 9,
+          "controls": 172,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 17,
+          "seconds": 1.207664827,
+          "outcome": "fc22b465ccb045bf8f5517536d132baa986f93204ae62c4995a4f7c80a881c4f",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 18,
+          "seconds": 2.044463299,
+          "outcome": "a4fc217d822392c64116aba744b256adc235c8152617cf465b2e10e1e52987d1",
+          "calls": 10,
+          "controls": 182,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 19,
+          "seconds": 1.208229889,
+          "outcome": "c7c50cc57f45feb6de22205f36f8ac8717726233115a7d71cc0ee2e0aa8da7f6",
+          "calls": 10,
+          "controls": 182,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 20,
+          "seconds": 2.722906878,
+          "outcome": "21f21c3cdf642c4e5445cae6116577454200b707c20c6a6d002ed32cc191c106",
+          "calls": 12,
+          "controls": 220,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 21,
+          "seconds": 1.718868856,
+          "outcome": "be6b0fb3372d44942a38d94534c5ab950a6c22370d1c5d35e4f9ee95f0e69da1",
+          "calls": 11,
+          "controls": 227,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 22,
+          "seconds": 1.901242792,
+          "outcome": "a4f68a76f078fca2cbc47835ed82cd9c4723a2390578dac43db7b8a450493d28",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 23,
+          "seconds": 1.414797735,
+          "outcome": "66a17aa6b8d09ec2fd907422ebf0564db501d35e4ebb89b79e7f9687da6bca24",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 24,
+          "seconds": 2.553435249,
+          "outcome": "834c60049c6fffe21212266b989fec7d8d65cb694f771e6ae4c7a1400b785859",
+          "calls": 11,
+          "controls": 200,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 25,
+          "seconds": 1.696886747,
+          "outcome": "d42a1c374156bdf53a98698f160c7c4f5a18de7b2a544e02022c82516d766634",
+          "calls": 11,
+          "controls": 194,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 26,
+          "seconds": 2.540822219,
+          "outcome": "be8357cc80b6dc24aad0a70146b233c32904b1432b92d114af186658890f9de4",
+          "calls": 9,
+          "controls": 154,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 27,
+          "seconds": 1.512497784,
+          "outcome": "3fe80f7a10dcc4275d7247bdc46c6f5c9b46ca141c7f361ce790e93f0a08017b",
+          "calls": 11,
+          "controls": 183,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 28,
+          "seconds": 3.696746391,
+          "outcome": "72b10ee3749fe1c3ace9cb1264c2264879894399baeaa51c8d382cba7d0a7f2a",
+          "calls": 16,
+          "controls": 287,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 29,
+          "seconds": 1.806573566,
+          "outcome": "9b23bb6964072f37fa7a0548e9087f43ea648f76a83c1285343afe7b1a4bd986",
+          "calls": 13,
+          "controls": 238,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 30,
+          "seconds": 2.612082093,
+          "outcome": "e4edbc4d6cddb2289f8213c7dea276c76daec2c1ecd4cb7b1241cdc3309c49e1",
+          "calls": 13,
+          "controls": 196,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 31,
+          "seconds": 1.302000815,
+          "outcome": "267fc6adc4d01f4a76826cab8fe00c8bb3a3ab633fe891c387dfc43cbe6c9a0f",
+          "calls": 13,
+          "controls": 219,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 32,
+          "seconds": 1.340264161,
+          "outcome": "cbc50232e664288e6ec9020fa411aeaf92c926021701a00b8817f668d48ab451",
+          "calls": 9,
+          "controls": 165,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 33,
+          "seconds": 1.632635552,
+          "outcome": "3bc6763eadf0926b071aa0a49aee4656b321143e1361e3c24f3fccda49138d71",
+          "calls": 13,
+          "controls": 233,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 34,
+          "seconds": 0.991865758,
+          "outcome": "5fee1338d50e21c6952ab51fbc4ea43b9188414d626056d48db16800e16c9f28",
+          "calls": 9,
+          "controls": 189,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 35,
+          "seconds": 0.947796643,
+          "outcome": "459e3078ed60693f5083af214e1bfd0f6ce999fb71877854675e36c09968c611",
+          "calls": 8,
+          "controls": 164,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 36,
+          "seconds": 1.621936768,
+          "outcome": "a41495a8cffa6ee64841a7f11ed0f61be324b4cd9dd597064ab3612a07617b54",
+          "calls": 12,
+          "controls": 219,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 37,
+          "seconds": 1.29266437,
+          "outcome": "fb028e5c220465644e4a19ca3679310c9f7711785c63221296743b1121415c75",
+          "calls": 12,
+          "controls": 197,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 38,
+          "seconds": 1.484590517,
+          "outcome": "3407c31223e61c84dff90d62d64ff41a6ca9379bc69034de19403943afcdce1c",
+          "calls": 11,
+          "controls": 201,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 39,
+          "seconds": 1.530252957,
+          "outcome": "0c365c3344ac58f2f8660cd3e8094fd7a9deb69c31b301f1614ac0ecad314415",
+          "calls": 12,
+          "controls": 194,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 40,
+          "seconds": 1.427459716,
+          "outcome": "fccee5b1a5ceefd491b0de32f9ef4b598e0c6d5b4c18d5dfdc3dde004358efec",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 41,
+          "seconds": 1.371967265,
+          "outcome": "e5c7adc47f730225aea6a6eae9edc94fcb8c6d2cbd6ad331991ba234dcfa3dcb",
+          "calls": 11,
+          "controls": 181,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 42,
+          "seconds": 2.045131565,
+          "outcome": "010d99804e1122dc96d702952020ba6659274aa3376f4bc030f974ca449d176b",
+          "calls": 14,
+          "controls": 266,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 43,
+          "seconds": 1.397108879,
+          "outcome": "c7de7ac712fe8df2d2d991d8e97d7f3be0162a81ff6681633e4da857b711fc5f",
+          "calls": 10,
+          "controls": 176,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 44,
+          "seconds": 1.139218571,
+          "outcome": "0c3d08178922659e6cf1dc35151310ae4cffd095eea8f323064015f090b8352d",
+          "calls": 7,
+          "controls": 142,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 45,
+          "seconds": 1.424837094,
+          "outcome": "78f3351cef2ea057e9c49f325d171f239c0faea5032b19862fdf163225e55ac0",
+          "calls": 10,
+          "controls": 171,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 46,
+          "seconds": 1.569396409,
+          "outcome": "c85bcc4db13e553057cbbe089f52d2f226b1179f3a3d9c2f824492460f4ff50c",
+          "calls": 12,
+          "controls": 223,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 47,
+          "seconds": 1.116994799,
+          "outcome": "325e5c592d50edbb2a7e6e064866ae9f97f77899ebd7a0725ee5363da4a1cb95",
+          "calls": 8,
+          "controls": 164,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 48,
+          "seconds": 1.259772822,
+          "outcome": "44056bdcbd19a4783f8c49d14079af5963a904ad9165be3958bd58993b8076d5",
+          "calls": 9,
+          "controls": 175,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 49,
+          "seconds": 2.039549377,
+          "outcome": "5cbe8c4519f665ae43a2a5b5d3895b34c08ba71b7972afc06c6e76bae696cf81",
+          "calls": 12,
+          "controls": 221,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 50,
+          "seconds": 1.256994042,
+          "outcome": "4a15797c4df41208a2000297144f9ebeb04ce40f9aeda04d3dc2567017456566",
+          "calls": 6,
+          "controls": 122,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 51,
+          "seconds": 1.666894125,
+          "outcome": "d6646e032872fb567abdf6963507acb16498f6522beb9dc24a5debfc01bedd19",
+          "calls": 11,
+          "controls": 200,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 52,
+          "seconds": 1.902965962,
+          "outcome": "238eeb0061fd55b3cbfd7907ba9c24f8adf2c7e8fd9d88b7b38bd9dcb11f4cb8",
+          "calls": 12,
+          "controls": 231,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 53,
+          "seconds": 1.586009225,
+          "outcome": "c713cb88c760fd83244ad536f7f55725390c3aed4ffb139db9400b33d3236e16",
+          "calls": 10,
+          "controls": 210,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 54,
+          "seconds": 1.280370851,
+          "outcome": "e5ea53ffd815f972293771a0d4a823264898a8054d44fcb8ad799a0bdf76a924",
+          "calls": 9,
+          "controls": 175,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 55,
+          "seconds": 1.291664627,
+          "outcome": "a4f68a76f078fca2cbc47835ed82cd9c4723a2390578dac43db7b8a450493d28",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 56,
+          "seconds": 1.331002416,
+          "outcome": "7c300ef963cc49e2ca5d6617ab6fe21dd034bc7b6c238ab15a3dab9fd93a2b0c",
+          "calls": 9,
+          "controls": 177,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 57,
+          "seconds": 1.791406753,
+          "outcome": "82d7740e43c4d1b07450beaa79501b703256de0650223fe81d8102f295df769d",
+          "calls": 8,
+          "controls": 137,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 58,
+          "seconds": 1.346215459,
+          "outcome": "cea3634bac6ce3e2fd121200f5ed7ecf05b73f1d89da30c93b4ab8f36028ccba",
+          "calls": 10,
+          "controls": 166,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 59,
+          "seconds": 1.398275132,
+          "outcome": "2e2ab8458e0f0c4cecfebf04bae348eed4eabaac94ea70873077fa162b745377",
+          "calls": 11,
+          "controls": 183,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        }
+      ]
+    },
+    {
+      "trial": 0,
+      "mode": "reuse",
+      "seconds": 79.169529782,
+      "episodes_s": 2.273601984193227,
+      "latency_s": {
+        "p50": 1.23272,
+        "p95": 2.47577,
+        "p99": 3.39709
+      },
+      "resets": {
+        "bytes": 325715,
+        "hits": 132,
+        "misses": 16,
+        "coalesced": 32,
+        "evicted": 0
+      },
+      "transitions": {
+        "bytes": 4497383,
+        "hits": 323,
+        "misses": 244,
+        "coalesced": 69,
+        "evicted": 0
+      },
+      "calls": 636,
+      "controls": 11472,
+      "shared_calls": 311,
+      "shared_controls": 6552,
+      "shared_inflight": 56,
+      "records": [
+        {
+          "group": 0,
+          "seconds": 2.424252743,
+          "outcome": "b16db70218372c92acf37e587318898c9621800fba1f70a5485d52feb536a440",
+          "calls": 13,
+          "controls": 197,
+          "shared_calls": 1,
+          "shared_controls": 18,
+          "shared_inflight": 1
+        },
+        {
+          "group": 1,
+          "seconds": 0.144783824,
+          "outcome": "40537d520e9d1a770859e02b87b1606fb553e5ec916f83059cf433f2e2db4b6c",
+          "calls": 12,
+          "controls": 198,
+          "shared_calls": 9,
+          "shared_controls": 189,
+          "shared_inflight": 0
+        },
+        {
+          "group": 2,
+          "seconds": 2.367623576,
+          "outcome": "96c623c661cedbfde29c6d1b711026b38a4575fb99b599f9e18eff3fe3e85ce0",
+          "calls": 14,
+          "controls": 229,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 3,
+          "seconds": 0.37919461,
+          "outcome": "30d4796bdac58f437162a18af0c47a0925d6efdea4086415df5baf2554a03622",
+          "calls": 8,
+          "controls": 171,
+          "shared_calls": 5,
+          "shared_controls": 120,
+          "shared_inflight": 0
+        },
+        {
+          "group": 4,
+          "seconds": 1.928557705,
+          "outcome": "41b777f75cf64514869f3856129e1d68be270a138624976d8bfb71f0f1666124",
+          "calls": 12,
+          "controls": 192,
+          "shared_calls": 6,
+          "shared_controls": 126,
+          "shared_inflight": 6
+        },
+        {
+          "group": 5,
+          "seconds": 1.237910974,
+          "outcome": "431a6565a09a204b975e8fc16741b201e0293675e86a1ab54e6ee169d2c113e4",
+          "calls": 12,
+          "controls": 201,
+          "shared_calls": 6,
+          "shared_controls": 126,
+          "shared_inflight": 0
+        },
+        {
+          "group": 6,
+          "seconds": 1.935616321,
+          "outcome": "646fd3dcb24b6d8879f5b7be1eed500f746e0b764c3d2e38ccb345db1ba64d14",
+          "calls": 13,
+          "controls": 224,
+          "shared_calls": 8,
+          "shared_controls": 146,
+          "shared_inflight": 8
+        },
+        {
+          "group": 7,
+          "seconds": 0.974851208,
+          "outcome": "d3a25c8d5904c1ddfc423e7b96c38f47f1dd367289fe73c663d8087d563f6e4d",
+          "calls": 10,
+          "controls": 148,
+          "shared_calls": 1,
+          "shared_controls": 28,
+          "shared_inflight": 1
+        },
+        {
+          "group": 8,
+          "seconds": 2.012209821,
+          "outcome": "c069ed1eb5669c49f1da45ba1aec0b6e97969d5617b7da20e62cd0df240236aa",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 3,
+          "shared_controls": 63,
+          "shared_inflight": 3
+        },
+        {
+          "group": 9,
+          "seconds": 1.383853306,
+          "outcome": "6134210b98cad4f79574a96191de421c8437a11a0468054df58b65d3d7971639",
+          "calls": 9,
+          "controls": 161,
+          "shared_calls": 4,
+          "shared_controls": 83,
+          "shared_inflight": 0
+        },
+        {
+          "group": 10,
+          "seconds": 2.475772903,
+          "outcome": "677b850be80fa03dbf6d3654de0551b15974084c30f7e568aa8df5412d3f7223",
+          "calls": 14,
+          "controls": 234,
+          "shared_calls": 5,
+          "shared_controls": 91,
+          "shared_inflight": 5
+        },
+        {
+          "group": 11,
+          "seconds": 0.730465717,
+          "outcome": "d5c8b6137ba2243895baa2fa6f15560adbafd4748d5046e1479283954086bd09",
+          "calls": 10,
+          "controls": 154,
+          "shared_calls": 4,
+          "shared_controls": 73,
+          "shared_inflight": 0
+        },
+        {
+          "group": 12,
+          "seconds": 2.055886578,
+          "outcome": "6f36dbf968e826aed5b5e0dfee44d974d29ae756abe5c7d2a60d6ca2c7795308",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 4
+        },
+        {
+          "group": 13,
+          "seconds": 1.640206063,
+          "outcome": "682349a644663f72b29a280962d349cd1f5335a1d036c0c6dcca5d04baad7784",
+          "calls": 8,
+          "controls": 157,
+          "shared_calls": 2,
+          "shared_controls": 56,
+          "shared_inflight": 2
+        },
+        {
+          "group": 14,
+          "seconds": 2.412487283,
+          "outcome": "a650cca78e9fbb75f90414d3b9c357786529126f42f4a419b36beac31d8e509e",
+          "calls": 9,
+          "controls": 189,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 4
+        },
+        {
+          "group": 15,
+          "seconds": 1.694632813,
+          "outcome": "bf4af1760aae89221f7916087ace92c35960f37c45acf662487cfb81eb0c485c",
+          "calls": 9,
+          "controls": 182,
+          "shared_calls": 3,
+          "shared_controls": 64,
+          "shared_inflight": 0
+        },
+        {
+          "group": 16,
+          "seconds": 2.101223821,
+          "outcome": "6c924c14ed0670f30499ae7d9e6cfcb11d88e3ce1bb4553fbfd43cf2fda4a6ce",
+          "calls": 9,
+          "controls": 172,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 17,
+          "seconds": 0.51850017,
+          "outcome": "fc22b465ccb045bf8f5517536d132baa986f93204ae62c4995a4f7c80a881c4f",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 18,
+          "seconds": 2.325870176,
+          "outcome": "a4fc217d822392c64116aba744b256adc235c8152617cf465b2e10e1e52987d1",
+          "calls": 10,
+          "controls": 182,
+          "shared_calls": 2,
+          "shared_controls": 46,
+          "shared_inflight": 2
+        },
+        {
+          "group": 19,
+          "seconds": 1.232721739,
+          "outcome": "c7c50cc57f45feb6de22205f36f8ac8717726233115a7d71cc0ee2e0aa8da7f6",
+          "calls": 10,
+          "controls": 182,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 0
+        },
+        {
+          "group": 20,
+          "seconds": 2.691390355,
+          "outcome": "21f21c3cdf642c4e5445cae6116577454200b707c20c6a6d002ed32cc191c106",
+          "calls": 12,
+          "controls": 220,
+          "shared_calls": 1,
+          "shared_controls": 18,
+          "shared_inflight": 1
+        },
+        {
+          "group": 21,
+          "seconds": 1.383089361,
+          "outcome": "be6b0fb3372d44942a38d94534c5ab950a6c22370d1c5d35e4f9ee95f0e69da1",
+          "calls": 11,
+          "controls": 227,
+          "shared_calls": 5,
+          "shared_controls": 120,
+          "shared_inflight": 0
+        },
+        {
+          "group": 22,
+          "seconds": 2.038951958,
+          "outcome": "a4f68a76f078fca2cbc47835ed82cd9c4723a2390578dac43db7b8a450493d28",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 4
+        },
+        {
+          "group": 23,
+          "seconds": 1.359376198,
+          "outcome": "66a17aa6b8d09ec2fd907422ebf0564db501d35e4ebb89b79e7f9687da6bca24",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 3,
+          "shared_controls": 64,
+          "shared_inflight": 0
+        },
+        {
+          "group": 24,
+          "seconds": 2.251418588,
+          "outcome": "834c60049c6fffe21212266b989fec7d8d65cb694f771e6ae4c7a1400b785859",
+          "calls": 11,
+          "controls": 200,
+          "shared_calls": 3,
+          "shared_controls": 64,
+          "shared_inflight": 3
+        },
+        {
+          "group": 25,
+          "seconds": 1.73991069,
+          "outcome": "d42a1c374156bdf53a98698f160c7c4f5a18de7b2a544e02022c82516d766634",
+          "calls": 11,
+          "controls": 194,
+          "shared_calls": 5,
+          "shared_controls": 101,
+          "shared_inflight": 3
+        },
+        {
+          "group": 26,
+          "seconds": 2.882990135,
+          "outcome": "be8357cc80b6dc24aad0a70146b233c32904b1432b92d114af186658890f9de4",
+          "calls": 9,
+          "controls": 154,
+          "shared_calls": 1,
+          "shared_controls": 18,
+          "shared_inflight": 1
+        },
+        {
+          "group": 27,
+          "seconds": 1.297906291,
+          "outcome": "3fe80f7a10dcc4275d7247bdc46c6f5c9b46ca141c7f361ce790e93f0a08017b",
+          "calls": 11,
+          "controls": 183,
+          "shared_calls": 6,
+          "shared_controls": 126,
+          "shared_inflight": 0
+        },
+        {
+          "group": 28,
+          "seconds": 3.397088952,
+          "outcome": "72b10ee3749fe1c3ace9cb1264c2264879894399baeaa51c8d382cba7d0a7f2a",
+          "calls": 16,
+          "controls": 287,
+          "shared_calls": 3,
+          "shared_controls": 63,
+          "shared_inflight": 3
+        },
+        {
+          "group": 29,
+          "seconds": 1.764244802,
+          "outcome": "9b23bb6964072f37fa7a0548e9087f43ea648f76a83c1285343afe7b1a4bd986",
+          "calls": 13,
+          "controls": 238,
+          "shared_calls": 4,
+          "shared_controls": 91,
+          "shared_inflight": 0
+        },
+        {
+          "group": 30,
+          "seconds": 2.420653106,
+          "outcome": "e4edbc4d6cddb2289f8213c7dea276c76daec2c1ecd4cb7b1241cdc3309c49e1",
+          "calls": 13,
+          "controls": 196,
+          "shared_calls": 4,
+          "shared_controls": 81,
+          "shared_inflight": 4
+        },
+        {
+          "group": 31,
+          "seconds": 0.734795696,
+          "outcome": "267fc6adc4d01f4a76826cab8fe00c8bb3a3ab633fe891c387dfc43cbe6c9a0f",
+          "calls": 13,
+          "controls": 219,
+          "shared_calls": 9,
+          "shared_controls": 171,
+          "shared_inflight": 0
+        },
+        {
+          "group": 32,
+          "seconds": 1.368090263,
+          "outcome": "cbc50232e664288e6ec9020fa411aeaf92c926021701a00b8817f668d48ab451",
+          "calls": 9,
+          "controls": 165,
+          "shared_calls": 3,
+          "shared_controls": 55,
+          "shared_inflight": 1
+        },
+        {
+          "group": 33,
+          "seconds": 1.041675734,
+          "outcome": "3bc6763eadf0926b071aa0a49aee4656b321143e1361e3c24f3fccda49138d71",
+          "calls": 13,
+          "controls": 233,
+          "shared_calls": 8,
+          "shared_controls": 164,
+          "shared_inflight": 0
+        },
+        {
+          "group": 34,
+          "seconds": 0.321617917,
+          "outcome": "5fee1338d50e21c6952ab51fbc4ea43b9188414d626056d48db16800e16c9f28",
+          "calls": 9,
+          "controls": 189,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 35,
+          "seconds": 0.332955582,
+          "outcome": "459e3078ed60693f5083af214e1bfd0f6ce999fb71877854675e36c09968c611",
+          "calls": 8,
+          "controls": 164,
+          "shared_calls": 6,
+          "shared_controls": 130,
+          "shared_inflight": 0
+        },
+        {
+          "group": 36,
+          "seconds": 1.150562929,
+          "outcome": "a41495a8cffa6ee64841a7f11ed0f61be324b4cd9dd597064ab3612a07617b54",
+          "calls": 12,
+          "controls": 219,
+          "shared_calls": 7,
+          "shared_controls": 154,
+          "shared_inflight": 0
+        },
+        {
+          "group": 37,
+          "seconds": 0.444170783,
+          "outcome": "fb028e5c220465644e4a19ca3679310c9f7711785c63221296743b1121415c75",
+          "calls": 12,
+          "controls": 197,
+          "shared_calls": 8,
+          "shared_controls": 172,
+          "shared_inflight": 0
+        },
+        {
+          "group": 38,
+          "seconds": 0.464467295,
+          "outcome": "3407c31223e61c84dff90d62d64ff41a6ca9379bc69034de19403943afcdce1c",
+          "calls": 11,
+          "controls": 201,
+          "shared_calls": 11,
+          "shared_controls": 201,
+          "shared_inflight": 0
+        },
+        {
+          "group": 39,
+          "seconds": 0.473524871,
+          "outcome": "0c365c3344ac58f2f8660cd3e8094fd7a9deb69c31b301f1614ac0ecad314415",
+          "calls": 12,
+          "controls": 194,
+          "shared_calls": 10,
+          "shared_controls": 179,
+          "shared_inflight": 0
+        },
+        {
+          "group": 40,
+          "seconds": 1.205334607,
+          "outcome": "fccee5b1a5ceefd491b0de32f9ef4b598e0c6d5b4c18d5dfdc3dde004358efec",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 6,
+          "shared_controls": 126,
+          "shared_inflight": 0
+        },
+        {
+          "group": 41,
+          "seconds": 0.449591792,
+          "outcome": "e5c7adc47f730225aea6a6eae9edc94fcb8c6d2cbd6ad331991ba234dcfa3dcb",
+          "calls": 11,
+          "controls": 181,
+          "shared_calls": 8,
+          "shared_controls": 172,
+          "shared_inflight": 0
+        },
+        {
+          "group": 42,
+          "seconds": 1.448200919,
+          "outcome": "010d99804e1122dc96d702952020ba6659274aa3376f4bc030f974ca449d176b",
+          "calls": 14,
+          "controls": 266,
+          "shared_calls": 10,
+          "shared_controls": 192,
+          "shared_inflight": 0
+        },
+        {
+          "group": 43,
+          "seconds": 0.429611179,
+          "outcome": "c7de7ac712fe8df2d2d991d8e97d7f3be0162a81ff6681633e4da857b711fc5f",
+          "calls": 10,
+          "controls": 176,
+          "shared_calls": 9,
+          "shared_controls": 174,
+          "shared_inflight": 0
+        },
+        {
+          "group": 44,
+          "seconds": 0.535779319,
+          "outcome": "0c3d08178922659e6cf1dc35151310ae4cffd095eea8f323064015f090b8352d",
+          "calls": 7,
+          "controls": 142,
+          "shared_calls": 5,
+          "shared_controls": 110,
+          "shared_inflight": 0
+        },
+        {
+          "group": 45,
+          "seconds": 0.847407004,
+          "outcome": "78f3351cef2ea057e9c49f325d171f239c0faea5032b19862fdf163225e55ac0",
+          "calls": 10,
+          "controls": 171,
+          "shared_calls": 4,
+          "shared_controls": 84,
+          "shared_inflight": 0
+        },
+        {
+          "group": 46,
+          "seconds": 1.689746337,
+          "outcome": "c85bcc4db13e553057cbbe089f52d2f226b1179f3a3d9c2f824492460f4ff50c",
+          "calls": 12,
+          "controls": 223,
+          "shared_calls": 5,
+          "shared_controls": 110,
+          "shared_inflight": 0
+        },
+        {
+          "group": 47,
+          "seconds": 0.647688563,
+          "outcome": "325e5c592d50edbb2a7e6e064866ae9f97f77899ebd7a0725ee5363da4a1cb95",
+          "calls": 8,
+          "controls": 164,
+          "shared_calls": 6,
+          "shared_controls": 130,
+          "shared_inflight": 0
+        },
+        {
+          "group": 48,
+          "seconds": 0.556188998,
+          "outcome": "44056bdcbd19a4783f8c49d14079af5963a904ad9165be3958bd58993b8076d5",
+          "calls": 9,
+          "controls": 175,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 49,
+          "seconds": 1.425917597,
+          "outcome": "5cbe8c4519f665ae43a2a5b5d3895b34c08ba71b7972afc06c6e76bae696cf81",
+          "calls": 12,
+          "controls": 221,
+          "shared_calls": 7,
+          "shared_controls": 146,
+          "shared_inflight": 0
+        },
+        {
+          "group": 50,
+          "seconds": 0.588659487,
+          "outcome": "4a15797c4df41208a2000297144f9ebeb04ce40f9aeda04d3dc2567017456566",
+          "calls": 6,
+          "controls": 122,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 0
+        },
+        {
+          "group": 51,
+          "seconds": 0.777595123,
+          "outcome": "d6646e032872fb567abdf6963507acb16498f6522beb9dc24a5debfc01bedd19",
+          "calls": 11,
+          "controls": 200,
+          "shared_calls": 8,
+          "shared_controls": 152,
+          "shared_inflight": 0
+        },
+        {
+          "group": 52,
+          "seconds": 1.803552337,
+          "outcome": "238eeb0061fd55b3cbfd7907ba9c24f8adf2c7e8fd9d88b7b38bd9dcb11f4cb8",
+          "calls": 12,
+          "controls": 231,
+          "shared_calls": 5,
+          "shared_controls": 110,
+          "shared_inflight": 0
+        },
+        {
+          "group": 53,
+          "seconds": 1.113550457,
+          "outcome": "c713cb88c760fd83244ad536f7f55725390c3aed4ffb139db9400b33d3236e16",
+          "calls": 10,
+          "controls": 210,
+          "shared_calls": 5,
+          "shared_controls": 120,
+          "shared_inflight": 0
+        },
+        {
+          "group": 54,
+          "seconds": 0.653666742,
+          "outcome": "e5ea53ffd815f972293771a0d4a823264898a8054d44fcb8ad799a0bdf76a924",
+          "calls": 9,
+          "controls": 175,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 55,
+          "seconds": 0.778035251,
+          "outcome": "a4f68a76f078fca2cbc47835ed82cd9c4723a2390578dac43db7b8a450493d28",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 56,
+          "seconds": 0.461308966,
+          "outcome": "7c300ef963cc49e2ca5d6617ab6fe21dd034bc7b6c238ab15a3dab9fd93a2b0c",
+          "calls": 9,
+          "controls": 177,
+          "shared_calls": 7,
+          "shared_controls": 147,
+          "shared_inflight": 0
+        },
+        {
+          "group": 57,
+          "seconds": 0.721972739,
+          "outcome": "82d7740e43c4d1b07450beaa79501b703256de0650223fe81d8102f295df769d",
+          "calls": 8,
+          "controls": 137,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 0
+        },
+        {
+          "group": 58,
+          "seconds": 0.822918963,
+          "outcome": "cea3634bac6ce3e2fd121200f5ed7ecf05b73f1d89da30c93b4ab8f36028ccba",
+          "calls": 10,
+          "controls": 166,
+          "shared_calls": 7,
+          "shared_controls": 155,
+          "shared_inflight": 0
+        },
+        {
+          "group": 59,
+          "seconds": 0.677300545,
+          "outcome": "2e2ab8458e0f0c4cecfebf04bae348eed4eabaac94ea70873077fa162b745377",
+          "calls": 11,
+          "controls": 183,
+          "shared_calls": 9,
+          "shared_controls": 181,
+          "shared_inflight": 0
+        }
+      ]
+    },
+    {
+      "trial": 1,
+      "mode": "direct",
+      "seconds": 100.42137450400003,
+      "episodes_s": 1.7924470849861764,
+      "latency_s": {
+        "p50": 1.49875,
+        "p95": 2.71598,
+        "p99": 3.29513
+      },
+      "resets": {
+        "bytes": 325715,
+        "hits": 132,
+        "misses": 16,
+        "coalesced": 32,
+        "evicted": 0
+      },
+      "transitions": null,
+      "calls": 636,
+      "controls": 11472,
+      "shared_calls": 0,
+      "shared_controls": 0,
+      "shared_inflight": 0,
+      "records": [
+        {
+          "group": 0,
+          "seconds": 2.643169107,
+          "outcome": "b16db70218372c92acf37e587318898c9621800fba1f70a5485d52feb536a440",
+          "calls": 13,
+          "controls": 197,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 1,
+          "seconds": 1.629366316,
+          "outcome": "40537d520e9d1a770859e02b87b1606fb553e5ec916f83059cf433f2e2db4b6c",
+          "calls": 12,
+          "controls": 198,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 2,
+          "seconds": 2.924177476,
+          "outcome": "96c623c661cedbfde29c6d1b711026b38a4575fb99b599f9e18eff3fe3e85ce0",
+          "calls": 14,
+          "controls": 229,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 3,
+          "seconds": 1.289042277,
+          "outcome": "30d4796bdac58f437162a18af0c47a0925d6efdea4086415df5baf2554a03622",
+          "calls": 8,
+          "controls": 171,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 4,
+          "seconds": 2.427548666,
+          "outcome": "41b777f75cf64514869f3856129e1d68be270a138624976d8bfb71f0f1666124",
+          "calls": 12,
+          "controls": 192,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 5,
+          "seconds": 1.592248819,
+          "outcome": "431a6565a09a204b975e8fc16741b201e0293675e86a1ab54e6ee169d2c113e4",
+          "calls": 12,
+          "controls": 201,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 6,
+          "seconds": 2.715981581,
+          "outcome": "646fd3dcb24b6d8879f5b7be1eed500f746e0b764c3d2e38ccb345db1ba64d14",
+          "calls": 13,
+          "controls": 224,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 7,
+          "seconds": 0.984798941,
+          "outcome": "d3a25c8d5904c1ddfc423e7b96c38f47f1dd367289fe73c663d8087d563f6e4d",
+          "calls": 10,
+          "controls": 148,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 8,
+          "seconds": 2.559742411,
+          "outcome": "c069ed1eb5669c49f1da45ba1aec0b6e97969d5617b7da20e62cd0df240236aa",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 9,
+          "seconds": 2.538027994,
+          "outcome": "6134210b98cad4f79574a96191de421c8437a11a0468054df58b65d3d7971639",
+          "calls": 9,
+          "controls": 161,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 10,
+          "seconds": 2.738322609,
+          "outcome": "677b850be80fa03dbf6d3654de0551b15974084c30f7e568aa8df5412d3f7223",
+          "calls": 14,
+          "controls": 234,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 11,
+          "seconds": 1.584165063,
+          "outcome": "d5c8b6137ba2243895baa2fa6f15560adbafd4748d5046e1479283954086bd09",
+          "calls": 10,
+          "controls": 154,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 12,
+          "seconds": 2.03266751,
+          "outcome": "6f36dbf968e826aed5b5e0dfee44d974d29ae756abe5c7d2a60d6ca2c7795308",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 13,
+          "seconds": 1.940702309,
+          "outcome": "682349a644663f72b29a280962d349cd1f5335a1d036c0c6dcca5d04baad7784",
+          "calls": 8,
+          "controls": 157,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 14,
+          "seconds": 1.98211548,
+          "outcome": "a650cca78e9fbb75f90414d3b9c357786529126f42f4a419b36beac31d8e509e",
+          "calls": 9,
+          "controls": 189,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 15,
+          "seconds": 1.98365417,
+          "outcome": "bf4af1760aae89221f7916087ace92c35960f37c45acf662487cfb81eb0c485c",
+          "calls": 9,
+          "controls": 182,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 16,
+          "seconds": 2.246288842,
+          "outcome": "6c924c14ed0670f30499ae7d9e6cfcb11d88e3ce1bb4553fbfd43cf2fda4a6ce",
+          "calls": 9,
+          "controls": 172,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 17,
+          "seconds": 1.272515711,
+          "outcome": "fc22b465ccb045bf8f5517536d132baa986f93204ae62c4995a4f7c80a881c4f",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 18,
+          "seconds": 2.143166088,
+          "outcome": "a4fc217d822392c64116aba744b256adc235c8152617cf465b2e10e1e52987d1",
+          "calls": 10,
+          "controls": 182,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 19,
+          "seconds": 1.311954964,
+          "outcome": "c7c50cc57f45feb6de22205f36f8ac8717726233115a7d71cc0ee2e0aa8da7f6",
+          "calls": 10,
+          "controls": 182,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 20,
+          "seconds": 2.694211612,
+          "outcome": "21f21c3cdf642c4e5445cae6116577454200b707c20c6a6d002ed32cc191c106",
+          "calls": 12,
+          "controls": 220,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 21,
+          "seconds": 1.74670182,
+          "outcome": "be6b0fb3372d44942a38d94534c5ab950a6c22370d1c5d35e4f9ee95f0e69da1",
+          "calls": 11,
+          "controls": 227,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 22,
+          "seconds": 1.95026033,
+          "outcome": "a4f68a76f078fca2cbc47835ed82cd9c4723a2390578dac43db7b8a450493d28",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 23,
+          "seconds": 1.482717496,
+          "outcome": "66a17aa6b8d09ec2fd907422ebf0564db501d35e4ebb89b79e7f9687da6bca24",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 24,
+          "seconds": 2.346652757,
+          "outcome": "834c60049c6fffe21212266b989fec7d8d65cb694f771e6ae4c7a1400b785859",
+          "calls": 11,
+          "controls": 200,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 25,
+          "seconds": 1.498752035,
+          "outcome": "d42a1c374156bdf53a98698f160c7c4f5a18de7b2a544e02022c82516d766634",
+          "calls": 11,
+          "controls": 194,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 26,
+          "seconds": 2.318719997,
+          "outcome": "be8357cc80b6dc24aad0a70146b233c32904b1432b92d114af186658890f9de4",
+          "calls": 9,
+          "controls": 154,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 27,
+          "seconds": 1.623122314,
+          "outcome": "3fe80f7a10dcc4275d7247bdc46c6f5c9b46ca141c7f361ce790e93f0a08017b",
+          "calls": 11,
+          "controls": 183,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 28,
+          "seconds": 3.295134433,
+          "outcome": "72b10ee3749fe1c3ace9cb1264c2264879894399baeaa51c8d382cba7d0a7f2a",
+          "calls": 16,
+          "controls": 287,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 29,
+          "seconds": 1.712442324,
+          "outcome": "9b23bb6964072f37fa7a0548e9087f43ea648f76a83c1285343afe7b1a4bd986",
+          "calls": 13,
+          "controls": 238,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 30,
+          "seconds": 2.274244167,
+          "outcome": "e4edbc4d6cddb2289f8213c7dea276c76daec2c1ecd4cb7b1241cdc3309c49e1",
+          "calls": 13,
+          "controls": 196,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 31,
+          "seconds": 1.440789585,
+          "outcome": "267fc6adc4d01f4a76826cab8fe00c8bb3a3ab633fe891c387dfc43cbe6c9a0f",
+          "calls": 13,
+          "controls": 219,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 32,
+          "seconds": 1.418153672,
+          "outcome": "cbc50232e664288e6ec9020fa411aeaf92c926021701a00b8817f668d48ab451",
+          "calls": 9,
+          "controls": 165,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 33,
+          "seconds": 1.782554081,
+          "outcome": "3bc6763eadf0926b071aa0a49aee4656b321143e1361e3c24f3fccda49138d71",
+          "calls": 13,
+          "controls": 233,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 34,
+          "seconds": 1.129100042,
+          "outcome": "5fee1338d50e21c6952ab51fbc4ea43b9188414d626056d48db16800e16c9f28",
+          "calls": 9,
+          "controls": 189,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 35,
+          "seconds": 1.069833705,
+          "outcome": "459e3078ed60693f5083af214e1bfd0f6ce999fb71877854675e36c09968c611",
+          "calls": 8,
+          "controls": 164,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 36,
+          "seconds": 1.696737824,
+          "outcome": "a41495a8cffa6ee64841a7f11ed0f61be324b4cd9dd597064ab3612a07617b54",
+          "calls": 12,
+          "controls": 219,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 37,
+          "seconds": 1.254965005,
+          "outcome": "fb028e5c220465644e4a19ca3679310c9f7711785c63221296743b1121415c75",
+          "calls": 12,
+          "controls": 197,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 38,
+          "seconds": 1.154257504,
+          "outcome": "3407c31223e61c84dff90d62d64ff41a6ca9379bc69034de19403943afcdce1c",
+          "calls": 11,
+          "controls": 201,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 39,
+          "seconds": 1.288350239,
+          "outcome": "0c365c3344ac58f2f8660cd3e8094fd7a9deb69c31b301f1614ac0ecad314415",
+          "calls": 12,
+          "controls": 194,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 40,
+          "seconds": 1.209379385,
+          "outcome": "fccee5b1a5ceefd491b0de32f9ef4b598e0c6d5b4c18d5dfdc3dde004358efec",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 41,
+          "seconds": 1.242121791,
+          "outcome": "e5c7adc47f730225aea6a6eae9edc94fcb8c6d2cbd6ad331991ba234dcfa3dcb",
+          "calls": 11,
+          "controls": 181,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 42,
+          "seconds": 1.759008966,
+          "outcome": "010d99804e1122dc96d702952020ba6659274aa3376f4bc030f974ca449d176b",
+          "calls": 14,
+          "controls": 266,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 43,
+          "seconds": 1.187064797,
+          "outcome": "c7de7ac712fe8df2d2d991d8e97d7f3be0162a81ff6681633e4da857b711fc5f",
+          "calls": 10,
+          "controls": 176,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 44,
+          "seconds": 0.987703207,
+          "outcome": "0c3d08178922659e6cf1dc35151310ae4cffd095eea8f323064015f090b8352d",
+          "calls": 7,
+          "controls": 142,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 45,
+          "seconds": 1.038667735,
+          "outcome": "78f3351cef2ea057e9c49f325d171f239c0faea5032b19862fdf163225e55ac0",
+          "calls": 10,
+          "controls": 171,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 46,
+          "seconds": 1.477117593,
+          "outcome": "c85bcc4db13e553057cbbe089f52d2f226b1179f3a3d9c2f824492460f4ff50c",
+          "calls": 12,
+          "controls": 223,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 47,
+          "seconds": 1.024752629,
+          "outcome": "325e5c592d50edbb2a7e6e064866ae9f97f77899ebd7a0725ee5363da4a1cb95",
+          "calls": 8,
+          "controls": 164,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 48,
+          "seconds": 1.07549288,
+          "outcome": "44056bdcbd19a4783f8c49d14079af5963a904ad9165be3958bd58993b8076d5",
+          "calls": 9,
+          "controls": 175,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 49,
+          "seconds": 1.884990231,
+          "outcome": "5cbe8c4519f665ae43a2a5b5d3895b34c08ba71b7972afc06c6e76bae696cf81",
+          "calls": 12,
+          "controls": 221,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 50,
+          "seconds": 1.021589035,
+          "outcome": "4a15797c4df41208a2000297144f9ebeb04ce40f9aeda04d3dc2567017456566",
+          "calls": 6,
+          "controls": 122,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 51,
+          "seconds": 1.303994674,
+          "outcome": "d6646e032872fb567abdf6963507acb16498f6522beb9dc24a5debfc01bedd19",
+          "calls": 11,
+          "controls": 200,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 52,
+          "seconds": 1.597258799,
+          "outcome": "238eeb0061fd55b3cbfd7907ba9c24f8adf2c7e8fd9d88b7b38bd9dcb11f4cb8",
+          "calls": 12,
+          "controls": 231,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 53,
+          "seconds": 1.410677149,
+          "outcome": "c713cb88c760fd83244ad536f7f55725390c3aed4ffb139db9400b33d3236e16",
+          "calls": 10,
+          "controls": 210,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 54,
+          "seconds": 1.003002613,
+          "outcome": "e5ea53ffd815f972293771a0d4a823264898a8054d44fcb8ad799a0bdf76a924",
+          "calls": 9,
+          "controls": 175,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 55,
+          "seconds": 1.089689645,
+          "outcome": "a4f68a76f078fca2cbc47835ed82cd9c4723a2390578dac43db7b8a450493d28",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 56,
+          "seconds": 1.004804142,
+          "outcome": "7c300ef963cc49e2ca5d6617ab6fe21dd034bc7b6c238ab15a3dab9fd93a2b0c",
+          "calls": 9,
+          "controls": 177,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 57,
+          "seconds": 1.071190206,
+          "outcome": "82d7740e43c4d1b07450beaa79501b703256de0650223fe81d8102f295df769d",
+          "calls": 8,
+          "controls": 137,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 58,
+          "seconds": 1.148912123,
+          "outcome": "cea3634bac6ce3e2fd121200f5ed7ecf05b73f1d89da30c93b4ab8f36028ccba",
+          "calls": 10,
+          "controls": 166,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 59,
+          "seconds": 1.166599628,
+          "outcome": "2e2ab8458e0f0c4cecfebf04bae348eed4eabaac94ea70873077fa162b745377",
+          "calls": 11,
+          "controls": 183,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        }
+      ]
+    },
+    {
+      "trial": 1,
+      "mode": "reuse",
+      "seconds": 80.30631417499997,
+      "episodes_s": 2.2414177745445016,
+      "latency_s": {
+        "p50": 1.21717,
+        "p95": 2.73034,
+        "p99": 3.25079
+      },
+      "resets": {
+        "bytes": 325715,
+        "hits": 132,
+        "misses": 16,
+        "coalesced": 32,
+        "evicted": 0
+      },
+      "transitions": {
+        "bytes": 4497383,
+        "hits": 324,
+        "misses": 244,
+        "coalesced": 68,
+        "evicted": 0
+      },
+      "calls": 636,
+      "controls": 11472,
+      "shared_calls": 311,
+      "shared_controls": 6552,
+      "shared_inflight": 56,
+      "records": [
+        {
+          "group": 0,
+          "seconds": 2.68359505,
+          "outcome": "b16db70218372c92acf37e587318898c9621800fba1f70a5485d52feb536a440",
+          "calls": 13,
+          "controls": 197,
+          "shared_calls": 1,
+          "shared_controls": 18,
+          "shared_inflight": 1
+        },
+        {
+          "group": 1,
+          "seconds": 0.621444556,
+          "outcome": "40537d520e9d1a770859e02b87b1606fb553e5ec916f83059cf433f2e2db4b6c",
+          "calls": 12,
+          "controls": 198,
+          "shared_calls": 9,
+          "shared_controls": 189,
+          "shared_inflight": 0
+        },
+        {
+          "group": 2,
+          "seconds": 2.730341784,
+          "outcome": "96c623c661cedbfde29c6d1b711026b38a4575fb99b599f9e18eff3fe3e85ce0",
+          "calls": 14,
+          "controls": 229,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 3,
+          "seconds": 0.715594341,
+          "outcome": "30d4796bdac58f437162a18af0c47a0925d6efdea4086415df5baf2554a03622",
+          "calls": 8,
+          "controls": 171,
+          "shared_calls": 5,
+          "shared_controls": 120,
+          "shared_inflight": 0
+        },
+        {
+          "group": 4,
+          "seconds": 2.230372291,
+          "outcome": "41b777f75cf64514869f3856129e1d68be270a138624976d8bfb71f0f1666124",
+          "calls": 12,
+          "controls": 192,
+          "shared_calls": 6,
+          "shared_controls": 126,
+          "shared_inflight": 6
+        },
+        {
+          "group": 5,
+          "seconds": 1.494967823,
+          "outcome": "431a6565a09a204b975e8fc16741b201e0293675e86a1ab54e6ee169d2c113e4",
+          "calls": 12,
+          "controls": 201,
+          "shared_calls": 6,
+          "shared_controls": 126,
+          "shared_inflight": 0
+        },
+        {
+          "group": 6,
+          "seconds": 2.412013023,
+          "outcome": "646fd3dcb24b6d8879f5b7be1eed500f746e0b764c3d2e38ccb345db1ba64d14",
+          "calls": 13,
+          "controls": 224,
+          "shared_calls": 8,
+          "shared_controls": 146,
+          "shared_inflight": 8
+        },
+        {
+          "group": 7,
+          "seconds": 1.143163976,
+          "outcome": "d3a25c8d5904c1ddfc423e7b96c38f47f1dd367289fe73c663d8087d563f6e4d",
+          "calls": 10,
+          "controls": 148,
+          "shared_calls": 1,
+          "shared_controls": 28,
+          "shared_inflight": 1
+        },
+        {
+          "group": 8,
+          "seconds": 2.660349903,
+          "outcome": "c069ed1eb5669c49f1da45ba1aec0b6e97969d5617b7da20e62cd0df240236aa",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 3,
+          "shared_controls": 63,
+          "shared_inflight": 3
+        },
+        {
+          "group": 9,
+          "seconds": 1.765540076,
+          "outcome": "6134210b98cad4f79574a96191de421c8437a11a0468054df58b65d3d7971639",
+          "calls": 9,
+          "controls": 161,
+          "shared_calls": 4,
+          "shared_controls": 83,
+          "shared_inflight": 0
+        },
+        {
+          "group": 10,
+          "seconds": 2.855021759,
+          "outcome": "677b850be80fa03dbf6d3654de0551b15974084c30f7e568aa8df5412d3f7223",
+          "calls": 14,
+          "controls": 234,
+          "shared_calls": 5,
+          "shared_controls": 91,
+          "shared_inflight": 5
+        },
+        {
+          "group": 11,
+          "seconds": 1.193593011,
+          "outcome": "d5c8b6137ba2243895baa2fa6f15560adbafd4748d5046e1479283954086bd09",
+          "calls": 10,
+          "controls": 154,
+          "shared_calls": 4,
+          "shared_controls": 73,
+          "shared_inflight": 0
+        },
+        {
+          "group": 12,
+          "seconds": 2.59245236,
+          "outcome": "6f36dbf968e826aed5b5e0dfee44d974d29ae756abe5c7d2a60d6ca2c7795308",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 4
+        },
+        {
+          "group": 13,
+          "seconds": 1.892066158,
+          "outcome": "682349a644663f72b29a280962d349cd1f5335a1d036c0c6dcca5d04baad7784",
+          "calls": 8,
+          "controls": 157,
+          "shared_calls": 2,
+          "shared_controls": 56,
+          "shared_inflight": 2
+        },
+        {
+          "group": 14,
+          "seconds": 2.17841888,
+          "outcome": "a650cca78e9fbb75f90414d3b9c357786529126f42f4a419b36beac31d8e509e",
+          "calls": 9,
+          "controls": 189,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 4
+        },
+        {
+          "group": 15,
+          "seconds": 1.989551195,
+          "outcome": "bf4af1760aae89221f7916087ace92c35960f37c45acf662487cfb81eb0c485c",
+          "calls": 9,
+          "controls": 182,
+          "shared_calls": 3,
+          "shared_controls": 64,
+          "shared_inflight": 0
+        },
+        {
+          "group": 16,
+          "seconds": 2.270016792,
+          "outcome": "6c924c14ed0670f30499ae7d9e6cfcb11d88e3ce1bb4553fbfd43cf2fda4a6ce",
+          "calls": 9,
+          "controls": 172,
+          "shared_calls": 0,
+          "shared_controls": 0,
+          "shared_inflight": 0
+        },
+        {
+          "group": 17,
+          "seconds": 0.614651746,
+          "outcome": "fc22b465ccb045bf8f5517536d132baa986f93204ae62c4995a4f7c80a881c4f",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 18,
+          "seconds": 2.388843044,
+          "outcome": "a4fc217d822392c64116aba744b256adc235c8152617cf465b2e10e1e52987d1",
+          "calls": 10,
+          "controls": 182,
+          "shared_calls": 2,
+          "shared_controls": 46,
+          "shared_inflight": 2
+        },
+        {
+          "group": 19,
+          "seconds": 1.386385961,
+          "outcome": "c7c50cc57f45feb6de22205f36f8ac8717726233115a7d71cc0ee2e0aa8da7f6",
+          "calls": 10,
+          "controls": 182,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 0
+        },
+        {
+          "group": 20,
+          "seconds": 2.611392971,
+          "outcome": "21f21c3cdf642c4e5445cae6116577454200b707c20c6a6d002ed32cc191c106",
+          "calls": 12,
+          "controls": 220,
+          "shared_calls": 1,
+          "shared_controls": 18,
+          "shared_inflight": 1
+        },
+        {
+          "group": 21,
+          "seconds": 1.653525834,
+          "outcome": "be6b0fb3372d44942a38d94534c5ab950a6c22370d1c5d35e4f9ee95f0e69da1",
+          "calls": 11,
+          "controls": 227,
+          "shared_calls": 5,
+          "shared_controls": 120,
+          "shared_inflight": 0
+        },
+        {
+          "group": 22,
+          "seconds": 2.374562537,
+          "outcome": "a4f68a76f078fca2cbc47835ed82cd9c4723a2390578dac43db7b8a450493d28",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 4
+        },
+        {
+          "group": 23,
+          "seconds": 1.605953185,
+          "outcome": "66a17aa6b8d09ec2fd907422ebf0564db501d35e4ebb89b79e7f9687da6bca24",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 3,
+          "shared_controls": 64,
+          "shared_inflight": 0
+        },
+        {
+          "group": 24,
+          "seconds": 2.501478231,
+          "outcome": "834c60049c6fffe21212266b989fec7d8d65cb694f771e6ae4c7a1400b785859",
+          "calls": 11,
+          "controls": 200,
+          "shared_calls": 3,
+          "shared_controls": 64,
+          "shared_inflight": 3
+        },
+        {
+          "group": 25,
+          "seconds": 1.357043592,
+          "outcome": "d42a1c374156bdf53a98698f160c7c4f5a18de7b2a544e02022c82516d766634",
+          "calls": 11,
+          "controls": 194,
+          "shared_calls": 5,
+          "shared_controls": 101,
+          "shared_inflight": 3
+        },
+        {
+          "group": 26,
+          "seconds": 2.303015929,
+          "outcome": "be8357cc80b6dc24aad0a70146b233c32904b1432b92d114af186658890f9de4",
+          "calls": 9,
+          "controls": 154,
+          "shared_calls": 1,
+          "shared_controls": 18,
+          "shared_inflight": 1
+        },
+        {
+          "group": 27,
+          "seconds": 1.042427483,
+          "outcome": "3fe80f7a10dcc4275d7247bdc46c6f5c9b46ca141c7f361ce790e93f0a08017b",
+          "calls": 11,
+          "controls": 183,
+          "shared_calls": 6,
+          "shared_controls": 126,
+          "shared_inflight": 0
+        },
+        {
+          "group": 28,
+          "seconds": 3.250792176,
+          "outcome": "72b10ee3749fe1c3ace9cb1264c2264879894399baeaa51c8d382cba7d0a7f2a",
+          "calls": 16,
+          "controls": 287,
+          "shared_calls": 3,
+          "shared_controls": 63,
+          "shared_inflight": 3
+        },
+        {
+          "group": 29,
+          "seconds": 1.542622774,
+          "outcome": "9b23bb6964072f37fa7a0548e9087f43ea648f76a83c1285343afe7b1a4bd986",
+          "calls": 13,
+          "controls": 238,
+          "shared_calls": 4,
+          "shared_controls": 91,
+          "shared_inflight": 0
+        },
+        {
+          "group": 30,
+          "seconds": 3.175548621,
+          "outcome": "e4edbc4d6cddb2289f8213c7dea276c76daec2c1ecd4cb7b1241cdc3309c49e1",
+          "calls": 13,
+          "controls": 196,
+          "shared_calls": 4,
+          "shared_controls": 81,
+          "shared_inflight": 4
+        },
+        {
+          "group": 31,
+          "seconds": 0.839591162,
+          "outcome": "267fc6adc4d01f4a76826cab8fe00c8bb3a3ab633fe891c387dfc43cbe6c9a0f",
+          "calls": 13,
+          "controls": 219,
+          "shared_calls": 9,
+          "shared_controls": 171,
+          "shared_inflight": 0
+        },
+        {
+          "group": 32,
+          "seconds": 1.439869676,
+          "outcome": "cbc50232e664288e6ec9020fa411aeaf92c926021701a00b8817f668d48ab451",
+          "calls": 9,
+          "controls": 165,
+          "shared_calls": 3,
+          "shared_controls": 55,
+          "shared_inflight": 1
+        },
+        {
+          "group": 33,
+          "seconds": 1.229485686,
+          "outcome": "3bc6763eadf0926b071aa0a49aee4656b321143e1361e3c24f3fccda49138d71",
+          "calls": 13,
+          "controls": 233,
+          "shared_calls": 8,
+          "shared_controls": 164,
+          "shared_inflight": 0
+        },
+        {
+          "group": 34,
+          "seconds": 0.402439639,
+          "outcome": "5fee1338d50e21c6952ab51fbc4ea43b9188414d626056d48db16800e16c9f28",
+          "calls": 9,
+          "controls": 189,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 35,
+          "seconds": 0.415191079,
+          "outcome": "459e3078ed60693f5083af214e1bfd0f6ce999fb71877854675e36c09968c611",
+          "calls": 8,
+          "controls": 164,
+          "shared_calls": 6,
+          "shared_controls": 130,
+          "shared_inflight": 0
+        },
+        {
+          "group": 36,
+          "seconds": 1.21716841,
+          "outcome": "a41495a8cffa6ee64841a7f11ed0f61be324b4cd9dd597064ab3612a07617b54",
+          "calls": 12,
+          "controls": 219,
+          "shared_calls": 7,
+          "shared_controls": 154,
+          "shared_inflight": 0
+        },
+        {
+          "group": 37,
+          "seconds": 0.529569579,
+          "outcome": "fb028e5c220465644e4a19ca3679310c9f7711785c63221296743b1121415c75",
+          "calls": 12,
+          "controls": 197,
+          "shared_calls": 8,
+          "shared_controls": 172,
+          "shared_inflight": 0
+        },
+        {
+          "group": 38,
+          "seconds": 0.148307113,
+          "outcome": "3407c31223e61c84dff90d62d64ff41a6ca9379bc69034de19403943afcdce1c",
+          "calls": 11,
+          "controls": 201,
+          "shared_calls": 11,
+          "shared_controls": 201,
+          "shared_inflight": 0
+        },
+        {
+          "group": 39,
+          "seconds": 0.539278051,
+          "outcome": "0c365c3344ac58f2f8660cd3e8094fd7a9deb69c31b301f1614ac0ecad314415",
+          "calls": 12,
+          "controls": 194,
+          "shared_calls": 10,
+          "shared_controls": 179,
+          "shared_inflight": 0
+        },
+        {
+          "group": 40,
+          "seconds": 1.229082007,
+          "outcome": "fccee5b1a5ceefd491b0de32f9ef4b598e0c6d5b4c18d5dfdc3dde004358efec",
+          "calls": 11,
+          "controls": 185,
+          "shared_calls": 6,
+          "shared_controls": 126,
+          "shared_inflight": 0
+        },
+        {
+          "group": 41,
+          "seconds": 0.262026861,
+          "outcome": "e5c7adc47f730225aea6a6eae9edc94fcb8c6d2cbd6ad331991ba234dcfa3dcb",
+          "calls": 11,
+          "controls": 181,
+          "shared_calls": 8,
+          "shared_controls": 172,
+          "shared_inflight": 0
+        },
+        {
+          "group": 42,
+          "seconds": 1.093830203,
+          "outcome": "010d99804e1122dc96d702952020ba6659274aa3376f4bc030f974ca449d176b",
+          "calls": 14,
+          "controls": 266,
+          "shared_calls": 10,
+          "shared_controls": 192,
+          "shared_inflight": 0
+        },
+        {
+          "group": 43,
+          "seconds": 0.233997544,
+          "outcome": "c7de7ac712fe8df2d2d991d8e97d7f3be0162a81ff6681633e4da857b711fc5f",
+          "calls": 10,
+          "controls": 176,
+          "shared_calls": 9,
+          "shared_controls": 174,
+          "shared_inflight": 0
+        },
+        {
+          "group": 44,
+          "seconds": 0.315085766,
+          "outcome": "0c3d08178922659e6cf1dc35151310ae4cffd095eea8f323064015f090b8352d",
+          "calls": 7,
+          "controls": 142,
+          "shared_calls": 5,
+          "shared_controls": 110,
+          "shared_inflight": 0
+        },
+        {
+          "group": 45,
+          "seconds": 0.722920748,
+          "outcome": "78f3351cef2ea057e9c49f325d171f239c0faea5032b19862fdf163225e55ac0",
+          "calls": 10,
+          "controls": 171,
+          "shared_calls": 4,
+          "shared_controls": 84,
+          "shared_inflight": 0
+        },
+        {
+          "group": 46,
+          "seconds": 1.277764762,
+          "outcome": "c85bcc4db13e553057cbbe089f52d2f226b1179f3a3d9c2f824492460f4ff50c",
+          "calls": 12,
+          "controls": 223,
+          "shared_calls": 5,
+          "shared_controls": 110,
+          "shared_inflight": 0
+        },
+        {
+          "group": 47,
+          "seconds": 0.433105888,
+          "outcome": "325e5c592d50edbb2a7e6e064866ae9f97f77899ebd7a0725ee5363da4a1cb95",
+          "calls": 8,
+          "controls": 164,
+          "shared_calls": 6,
+          "shared_controls": 130,
+          "shared_inflight": 0
+        },
+        {
+          "group": 48,
+          "seconds": 0.381662905,
+          "outcome": "44056bdcbd19a4783f8c49d14079af5963a904ad9165be3958bd58993b8076d5",
+          "calls": 9,
+          "controls": 175,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 49,
+          "seconds": 1.046649221,
+          "outcome": "5cbe8c4519f665ae43a2a5b5d3895b34c08ba71b7972afc06c6e76bae696cf81",
+          "calls": 12,
+          "controls": 221,
+          "shared_calls": 7,
+          "shared_controls": 146,
+          "shared_inflight": 0
+        },
+        {
+          "group": 50,
+          "seconds": 0.366982385,
+          "outcome": "4a15797c4df41208a2000297144f9ebeb04ce40f9aeda04d3dc2567017456566",
+          "calls": 6,
+          "controls": 122,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 0
+        },
+        {
+          "group": 51,
+          "seconds": 0.468985528,
+          "outcome": "d6646e032872fb567abdf6963507acb16498f6522beb9dc24a5debfc01bedd19",
+          "calls": 11,
+          "controls": 200,
+          "shared_calls": 8,
+          "shared_controls": 152,
+          "shared_inflight": 0
+        },
+        {
+          "group": 52,
+          "seconds": 1.348434373,
+          "outcome": "238eeb0061fd55b3cbfd7907ba9c24f8adf2c7e8fd9d88b7b38bd9dcb11f4cb8",
+          "calls": 12,
+          "controls": 231,
+          "shared_calls": 5,
+          "shared_controls": 110,
+          "shared_inflight": 0
+        },
+        {
+          "group": 53,
+          "seconds": 0.943343599,
+          "outcome": "c713cb88c760fd83244ad536f7f55725390c3aed4ffb139db9400b33d3236e16",
+          "calls": 10,
+          "controls": 210,
+          "shared_calls": 5,
+          "shared_controls": 120,
+          "shared_inflight": 0
+        },
+        {
+          "group": 54,
+          "seconds": 0.319469946,
+          "outcome": "e5ea53ffd815f972293771a0d4a823264898a8054d44fcb8ad799a0bdf76a924",
+          "calls": 9,
+          "controls": 175,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 55,
+          "seconds": 0.525830675,
+          "outcome": "a4f68a76f078fca2cbc47835ed82cd9c4723a2390578dac43db7b8a450493d28",
+          "calls": 9,
+          "controls": 186,
+          "shared_calls": 6,
+          "shared_controls": 138,
+          "shared_inflight": 0
+        },
+        {
+          "group": 56,
+          "seconds": 0.308747157,
+          "outcome": "7c300ef963cc49e2ca5d6617ab6fe21dd034bc7b6c238ab15a3dab9fd93a2b0c",
+          "calls": 9,
+          "controls": 177,
+          "shared_calls": 7,
+          "shared_controls": 147,
+          "shared_inflight": 0
+        },
+        {
+          "group": 57,
+          "seconds": 0.484444525,
+          "outcome": "82d7740e43c4d1b07450beaa79501b703256de0650223fe81d8102f295df769d",
+          "calls": 8,
+          "controls": 137,
+          "shared_calls": 4,
+          "shared_controls": 92,
+          "shared_inflight": 0
+        },
+        {
+          "group": 58,
+          "seconds": 0.286848612,
+          "outcome": "cea3634bac6ce3e2fd121200f5ed7ecf05b73f1d89da30c93b4ab8f36028ccba",
+          "calls": 10,
+          "controls": 166,
+          "shared_calls": 7,
+          "shared_controls": 155,
+          "shared_inflight": 0
+        },
+        {
+          "group": 59,
+          "seconds": 0.259454013,
+          "outcome": "2e2ab8458e0f0c4cecfebf04bae348eed4eabaac94ea70873077fa162b745377",
+          "calls": 11,
+          "controls": 183,
+          "shared_calls": 9,
+          "shared_controls": 181,
+          "shared_inflight": 0
+        }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 <p align="center">
   | <a href="#quickstart"><strong>Quickstart</strong></a>
-  | <a href="docs/standalone.md">Documentation</a>
+  | <a href="docs/quickstart.md">Training guide</a>
   | <a href="docs/rua.md"><strong>中文文档</strong></a>
   | <a href="#benchmarks">Benchmarks</a>
   | <a href="#integrations">Integrations</a>
@@ -29,6 +29,9 @@ While one group explores those choices, workers can prepare the next scene and [
 
 ## 📰 News
 
+- **2026-12-15** · [Train an existing agent](docs/quickstart.md) with a command, tasks and a scoring function from Python or YAML. The framework launches the same external rollout backend and AReaL trainer for both.
+- **2026-12-15** · [Two external agents on LIBERO](docs/evidence/2026-12-15/libero.md) improved from 32/68 to 42/68 at the planned endpoint of a single-task continuation run. [100 updates on ManiSkill](docs/evidence/2026-12-15/external.md) include per-case regressions and policy lag.
+
 - **2026-12-15** · [External agent training](docs/external-training.md) — Qwen Code and Uni-Robot-Agent collected visual ManiSkill trajectories for two successive LoRA updates. Both used the final policy in a fresh episode.
 - **2026-12-15**
 - **2026-12-15** · [Full-parameter RL and weight sync](docs/parameterization-and-weight-sync.md) — Qwen3.5-9B full-weight FSDP training on 4 H100s with in-memory XCCL publication, versioned routing, checkpoint reload and a LoRA regression run.
@@ -48,6 +51,8 @@ python -m unittest discover -s tests -v
 ```
 
 Tests that require optional training libraries skip when those libraries are absent.
+
+**Have an agent already?** [Use the Python client or YAML configuration](docs/quickstart.md#use-an-existing-command). The command keeps its own planning and tool loop. Each episode receives a session-scoped model endpoint and a private working directory. To try a real training run, follow the [four-update ManiSkill recipe](docs/quickstart.md#run-a-real-training-job).
 
 ### Try state reuse on CPU
 

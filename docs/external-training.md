@@ -1,5 +1,7 @@
 # Training on external agent calls
 
+> For new projects start with the [continuous trainer](quickstart.md). This page records the earlier two-update integration experiment. [Current training results](evidence/2026-12-15/external.md) include optimizer and RNG recovery.
+
 For continuous training, start with the [external agent recipe](evidence/2026-12-15/external.md).
 It keeps the actor, optimizer and policy service resident and provides fixed-panel evaluation.
 The experiment below documents the earlier two-call integration for comparison.

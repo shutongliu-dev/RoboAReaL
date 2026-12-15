@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -27,8 +28,12 @@ class AgentLaunchSpec:
     capabilities: dict | None = None
 
     def validate(self):
-        if not self.name or not self.command or not all(isinstance(x, str) and x for x in self.command):
+        if (not isinstance(self.name, str) or not self.name.strip()
+                or not isinstance(self.command, (list, tuple)) or not self.command
+                or not all(isinstance(x, str) and x and "\x00" not in x for x in self.command)):
             raise ValueError("AgentLaunchSpec needs a name and non-empty argv")
+        if type(self.timeout_s) not in (int, float) or not math.isfinite(self.timeout_s) or self.timeout_s <= 0:
+            raise ValueError("Agent timeout must be positive and finite")
         return self
 
 
@@ -78,14 +83,19 @@ def run_external_agent(spec: AgentLaunchSpec, *, gateway_url, model_url, model_n
     without modification. A JSON context file is also written to output_dir.
     """
     spec.validate()
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = Path(output_dir).resolve()
+    output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     context = launch_context(session_id=session_id, gateway_url=gateway_url,
                              model_url=model_url, model_name=model_name,
                              reward_url=reward_url, task=task, capabilities=capabilities)
     context_path = output_dir / "agent-context.json"
     context_path.write_text(json.dumps(context, indent=2), encoding="utf-8")
     env = dict(os.environ)
+    # A torchrun rank belongs to the trainer. External projects can initialize
+    # their own distributed runtimes without joining the actor collectives.
+    from .inference.launch import distributed_launch_keys
+    for name in distributed_launch_keys(env):
+        del env[name]
     env.update(spec.env)
     env.update({
         "ROBOAREAL_GATEWAY_URL": context["gateway_url"],
@@ -94,6 +104,7 @@ def run_external_agent(spec: AgentLaunchSpec, *, gateway_url, model_url, model_n
         "ROBOAREAL_SESSION_ID": session_id,
         "ROBOAREAL_REWARD_URL": context["reward_url"],
         "ROBOAREAL_AGENT_CONTEXT": str(context_path),
+        "ROBOAREAL_AGENT_DIR": str(output_dir),
         "OPENAI_BASE_URL": context["openai_base_url"],
         "OPENAI_API_KEY": env.get("OPENAI_API_KEY", "EMPTY"),
         "ANTHROPIC_BASE_URL": context["openai_base_url"],
@@ -114,17 +125,21 @@ def run_external_agent(spec: AgentLaunchSpec, *, gateway_url, model_url, model_n
             exit_code = process.wait(timeout=spec.timeout_s)
         except subprocess.TimeoutExpired:
             timed_out = True
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            def stop(force=False):
+                try:
+                    if os.name == "posix":
+                        os.killpg(process.pid, signal.SIGKILL if force else signal.SIGTERM)
+                    elif force:
+                        process.kill()
+                    else:
+                        process.terminate()
+                except ProcessLookupError:
+                    pass
+            stop()
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                stop(True)
                 process.wait()
             exit_code = process.returncode
     ended = time.time_ns()

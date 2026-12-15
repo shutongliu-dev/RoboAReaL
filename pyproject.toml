@@ -6,8 +6,13 @@ build-backend = "setuptools.build_meta"
 name = "roboareal"
 version = "0.1.0"
 description = "Distributed RL infrastructure for post-training Robot-Use Agents"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/shutongliu-dev/RoboAReaL"
+Documentation = "https://github.com/shutongliu-dev/RoboAReaL/blob/main/docs/quickstart.md"
 
 [project.scripts]
 roboareal = "roboareal.cli:main"

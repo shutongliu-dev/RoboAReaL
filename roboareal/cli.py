@@ -24,7 +24,7 @@ def _expand(value):
     return value
 
 
-def load_job(path):
+def load_job(path, *, expand=True):
     text = Path(path).read_text(encoding="utf-8")
     if Path(path).suffix.lower() in (".yml", ".yaml"):
         try:
@@ -36,7 +36,7 @@ def load_job(path):
         config = json.loads(text)
     if not isinstance(config, dict):
         raise ValueError("Expected a job configuration object")
-    return _expand(config)
+    return _expand(config) if expand else config
 
 
 def _devices(values, name):
@@ -53,7 +53,9 @@ def _devices(values, name):
 def job_args(job, *, resume=False):
     """Translate declarative jobs through the same parser as the legacy launch scripts."""
     from .trainer.__main__ import parse_args
+    from .rollout.command import adapt_job
 
+    job = adapt_job(job)
     required = {"model", "output", "actor_gpus", "inference_gpus", "render_gpus", "rollout"}
     missing = required - job.keys()
     extra = job.keys() - required - {"options", "training", "parameterization"}
@@ -95,7 +97,19 @@ def job_args(job, *, resume=False):
     if "parameterization" in job:
         from .parameterization import TrainingSpec
         args.train_config = TrainingSpec.from_dict(job["parameterization"]).to_dict()
+    if ((args.train_config or {}).get("method") == "full"
+            and (args.replica_gpus or args.backend_options.get("provider", "vllm") != "vllm")):
+        raise ValueError("Full training requires a single vLLM serving replica for XCCL publication")
     return actors, args
+
+
+def job_plan(job, *, resume=False):
+    """The same validated plan drives CLI, Python client and torchrun workers."""
+    actors, args = job_args(job, resume=resume)
+    signature = hashlib.sha256(json.dumps(job, sort_keys=True, allow_nan=False).encode()).hexdigest()
+    return dict(actor_gpus=actors, inference_gpus=[args.policy_gpu, *args.replica_gpus],
+                render_gpus=args.render_gpus, output=str(args.output), rollout=args.environment,
+                steps=args.steps, group_size=args.group_size, config_sha256=signature), args
 
 
 def main(argv=None):
@@ -151,17 +165,12 @@ def main(argv=None):
         parser.error("--max-restarts must be nonnegative")
     try:
         job = load_job(cli.config)
-        actors, args = job_args(job, resume=cli.resume)
-        signature = hashlib.sha256(json.dumps(job, sort_keys=True, allow_nan=False).encode()).hexdigest()
-        if ((args.train_config or {}).get("method") == "full"
-                and (args.replica_gpus or args.backend_options.get("provider", "vllm") != "vllm")):
-            raise ValueError("Full training requires a single vLLM serving replica for XCCL publication")
+        plan, args = job_plan(job, resume=cli.resume)
+        actors, signature = plan["actor_gpus"], plan["config_sha256"]
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if cli.dry_run:
-        print(json.dumps(dict(actor_gpus=actors, inference_gpus=[args.policy_gpu, *args.replica_gpus],
-                              render_gpus=args.render_gpus, output=str(args.output), rollout=args.environment,
-                              steps=args.steps, group_size=args.group_size, config_sha256=signature), indent=2))
+        print(json.dumps(plan, indent=2))
         return
     if cli.worker:
         if os.environ.get("ROBOAREAL_JOB_SHA256") != signature:

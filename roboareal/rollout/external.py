@@ -44,6 +44,11 @@ class Episode:
         """Release adapter-owned resources even on a failed agent invocation."""
         return self._cleanup.callback(callback, *args, **kwargs)
 
+    @property
+    def environment(self):
+        """Access private sensor inputs under the adapter's per-episode lock."""
+        return self.gateway.environments.adapters[self.environment_id]
+
     def observe(self):
         self.observation = self.gateway.environments.observe(self.environment_id)
         return self.observation
@@ -114,7 +119,17 @@ class ExternalRollouts:
         args.chat_options = list(opts.get("chat_options", []))
         self.proxy = None
         self.resources = ResourceGateway(args.output / "resource-pool")
-        self.scheduler = self.resources.attach_scheduler(opts.get("resources", {"env": self.workers}))
+        try:
+            self.scheduler = self.resources.attach_scheduler(opts.get("resources", {"env": self.workers}))
+            bind = getattr(self.adapter, "bind_resources", None)
+            if bind is not None:
+                bind(self.resources)
+        except BaseException:
+            self.resources.close()
+            if self.prefetch:
+                self.prefetch.close()
+            self.slots.close()
+            raise
 
     def connect_engine(self, engine, stack, image_token_id):
         if engine.config.backend.startswith("sglang:"):
@@ -131,6 +146,8 @@ class ExternalRollouts:
         finally:
             self.resources.close()
         profile = self.scheduler.profile()
+        if self.resources.services:
+            profile["services"] = {key: service.profile() for key, service in self.resources.services.items()}
         if prep is not None:
             profile["reset_prefetch"] = prep
         if self.reset_plan:

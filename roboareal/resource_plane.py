@@ -369,6 +369,29 @@ class ResourceGateway:
         self._scheduler_loop = None
         self._scheduler_thread = None
         self._direct_tool_call = None
+        self._cleanup = ExitStack()
+        self.services = {}
+
+    def on_close(self, callback, *args, **kwargs):
+        """Release an adapter-owned resource after the last simulator exits."""
+        return self._cleanup.callback(callback, *args, **kwargs)
+
+    def batch_service(self, name, resource, handler, **limits):
+        """Create a blocking batched subcall on a distinct pool of replicas."""
+        from .services import BatchedService
+
+        if self._scheduler_thread is None or not name or name in self.services:
+            raise ResourceError("Register a unique service on the scheduler owner")
+        service = BatchedService(self._scheduler, self._scheduler_loop, resource, handler, **limits)
+        self.services[name] = service
+        self.on_close(service.close)
+        return service
+
+    @property
+    def scheduler(self):
+        if self._scheduler is None:
+            raise ResourceError("Attach a scheduler before binding services")
+        return self._scheduler
 
     def attach_scheduler(self, capacity, *, max_queue=512, max_inflight=128):
         """Optional background scheduler for tool calls; keeps resource semantics uniform."""
@@ -423,6 +446,7 @@ class ResourceGateway:
                 cleanup.callback(self._scratch.cleanup)
                 self._scratch = None
             cleanup.callback(self._detach_scheduler)
+            cleanup.callback(self._cleanup.close)
             for session_id in list(self.environments.adapters):
                 cleanup.callback(self.environments.close, session_id)
 
@@ -491,15 +515,8 @@ class ResourceGateway:
             async def work(slots):
                 return await asyncio.to_thread(self._direct_tool_call, name, args,
                                                session_id=session_id, **kwargs)
-            task = await self._scheduler.submit(work, demands=dict(tool.resources),
-                                                session_id=session_id, state_key=state_key)
-            try:
-                return await task
-            finally:
-                # A synchronous proxy call cannot be named by a future DAG
-                # dependency. Retain timings, release the result (often RGB).
-                self._scheduler.tasks.pop(task.get_name(), None)
-                self._scheduler.done.pop(task.get_name(), None)
+            return await self._scheduler.run(work, demands=dict(tool.resources),
+                                             session_id=session_id, state_key=state_key)
         # Keep the lease until the job actually finishes, even if the client
         # stops waiting. A timeout cannot revoke an already issued robot action.
         lease = self.sessions.operation(session_id)

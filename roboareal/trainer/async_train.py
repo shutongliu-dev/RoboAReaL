@@ -33,13 +33,14 @@ from .native import (
 )
 from roboareal.inference.launch import distributed_launch_keys, serve_policy
 from .randomness import restore_rng, save_rng
+from .response_logits import ResponseLogits
 
 
 class SamplingBudgetReached(Exception):
     """The workflow drained all admissible inputs before reaching the update target."""
 
 
-class AgentActor(FSDPPPOActor):
+class AgentActor(ResponseLogits, FSDPPPOActor):
     train_spec = None
 
     def _apply_peft_wrapper(self):
@@ -332,6 +333,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             for port in ports:
                 args.router.admit(port,entry["alias"],entry["weight_sha256"])
         actor = AgentActor(train_cfg)
+        actor.response_logits = bool((args.backend_options or {}).get("response_logits", False))
         actor.train_spec = spec
         actor.calls_per_microbatch = getattr(args, "calls_per_microbatch", 1)
         actor.packing_checked = False

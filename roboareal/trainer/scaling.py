@@ -31,6 +31,30 @@ def read(path):
     return json.loads(path.read_text())
 
 
+class ReplayActor(AgentActor):
+    """Optional, single-rank LoRA gradient audit before clipping or Adam."""
+
+    gradient_path = None
+
+    def optimizer_step(self):
+        if self.gradient_path:
+            from safetensors.torch import save_file
+            from torch.distributed.tensor import DTensor
+
+            gradients = {}
+            for name, param in self.model.named_parameters():
+                if not param.requires_grad or param.grad is None:
+                    continue
+                grad = param.grad.detach()
+                if isinstance(grad, DTensor):
+                    grad = grad.to_local()
+                gradients[name] = grad.cpu().contiguous()
+            if not gradients:
+                raise RuntimeError("No trainable gradients found for the audit")
+            save_file(gradients, self.gradient_path)
+        return super().optimizer_step()
+
+
 def train(args):
     rank, world = int(os.environ["RANK"]), int(os.environ["WORLD_SIZE"])
     torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
@@ -77,7 +101,12 @@ def train(args):
         use_decoupled_loss=True,
         rejection_sampling=RejectionSamplingConfig(action="clamp", lower=0.25, upper=4.0),
     )
-    actor = AgentActor(cfg)
+    actor = ReplayActor(cfg)
+    if getattr(args, "capture_gradients", False):
+        if not collected or world != 1 or kind != "lora":
+            raise ValueError("Gradient audits require a single-rank LoRA replay")
+        actor.gradient_path = args.output / "gradients.safetensors"
+    actor.response_logits = getattr(args, "response_logits", False)
     actor.train_spec = spec
     actor.create_process_group(parallel_strategy=ModelAllocation.from_str(cfg.backend).parallel)
     meta = None
@@ -123,6 +152,7 @@ def train(args):
             actor.set_version(version)
             dist.barrier()
             torch.cuda.synchronize()
+            torch.cuda.reset_peak_memory_stats()
             training_started_ns = time.time_ns()
             start = time.perf_counter()
             rows, masks, _ = training_batch(group["episodes"], actor.model_config.image_token_id,
@@ -141,7 +171,7 @@ def train(args):
             seconds = time.perf_counter() - start
             grad = float(actor.step_stats["grad_norm"])
             digest = digest_trainable(actor.model)
-            local = dict(rank=rank, seconds=seconds, io_s=io,
+            local = dict(rank=rank, seconds=seconds, io_s=io, response_logits=actor.response_logits,
                          tokens=sum(int(b["loss_mask"].sum()) for b in batches), microbatches=len(batches),
                          grad=grad, digest=digest, mae=actor.training_record["logp_mae"],
                          peak_mib=torch.cuda.max_memory_allocated() / 2**20)
@@ -231,6 +261,8 @@ if __name__ == "__main__":
     p.add_argument("--source-run", dest="run", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--steps", type=int, default=8)
+    p.add_argument("--response-logits", action="store_true", help="Use response-only HF vocabulary projection")
+    p.add_argument("--capture-gradients", action="store_true", help="Export gradients for a fixed LoRA replay")
     p.add_argument("--collected-group", type=Path, help="One fresh external rollout group at the starting revision")
     p.add_argument("--train-config", type=Path, help="Explicit LoRA/full parameterization JSON")
     p.add_argument("--chunked-mem-mb", type=int, default=1024)

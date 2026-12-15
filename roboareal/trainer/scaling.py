@@ -32,7 +32,7 @@ def read(path):
 
 
 class ReplayActor(AgentActor):
-    """Optional, single-rank LoRA gradient audit before clipping or Adam."""
+    """Optional LoRA gradient audit before clipping or Adam."""
 
     gradient_path = None
 
@@ -47,11 +47,13 @@ class ReplayActor(AgentActor):
                     continue
                 grad = param.grad.detach()
                 if isinstance(grad, DTensor):
-                    grad = grad.to_local()
-                gradients[name] = grad.cpu().contiguous()
-            if not gradients:
-                raise RuntimeError("No trainable gradients found for the audit")
-            save_file(gradients, self.gradient_path)
+                    grad = grad.full_tensor()
+                if dist.get_rank() == 0:
+                    gradients[name] = grad.cpu().contiguous()
+            if dist.get_rank() == 0:
+                if not gradients:
+                    raise RuntimeError("No trainable gradients found for the audit")
+                save_file(gradients, self.gradient_path)
         return super().optimizer_step()
 
 
@@ -103,15 +105,17 @@ def train(args):
     )
     actor = ReplayActor(cfg)
     if getattr(args, "capture_gradients", False):
-        if not collected or world != 1 or kind != "lora":
-            raise ValueError("Gradient audits require a single-rank LoRA replay")
+        if not collected or kind != "lora":
+            raise ValueError("Gradient audits require a fixed LoRA replay")
         actor.gradient_path = args.output / "gradients.safetensors"
     actor.response_logits = getattr(args, "response_logits", False)
     actor.train_spec = spec
     actor.create_process_group(parallel_strategy=ModelAllocation.from_str(cfg.backend).parallel)
+    from .distributed import ActorGroup
     meta = None
     try:
         actor.initialize(None, FinetuneSpec(total_train_epochs=1, dataset_size=budget * args.steps, train_batch_size=budget))
+        actor.ranks = ActorGroup(rank, world, actor.cpu_group)
         if kind == "lora":
             load_served_adapter(actor.model, weight_path(initial))
         elif weight_path(initial).resolve() != Path(model).resolve():
@@ -172,6 +176,7 @@ def train(args):
             grad = float(actor.step_stats["grad_norm"])
             digest = digest_trainable(actor.model)
             local = dict(rank=rank, seconds=seconds, io_s=io, response_logits=actor.response_logits,
+                         input_tokens=sum(b["input_ids"].numel() for b in batches),
                          tokens=sum(int(b["loss_mask"].sum()) for b in batches), microbatches=len(batches),
                          grad=grad, digest=digest, mae=actor.training_record["logp_mae"],
                          peak_mib=torch.cuda.max_memory_allocated() / 2**20)

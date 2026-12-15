@@ -75,6 +75,12 @@ class RoboAReaL:
         from .timeline import report
         return report(self.output, Path(output), legacy=read_legacy_traces)
 
+    def prune(self, *, keep_last: int, pin: Sequence[int] = (), apply: bool = False) -> dict:
+        """Preview older checkpoint payloads. Only apply=True reclaims verified files."""
+        from .backends.journal import RunJournal
+        from .backends.retention import maintain
+        return maintain(RunJournal(self.output), keep_last, pins=pin, apply=apply)
+
     def verify(self, *, all_versions: bool = False) -> dict:
         from .backends.journal import RunJournal
         return RunJournal(self.output).verify(all_versions=all_versions)

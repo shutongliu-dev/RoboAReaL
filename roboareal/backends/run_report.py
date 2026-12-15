@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .journal import RunJournal, read_json
 from .publication import active_binding, sync_directory
+from .retention import maintain, prune_candidates as prune_candidates
 
 
 def artifact_bytes(directory):
@@ -76,24 +77,6 @@ def run_metrics(root):
     return report
 
 
-def prune_candidates(journal, keep):
-    configuration = read_json(journal.root / "run.json")["configuration"]
-    active = active_binding(journal.registry)["revision"]
-    retain_from = active - max(keep - 1, configuration["max_lag"])
-    candidates = []
-    for checkpoint in journal.checkpoints.glob("v*"):
-        if checkpoint.is_symlink() or not checkpoint.name[1:].isdecimal():
-            continue
-        revision = int(checkpoint.name[1:])
-        if revision >= retain_from or not (checkpoint / "native-update.json").exists():
-            continue
-        for path in (checkpoint / "adapter", journal.registry / "weights" / f"weight_update_v{revision}"):
-            if (path.is_dir() and not path.is_symlink() and path.resolve() == path
-                    and path.is_relative_to(journal.root)):
-                candidates.append(path)
-    return candidates
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
@@ -111,13 +94,11 @@ def main():
         parser.error("Keep a minimum of one recent weight version")
 
     journal = RunJournal(root)
+    plan = maintain(journal, args.keep_weights, apply=args.apply) if args.keep_weights else {}
     with journal.lock():
-        candidates = prune_candidates(journal, args.keep_weights) if args.keep_weights else []
         logs = [path for path in root.glob("sessions/*/*.log") if path.is_file() and path.resolve() == path
                 and not path.with_suffix(".log.gz").exists()] if args.compress_session_logs else []
         if args.apply:
-            for path in candidates:
-                shutil.rmtree(path)
             for path in logs:
                 destination = path.with_suffix(".log.gz")
                 pending = destination.with_suffix(".tmp")
@@ -131,7 +112,7 @@ def main():
                 pending.replace(destination)
                 sync_directory(path.parent)
                 path.unlink()
-    print(json.dumps({"applied": args.apply, "weights": [str(path) for path in candidates],
+    print(json.dumps({"applied": args.apply, **plan,
                       "session_logs": [str(path) for path in logs]}, indent=2))
 
 

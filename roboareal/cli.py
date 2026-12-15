@@ -133,6 +133,11 @@ def main(argv=None):
     status = commands.add_parser("status", help="Report committed work and queue state")
     status.add_argument("run", type=Path)
     status.add_argument("--summary", action="store_true", help="Aggregate timings, tokens, agents and version checks")
+    prune = commands.add_parser("prune", help="Preview old checkpoint payloads, or explicitly reclaim them")
+    prune.add_argument("run", type=Path)
+    prune.add_argument("--keep-last", type=int, required=True)
+    prune.add_argument("--pin", nargs="+", type=int, default=[], help="Absolute checkpoint revisions to preserve")
+    prune.add_argument("--apply", action="store_true", help="Permanently remove only the verified payloads listed")
     verify = commands.add_parser("verify", help="Check the committed model, optimizer, scheduler and rank RNG files")
     verify.add_argument("run", type=Path)
     verify.add_argument("--all", action="store_true", help="Read every committed training checkpoint")
@@ -164,6 +169,11 @@ def main(argv=None):
     if cli.command == "compare":
         from .rollout.compare import compare as compare_panels
         print(json.dumps(compare_panels(cli.panels, cli.baseline, cli.draws, against=cli.against), indent=2))
+        return
+    if cli.command == "prune":
+        from .backends.journal import RunJournal
+        from .backends.retention import maintain
+        print(json.dumps(maintain(RunJournal(cli.run), cli.keep_last, pins=cli.pin, apply=cli.apply), indent=2))
         return
     if cli.command == "verify":
         from .backends.journal import RunJournal

@@ -1,6 +1,7 @@
 """Recover one local training controller's committed steps and durable rollout queue."""
 
 import json
+from pathlib import Path
 import time
 from contextlib import contextmanager
 
@@ -13,7 +14,7 @@ def read_json(path):
 
 class RunJournal:
     def __init__(self, root):
-        self.root = root
+        self.root = root = Path(root).resolve()
         self.registry = root / "registry"
         self.groups = root / "groups"
         self.checkpoints = root / "checkpoints"
@@ -113,6 +114,7 @@ class RunJournal:
         import hashlib
         from .publication import adapter_digest, weight_kind, weight_path
         from ..weights import full_model_digest, optimizer_fingerprints
+        from .retention import retirement
 
         run = read_json(self.root / "run.json")
         initial, active = run["initial"], active_binding(self.registry)
@@ -120,12 +122,17 @@ class RunJournal:
         checks = history if all_versions else history[-1:]
         if not checks:
             raise ValueError("No committed optimizer step to verify")
-        verified = []
+        verified, retired = [], []
         for row in checks:
             entry = row["publication"]["active"]
             step = entry["revision"]
             if read_binding(self.registry, entry["alias"]) != entry:
                 raise ValueError(f"Registry differs from checkpoint v{step}")
+            if retirement(self, row) is not None:
+                if step >= active["revision"] - run["configuration"]["max_lag"]:
+                    raise ValueError(f"Required checkpoint v{step} was retired")
+                retired.append(step)
+                continue
             full = weight_kind(entry) == "full"
             directory = self.checkpoint(step) / ("model" if full else "adapter")
             actual = full_model_digest(directory) if full else adapter_digest(directory)
@@ -150,6 +157,7 @@ class RunJournal:
                         raise ValueError(f"RNG state mismatch for rank {rank} at v{step}")
             verified.append(step)
         return dict(revision=active["revision"], committed=len(history), verified=verified,
+                    **({"retired": retired} if retired else {}),
                     weight_sha256=active["weight_sha256"], parameterization=weight_kind(active))
 
     def backlog(self, committed, revision, max_lag, *, resident_only=False):

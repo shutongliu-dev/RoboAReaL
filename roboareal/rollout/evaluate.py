@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from roboareal.backends.journal import RunJournal, read_json
+from roboareal.backends.retention import archive_access, retirement
 from roboareal.backends.publication import (
     active_binding, binding_path, native_rollout, restore_served_binding, store_json, verify_weight, weight_kind, weight_path,
 )
@@ -137,6 +138,10 @@ def evaluate(cli):
     traces = args.output / "traces"
     traces.mkdir(exist_ok=True)
     with ExitStack() as stack:
+        stack.enter_context(archive_access(journal.root))
+        for step in steps:
+            if step and retirement(journal, history[step-1]) is not None:
+                raise ValueError(f"Evaluation step {step} has been retired")
         stack.enter_context(RunJournal(args.output).lock())
         backend = ExternalRollouts(args, args.deployment, traces)
         stack.callback(backend.close)

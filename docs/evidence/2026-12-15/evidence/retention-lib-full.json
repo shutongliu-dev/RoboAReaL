@@ -1,0 +1,51 @@
+{
+  "before": {
+    "revision": 4,
+    "committed": 4,
+    "verified": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "weight_sha256": "362770a376328224ecaf0518b7cf91611dff69ca7cecc3e2ff9ddf5fb9764725",
+    "parameterization": "full"
+  },
+  "preview": {
+    "applied": false,
+    "revisions": [
+      1,
+      2
+    ],
+    "bytes": 75175720928,
+    "weights": [
+      "checkpoints/v1/model/model.safetensors",
+      "checkpoints/v1/model/optim_world_size_2_rank_0.pt",
+      "checkpoints/v1/model/optim_world_size_2_rank_1.pt",
+      "checkpoints/v2/model/model.safetensors",
+      "checkpoints/v2/model/optim_world_size_2_rank_0.pt",
+      "checkpoints/v2/model/optim_world_size_2_rank_1.pt"
+    ]
+  },
+  "verification_and_apply_seconds": 69.81750539199857,
+  "after": {
+    "revision": 4,
+    "committed": 4,
+    "verified": [
+      3,
+      4
+    ],
+    "retired": [
+      1,
+      2
+    ],
+    "weight_sha256": "362770a376328224ecaf0518b7cf91611dff69ca7cecc3e2ff9ddf5fb9764725",
+    "parameterization": "full"
+  },
+  "repeat": {
+    "applied": false,
+    "revisions": [],
+    "bytes": 0,
+    "weights": []
+  }
+}

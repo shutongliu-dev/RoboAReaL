@@ -7,7 +7,7 @@ import random
 import socket
 import sys
 
-from roboareal.states import validate
+from roboareal.states import digest, validate
 from roboareal.backends.wire import frame as pack_message, requests
 
 
@@ -30,6 +30,10 @@ def main():
     cache = {}
     native = "--pose" in sys.argv
     headless = "--headless" in sys.argv
+    verified_replay = "--verified-replay" in sys.argv
+    fresh_scene = "--fresh-scene" in sys.argv or verified_replay
+    if fresh_scene and "--cpu" not in sys.argv:
+        raise ValueError("Scene reconstruction requires CPU physics")
     if headless and (native or "--cpu" not in sys.argv):
         raise ValueError("Headless workers require CPU physics and a state-only policy")
     mode = "pd_ee_delta_pose" if native else "pd_ee_delta_pos"
@@ -60,15 +64,49 @@ def main():
     def snapshot():
         if env.agent.get_controller_state():
             raise ValueError("Controller needs its own state codec")
-        return dict(seed=seed, vector=env.get_state().cpu().tolist(), elapsed=int(env.elapsed_steps.item()),
+        state = dict(seed=seed, vector=env.get_state().cpu().tolist(), elapsed=int(env.elapsed_steps.item()),
                     terminal=terminal, reward=reward, rng={
                         "python": random.getstate(), "numpy": numpy_rng(np.random),
                         "env": numpy_rng(env._episode_rng), "main": numpy_rng(env._main_rng),
                         "torch": encode_tensor(torch.get_rng_state()),
                         "cuda": None if headless else encode_tensor(torch.cuda.get_rng_state())})
+        if verified_replay:
+            state["controls"] = controls
+        return state
+
+    def reset_scene():
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
+        env.reset(seed=seed, options={"reconfigure": fresh_scene})
+
+    def advance(action):
+        nonlocal success, terminal, reward
+        _, r, done, truncated, info = env.step(action)
+        if verified_replay:
+            controls.append(action.tolist())
+        success = bool(info["success"].item())
+        terminal = bool(done.item() or truncated.item() or success or env.elapsed_steps.item() >= 50)
+        reward += float(r.item())
+        return float(r.item())
+
+    def replay(s):
+        """Rebuild hidden solver state using executed controls, never agent calls."""
+        if len(s["controls"]) != s["elapsed"] or not 0 <= s["elapsed"] < 50:
+            raise ValueError("Invalid control history")
+        reset_scene()
+        for values in s["controls"]:
+            action = np.array(values, dtype=np.float32)
+            if action.shape != ((7,) if native else (4,)) or not np.isfinite(action).all():
+                raise ValueError("Invalid replay control")
+            advance(action)
+            if terminal:
+                raise ValueError("Replay reached an unexpected terminal state")
+        if digest(snapshot()) != digest(s):
+            raise ValueError("Replay diverged before the decision boundary")
 
     def restore(s):
-        env.reset(seed=s["seed"])
+        env.reset(seed=s["seed"], options={"reconfigure": fresh_scene})
         vector = torch.tensor(s["vector"], dtype=torch.float32, device=env.device)
         if vector.shape != env.get_state().shape or not torch.isfinite(vector).all():
             raise ValueError("Bad physical state")
@@ -112,20 +150,29 @@ def main():
                                 sim_hz=env.sim_freq, robot=str(env.agent.uid), codec=1)
                 if headless:
                     contract["observation"] = "tcp_only"
+                if fresh_scene:
+                    contract["reset"] = "reconfigure"
+                if verified_replay:
+                    contract["restore"] = "verified_replay"
+                controls = []
                 terminal = success = False
+                reward = 0.
                 if op == "restore":
                     if contract != frame["contract"]:
                         raise ValueError("Incompatible state contract")
                     state = frame["physical"]
-                    seed, reward = state["seed"], state["reward"]
-                    delta = restore(state)
-                    result = dict(key=cmd["key"], max_abs=delta, verified=True)
+                    seed = state["seed"]
+                    if verified_replay:
+                        replay(state)
+                        delta = 0.
+                    else:
+                        reward = state["reward"]
+                        delta = restore(state)
+                    result = dict(key=cmd["key"], max_abs=delta, verified=True,
+                                  strategy=contract.get("restore", "native"), replayed_steps=len(controls))
                 else:
-                    seed, reward = cmd["seed"], 0.
-                    random.seed(seed)
-                    np.random.seed(seed)
-                    torch.manual_seed(seed)
-                    env.reset(seed=seed)
+                    seed = cmd["seed"]
+                    reset_scene()
                     # Only the scripted reset fixture sees scene geometry.
                     sign = 1 if task == "PushCube-v1" else -1
                     anchor = env.obj.pose.p[0].cpu().numpy() + np.array([-sign*.065, 0., .01])
@@ -159,14 +206,11 @@ def main():
                 if not native or terminal or actions.shape != (10,7) or not np.isfinite(actions).all():
                     raise ValueError("Invalid native action or episode state")
                 for i, action in enumerate(actions):
-                    _, r, done, truncated, info = env.step(action)
-                    success = bool(info["success"].item())
-                    terminal = bool(done.item() or truncated.item() or success or env.elapsed_steps.item() >= 50)
-                    reward += float(r.item())
+                    last_reward = advance(action)
                     if terminal:
                         break
                 result = dict(success=success, terminal=terminal, reward=reward, tcp=tcp().tolist(),
-                              count=i+1, elapsed=int(env.elapsed_steps.item()), last_reward=float(r.item()))
+                              count=i+1, elapsed=int(env.elapsed_steps.item()), last_reward=last_reward)
             elif op == "execute":
                 if terminal:
                     raise ValueError("No action allowed after termination")
@@ -178,14 +222,11 @@ def main():
                     action = np.r_[np.clip((target - tcp()) / .055, -speed, speed), -1].astype(np.float32)
                     if native:
                         action = np.r_[action[:3], np.zeros(3), action[3]].astype(np.float32)
-                    _, r, done, truncated, info = env.step(action)
-                    success = bool(info["success"].item())
-                    terminal = bool(done.item() or truncated.item() or success or env.elapsed_steps.item() >= 50)
-                    reward += float(r.item())
+                    last_reward = advance(action)
                     if terminal:
                         break
                 result = dict(success=success, terminal=terminal, reward=reward, tcp=tcp().tolist(),
-                              count=i+1, elapsed=int(env.elapsed_steps.item()), last_reward=float(r.item()))
+                              count=i+1, elapsed=int(env.elapsed_steps.item()), last_reward=last_reward)
             else:
                 raise ValueError("Unknown request")
             payload = pack_message(result) if binary else (json.dumps(result,allow_nan=False)+"\n").encode()

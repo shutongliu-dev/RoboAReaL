@@ -82,6 +82,9 @@ class DecisionGroups:
         self.priority = self.options.get("priority", adaptive)
         self.fork = self.options.get("fork", True)
         self.args.physics = self.options.get("physics", "cpu")
+        self.args.verified_replay = self.options.get("verified_replay", False)
+        if self.args.verified_replay and self.args.physics != "cpu":
+            raise ValueError("Verified control replay requires CPU physics")
         self.args.dedup = self.options.get("dedup",False)
         self.args.visual_cache = int(self.options.get("visual_cache_bytes",0))
         self.args.sim_retries = int(self.options.get("sim_retries",0))

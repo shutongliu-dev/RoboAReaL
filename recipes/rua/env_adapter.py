@@ -17,11 +17,10 @@ from roboareal.states import digest
 
 
 class ManiSkillWorkerAdapter:
-    capabilities = CapabilityOffer(level=2, features=frozenset({
-        "snapshot", "restore", "fork", "migrate", "rng", "pending_ops"}))
+    capabilities = CapabilityOffer(level=1, features=frozenset({"snapshot", "restore"}))
 
     def __init__(self, *, python, root, gpu, task="PushCube-v1", physics="cpu",
-                 timeout=180.0, log_path=None, headless=False):
+                 timeout=180.0, log_path=None, headless=False, fresh_scene=False, verified_replay=False):
         self.python = str(python)
         self.root = str(Path(root).resolve())
         self.gpu = str(gpu)
@@ -31,6 +30,15 @@ class ManiSkillWorkerAdapter:
         self.log_path = Path(log_path) if log_path else Path("/tmp/roboareal-maniskill-adapter.log")
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         arguments = (["--cpu"] if physics == "cpu" else []) + (["--headless"] if headless else [])
+        if fresh_scene:
+            arguments.append("--fresh-scene")
+        if verified_replay:
+            if physics != "cpu":
+                raise ValueError("Verified control replay requires CPU physics")
+            arguments.append("--verified-replay")
+            self.capabilities = CapabilityOffer(level=2, features=frozenset({
+                "snapshot", "restore", "fork", "migrate", "rng", "pending_ops", "controller_state"}),
+                metadata={"strategy": "verified_replay"})
         command = worker_command(self.python, self.root, "recipes.rua.worker", gpu=self.gpu,
                                  arguments=arguments)
         self._log = self.log_path.open("ab")
@@ -137,4 +145,6 @@ class ManiSkillWorkerAdapter:
                 self.process.kill()
                 self.process.wait()
         finally:
+            if self.process.stdout:
+                self.process.stdout.close()
             self._log.close()

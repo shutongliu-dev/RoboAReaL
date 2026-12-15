@@ -100,6 +100,7 @@ class Arena:
                                          node.get("root") or Path(__file__).resolve().parents[2],
                                          "recipes.rua.worker", gpu="" if self.headless else node["gpu"], host=node.get("host"),
                                          arguments=(["--cpu"] if getattr(self.args, "physics", "cuda") == "cpu" else [])
+                                         + (["--verified-replay"] if getattr(self.args, "verified_replay", False) else [])
                                          + (["--headless"] if self.headless else [])
                                          + (["--pose"] if getattr(self.args, "pose", False) else [])
                                          + (["--binary"] if self.binary else [])
@@ -274,5 +275,7 @@ class Arena:
                     pid=ack["pid"], pci=ack["pci"], restore_error=ack.get("max_abs"), turns=traces,
                     context=context, tools=tools, actions=actions, task_success=outcome["success"],
                     decisions=decisions, fork=fork,
+                    restore_strategy=ack.get("strategy", "replay" if not fork else "native"),
+                    replayed_steps=ack.get("replayed_steps") if fork else None,
                     reward=float(outcome["success"]), dense=outcome["reward"], elapsed=outcome["elapsed"],
                     image_digests=images, seconds=time.monotonic()-start)

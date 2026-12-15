@@ -1,0 +1,188 @@
+{
+  "status": "completed",
+  "startup_count": 1,
+  "target_updates": 100,
+  "updates": 100,
+  "initial_sha256": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+  "final_sha256": "13e7ec2da68457fd1366b264b068eb6db0e9acee6488d5b4f6993e62ae4cabde",
+  "optimizer_restored": false,
+  "rng_restored": false,
+  "admissions": 186,
+  "completed_groups": 186,
+  "rejections": {
+    "equal_rewards": 85,
+    "equal_pairs": 1
+  },
+  "complete_episodes": {
+    "rollout": 744
+  },
+  "consumed_episodes": {
+    "rollout": 400
+  },
+  "calls": {
+    "sampled_calls": 3880,
+    "warm_slots": 0,
+    "truncated": 0,
+    "successes": 510,
+    "episodes_with_success": 744
+  },
+  "tools": {},
+  "consumed_masks": {
+    "turns": 2444,
+    "vision_turns": 2444,
+    "prompt_tokens": 418327,
+    "response_tokens": 7358,
+    "context_tokens_in_loss": 0,
+    "non_prefix_transitions": 422,
+    "images": 2444,
+    "processor_hits": 1271,
+    "provider_seconds": 929.5410317860001,
+    "trained_tokens": 5243,
+    "skipped_episodes": 126
+  },
+  "lag": {
+    "0": 11,
+    "1": 21,
+    "2": 68
+  },
+  "behavior_mae_on_policy": {
+    "p50": 0.01719,
+    "p95": 0.0381,
+    "p99": 0.0381
+  },
+  "group_latency_s": {
+    "p50": 6.4888,
+    "p95": 10.47464,
+    "p99": 19.60033
+  },
+  "episode_latency_s": {
+    "p50": 2.8191,
+    "p95": 5.32465,
+    "p99": 6.69896
+  },
+  "components": {},
+  "update_s": {
+    "p50": 7.21348,
+    "p95": 14.63407,
+    "p99": 15.66644
+  },
+  "publish_s": {
+    "p50": 1.1229,
+    "p95": 1.19045,
+    "p99": 1.21502
+  },
+  "observation_s": 1180.563163269,
+  "completed_episodes_s": 0.6302077035334993,
+  "updates_per_hour": 304.93921138717707,
+  "trained_tokens_s": 4.441100792508248,
+  "physics_steps_s": null,
+  "trace_bytes_including_eval": 1393082598,
+  "gpu_whole_device": {
+    "1": {
+      "mean_percent": 25.46,
+      "peak_mib": 59535.0,
+      "readings": 2325
+    },
+    "4": {
+      "mean_percent": 51.74,
+      "peak_mib": 59711.0,
+      "readings": 2325
+    }
+  },
+  "evaluation": {
+    "points": [
+      {
+        "by_stage": {
+          "hover": 0,
+          "contact_ready": 0
+        },
+        "step": 0,
+        "revision": 0,
+        "seconds": 0.0,
+        "gpu_hours": 0.0,
+        "hits": 0,
+        "n": 16,
+        "accuracy": 0.0
+      },
+      {
+        "by_stage": {
+          "hover": 0,
+          "contact_ready": 0
+        },
+        "step": 20,
+        "revision": 20,
+        "seconds": 249.462899717,
+        "gpu_hours": 0.13859049984277777,
+        "hits": 0,
+        "n": 16,
+        "accuracy": 0.0
+      },
+      {
+        "by_stage": {
+          "hover": 4,
+          "contact_ready": 8
+        },
+        "step": 40,
+        "revision": 40,
+        "seconds": 473.408391938,
+        "gpu_hours": 0.2630046621877778,
+        "hits": 12,
+        "n": 16,
+        "accuracy": 0.75
+      },
+      {
+        "by_stage": {
+          "hover": 8,
+          "contact_ready": 8
+        },
+        "step": 60,
+        "revision": 60,
+        "seconds": 666.751697484,
+        "gpu_hours": 0.3704176097133334,
+        "hits": 16,
+        "n": 16,
+        "accuracy": 1.0
+      },
+      {
+        "by_stage": {
+          "hover": 8,
+          "contact_ready": 8
+        },
+        "step": 80,
+        "revision": 80,
+        "seconds": 876.811495622,
+        "gpu_hours": 0.4871174975677778,
+        "hits": 16,
+        "n": 16,
+        "accuracy": 1.0
+      },
+      {
+        "by_stage": {
+          "hover": 8,
+          "contact_ready": 8
+        },
+        "step": 100,
+        "revision": 100,
+        "seconds": 1180.563768823,
+        "gpu_hours": 0.6558687604572222,
+        "hits": 16,
+        "n": 16,
+        "accuracy": 1.0
+      }
+    ],
+    "target": 0.75,
+    "first_reached": {
+      "by_stage": {
+        "hover": 4,
+        "contact_ready": 8
+      },
+      "step": 40,
+      "revision": 40,
+      "seconds": 473.408391938,
+      "gpu_hours": 0.2630046621877778,
+      "hits": 12,
+      "n": 16,
+      "accuracy": 0.75
+    }
+  }
+}

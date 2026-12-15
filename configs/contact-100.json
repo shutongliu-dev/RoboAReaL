@@ -1,0 +1,54 @@
+{
+  "model": "${MODEL}",
+  "output": "${OUT}",
+  "actor_gpus": [
+    "${TRAIN_GPU}"
+  ],
+  "inference_gpus": [
+    "${POLICY_GPU}"
+  ],
+  "render_gpus": [
+    "${TRAIN_GPU}",
+    "${POLICY_GPU}"
+  ],
+  "rollout": "recipes.rua.learning:DecisionGroups",
+  "training": {
+    "maniskill_python": "${MANISKILL_PYTHON}",
+    "port": 29840,
+    "steps": 100,
+    "lr": 8e-05,
+    "turn_limit": 7,
+    "max_groups": 250,
+    "max_lag": 2,
+    "profile_gpu": true
+  },
+  "options": {
+    "harness": "uni_robot_agent",
+    "contact": true,
+    "skip_zero": true,
+    "physics": "cpu",
+    "adaptive": false,
+    "concurrent_groups": 2,
+    "train_seeds": [
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24
+    ],
+    "held_seeds": [
+      101,
+      102,
+      103,
+      104
+    ],
+    "eval_every": 20,
+    "processor_cache_gb": 0.5,
+    "binary": true,
+    "visual_cache_bytes": 134217728,
+    "dedup": true
+  }
+}

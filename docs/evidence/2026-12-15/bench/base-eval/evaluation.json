@@ -1,0 +1,32 @@
+[
+  {
+    "step": 0,
+    "digest": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+    "hits": 0,
+    "n": 32,
+    "by_stage": {
+      "contact_ready": 0,
+      "hover": 0
+    }
+  },
+  {
+    "step": 6,
+    "digest": "4da8ed762544a3986773855f0f30638603e7fe0ae7ab45f5403750acab282164",
+    "hits": 9,
+    "n": 32,
+    "by_stage": {
+      "contact_ready": 9,
+      "hover": 0
+    }
+  },
+  {
+    "step": 11,
+    "digest": "df945b036cc35caa76ba97023c173a33198c4b7e879efd6bd71e66b9e0dcae36",
+    "hits": 8,
+    "n": 32,
+    "by_stage": {
+      "contact_ready": 8,
+      "hover": 0
+    }
+  }
+]

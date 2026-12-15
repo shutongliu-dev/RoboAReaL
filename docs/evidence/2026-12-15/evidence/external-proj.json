@@ -1,0 +1,115 @@
+{
+  "status": "completed",
+  "startup_count": 1,
+  "target_updates": 8,
+  "updates": 8,
+  "initial_sha256": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+  "final_sha256": "ae6b13536b00118ae7ba044a6ab113c7c7bf8fd94de6345733c3b9b20b2cbae1",
+  "optimizer_restored": false,
+  "rng_restored": false,
+  "admissions": 12,
+  "completed_groups": 12,
+  "rejections": {
+    "equal_rewards": 4
+  },
+  "complete_episodes": {
+    "ura-codex": 12,
+    "qwen-code": 12
+  },
+  "consumed_episodes": {
+    "ura-codex": 10,
+    "qwen-code": 6
+  },
+  "calls": {
+    "sampled_calls": 139,
+    "warm_slots": 20,
+    "truncated": 10,
+    "physics_steps": 579,
+    "episodes_with_steps": 24,
+    "successes": 8,
+    "episodes_with_success": 24
+  },
+  "tools": {
+    "observe_robot": 26,
+    "run_program": 108,
+    "finish_task": 12
+  },
+  "consumed_masks": {
+    "turns": 93,
+    "vision_turns": 76,
+    "prompt_tokens": 808872,
+    "response_tokens": 5304,
+    "context_tokens_in_loss": 0,
+    "non_prefix_transitions": 70,
+    "images": 217,
+    "processor_hits": 188,
+    "provider_seconds": 704.3617858380001,
+    "trained_tokens": 5304,
+    "skipped_episodes": 0
+  },
+  "lag": {
+    "0": 2,
+    "1": 2,
+    "2": 4
+  },
+  "behavior_mae_on_policy": {
+    "p50": 0.02042,
+    "p95": 0.03292,
+    "p99": 0.03292
+  },
+  "group_latency_s": {
+    "p50": 58.21294,
+    "p95": 162.3952,
+    "p99": 162.3952
+  },
+  "episode_latency_s": {
+    "p50": 53.16207,
+    "p95": 141.58071,
+    "p99": 162.39205
+  },
+  "components": {
+    "setup_seconds": {
+      "p50": 0.09609,
+      "p95": 20.1162,
+      "p99": 20.22359
+    },
+    "simulator_seconds": {
+      "p50": 0.17137,
+      "p95": 0.27705,
+      "p99": 0.33841
+    },
+    "agent_seconds": {
+      "p50": 41.80328,
+      "p95": 141.41115,
+      "p99": 162.18188
+    }
+  },
+  "update_s": {
+    "p50": 21.72646,
+    "p95": 49.59047,
+    "p99": 49.59047
+  },
+  "publish_s": {
+    "p50": 1.1563,
+    "p95": 1.2461,
+    "p99": 1.2461
+  },
+  "observation_s": 521.461380091,
+  "completed_episodes_s": 0.04602450136539693,
+  "updates_per_hour": 55.22940163847632,
+  "trained_tokens_s": 10.171414801752722,
+  "physics_steps_s": 1.110341095440201,
+  "trace_bytes_including_eval": 35776754,
+  "gpu_whole_device": {
+    "1": {
+      "mean_percent": 29.31,
+      "peak_mib": 43700.0,
+      "readings": 1030
+    },
+    "4": {
+      "mean_percent": 35.3,
+      "peak_mib": 37633.0,
+      "readings": 1030
+    }
+  }
+}

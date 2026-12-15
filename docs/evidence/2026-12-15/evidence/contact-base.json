@@ -1,0 +1,89 @@
+{
+  "status": "partial",
+  "startup_count": 1,
+  "target_updates": 18,
+  "updates": 11,
+  "initial_sha256": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+  "final_sha256": "df945b036cc35caa76ba97023c173a33198c4b7e879efd6bd71e66b9e0dcae36",
+  "optimizer_restored": null,
+  "rng_restored": null,
+  "admissions": 128,
+  "completed_groups": 127,
+  "rejections": {
+    "equal_rewards": 116
+  },
+  "complete_episodes": {
+    "rollout": 508
+  },
+  "consumed_episodes": {
+    "rollout": 44
+  },
+  "calls": {
+    "sampled_calls": 3008,
+    "warm_slots": 0,
+    "truncated": 0,
+    "successes": 108,
+    "episodes_with_success": 508
+  },
+  "tools": {},
+  "consumed_masks": {
+    "turns": 281,
+    "vision_turns": 281,
+    "prompt_tokens": 48114,
+    "response_tokens": 859,
+    "context_tokens_in_loss": 0,
+    "non_prefix_transitions": 25,
+    "provider_seconds": 133.326700508,
+    "trained_tokens": 661,
+    "skipped_episodes": 10
+  },
+  "lag": {
+    "0": 1,
+    "1": 1,
+    "2": 9
+  },
+  "behavior_mae_on_policy": {
+    "p50": 0.00308,
+    "p95": 0.00308,
+    "p99": 0.00308
+  },
+  "group_latency_s": {
+    "p50": 10.8734,
+    "p95": 14.89399,
+    "p99": 30.89573
+  },
+  "episode_latency_s": {
+    "p50": 4.81695,
+    "p95": 7.63843,
+    "p99": 9.1641
+  },
+  "components": {},
+  "update_s": {
+    "p50": 10.35335,
+    "p95": 60.71393,
+    "p99": 60.71393
+  },
+  "publish_s": {
+    "p50": 1.13659,
+    "p95": 1.17503,
+    "p99": 1.17503
+  },
+  "observation_s": 801.280047653,
+  "completed_episodes_s": 0.6339855852993771,
+  "updates_per_hour": 49.42092357845538,
+  "trained_tokens_s": 0.8249300627615911,
+  "physics_steps_s": null,
+  "trace_bytes_including_eval": 2376922671,
+  "gpu_whole_device": {
+    "0": {
+      "mean_percent": 31.4,
+      "peak_mib": 45179.0,
+      "readings": 1576
+    },
+    "2": {
+      "mean_percent": 44.44,
+      "peak_mib": 59404.0,
+      "readings": 1576
+    }
+  }
+}

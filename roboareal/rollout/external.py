@@ -213,6 +213,7 @@ class ExternalRollouts:
         folder = location / sid
         folder.mkdir(parents=True, mode=0o700)
         with self.slots.lease() as slot, ExitStack() as stack:
+            leased = time.time_ns()
             if not self.reuse:
                 stack.callback(slot.stop)
             gateway = ResourceGateway(folder / "gateway")
@@ -273,7 +274,8 @@ class ExternalRollouts:
             if self.transition_cache:
                 episode.metrics["transitions"] = [e["transition"] for e in events
                                                   if e["kind"] == "environment.step" and e.get("transition")]
-            row.update(agent=process.name, level=level, metrics=episode.metrics, slot=slot.index,
+            row.update(setup_started_ns=started, leased_ns=leased, ready_ns=ready,
+                       agent=process.name, level=level, metrics=episode.metrics, slot=slot.index,
                        worker_reused=slot.uses > 0, tool_calls=[e["tool"] for e in tools],
                        wall_seconds=(time.time_ns() - started) / 1e9, setup_seconds=(ready - started) / 1e9,
                        simulator_seconds=sum(e["ended_ns"] - e["started_ns"] for e in events

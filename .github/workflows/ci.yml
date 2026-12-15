@@ -41,6 +41,8 @@ jobs:
           roboareal --help
           python -I - <<'PY'
           from roboareal import RoboAReaL
+          from roboareal.viewer import render
+          assert "Execution timeline" in render({"traceEvents": []})
           from roboareal.rollout.external import ExternalRollouts
           client = RoboAReaL(
               dict(model=".", output="test", actor_gpus=[0], inference_gpus=[1], render_gpus=[1]),

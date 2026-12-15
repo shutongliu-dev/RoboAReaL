@@ -122,6 +122,11 @@ def main(argv=None):
                        help="Restart the entire actor group at most N times after a worker failure")
     train.add_argument("--dry-run", action="store_true", help="Validate the config without starting any workers")
     train.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    report = commands.add_parser("report", help="Export an offline runtime timeline and overlap metrics")
+    report.add_argument("run", type=Path)
+    report.add_argument("--output", type=Path, required=True)
+    report.add_argument("--read-legacy-traces", action="store_true",
+                        help="Read model timings from a trusted older run's PyTorch trace files")
     status = commands.add_parser("status", help="Report committed work and queue state")
     status.add_argument("run", type=Path)
     status.add_argument("--summary", action="store_true", help="Aggregate timings, tokens, agents and version checks")
@@ -144,6 +149,11 @@ def main(argv=None):
     compare.add_argument("--baseline", type=int, default=0)
     compare.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     cli = parser.parse_args(argv)
+    if cli.command == "report":
+        from .timeline import report as export_report
+        summary = export_report(cli.run, cli.output, legacy=cli.read_legacy_traces)
+        print(json.dumps(summary, indent=2))
+        return
     if cli.command == "compare":
         from .rollout.compare import compare as compare_panels
         print(json.dumps(compare_panels(cli.panels, cli.baseline, cli.draws), indent=2))

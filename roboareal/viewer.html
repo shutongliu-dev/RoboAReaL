@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>RoboAReaL · Run profile</title>
+<style>
+:root{color-scheme:light;--ink:#182d3c;--soft:#557083;--line:#d9e2e8;--paper:#fff;--navy:#142d40;--teal:#076c65}
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f8;color:var(--ink);font:14px/1.48 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--navy);color:white}header>div,main{max-width:1570px;margin:auto;padding:0 3.4%}
+header>div{display:flex;align-items:center;gap:12px;height:65px}
+header strong{font-size:19px;letter-spacing:-.5px}
+header span{color:#c2d6e4;padding-left:15px;border-left:1px solid #567182}
+header small{margin-left:auto;color:#8bddd2;letter-spacing:1.5px;font-size:10px;font-weight:700}
+main{padding-bottom:50px}
+h1{font-size:25px;letter-spacing:-.7px;margin:22px 0 14px}h2{font-size:17px;margin:0}p{margin:2px 0 6px;color:var(--soft)}
+section,article{background:var(--paper);border:1px solid var(--line);border-radius:12px}
+.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+article{padding:16px 19px}article span{font-size:12px;font-weight:600;color:var(--soft)}
+article strong{display:block;font-size:27px;font-weight:650;letter-spacing:-.8px;line-height:1.32}
+article small{font-size:12px;color:var(--soft)}
+.top,.row,#controls,#detail,.chips{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.top{justify-content:space-between;padding:16px 18px 0}.row{padding:8px 18px 12px}
+button,select{color:var(--ink);background:#fff;border:1px solid #c7d4dd;border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer;font-size:12px}
+button:hover,button[aria-pressed=true]{border-color:var(--teal);color:var(--teal);background:#eaf7f5}
+button:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid #007c89}
+input{accent-color:var(--teal);min-width:70px;flex:1}label{font-size:12px;color:var(--soft)}
+#interval{font:12px ui-monospace,monospace;color:var(--soft)}
+#chart{max-height:520px;overflow:auto;border-block:1px solid var(--line)}
+canvas{display:block;width:100%;cursor:crosshair}
+#detail{min-height:55px;padding:12px 18px;background:#f8fbfc;border-radius:0 0 12px 12px;color:var(--soft);font-size:12px}
+#detail b{color:var(--ink)}#detail span{overflow-wrap:anywhere}
+.lower{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(290px,1fr);gap:14px;margin-top:14px}
+.lower section{padding:16px 18px;overflow:auto}.lower p{font-size:12px;margin-top:4px}
+table{border-collapse:collapse;width:100%;margin-top:10px;text-align:right;white-space:nowrap;font-size:13px}
+th{text-transform:uppercase;letter-spacing:.5px;font-size:10px;color:var(--soft)}
+td,th{padding:7px 5px;border-bottom:1px solid #e7edf0}td:first-child,th:first-child{text-align:left}
+i{width:8px;height:8px;display:inline-block;border-radius:3px;margin-right:7px}
+.meter{margin:17px 0}.meter>div:first-child{display:flex;justify-content:space-between;font-size:13px}
+.track{height:8px;background:#eaf0f4;border-radius:3px;margin-top:7px}.fill{height:100%;border-radius:3px}
+#note{border-top:1px solid var(--line);padding-top:13px;margin-top:20px}
+footer{padding:13px 0;color:var(--soft);font-size:12px}
+@media(max-width:870px){.lower{grid-template-columns:1fr}.kpi{grid-template-columns:1fr 1fr}.top{align-items:flex-start}header small{display:none}}
+@media(max-width:500px){article{padding:12px}article strong{font-size:22px}article small{font-size:11px}.kpi{gap:7px}#interval{width:100%}header strong{font-size:17px}.lower section{padding:12px}}
+</style>
+</head>
+<body>
+<header><div><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><g stroke="#6ed7c2" stroke-width="2.5" fill="none"><path d="M5 25V9l9 6 11-10M14 15l11 9"/><circle cx="5" cy="9" r="3" fill="#142d40"/><circle cx="25" cy="5" r="3"/><circle cx="25" cy="24" r="3"/></g></svg><strong>RoboAReaL</strong><span>Runtime profile</span><small>OFFLINE REPORT</small></div></header>
+<main>
+<h1>Training and rollout activity</h1>
+<div class="kpi" id="kpi"></div>
+<section>
+<div class="top"><h2>Execution timeline</h2>
+<div id="controls">
+<label for="group">Group</label><select id="group"><option value="">All groups</option></select>
+<button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="reset">Full run</button>
+</div></div>
+<div class="row"><div class="chips" id="chips"></div>
+<label for="pan">Pan</label><input id="pan" type="range" min="0" max="10000" value="0"><span id="interval"></span></div>
+<div id="chart"><canvas tabindex="0" aria-label="Time spans by trainer, agent, model, environment and device. Select a group or zoom, then click a span for details."></canvas></div>
+<div id="detail" aria-live="polite">Hover for timing and version details. Click to pin. Select a group to zoom to its activity.</div>
+</section>
+<div class="lower">
+<section><h2>Stage durations</h2><p>Occupied time counts simultaneous intervals once. Latencies are per call.</p>
+<table><thead><tr><th>Stage</th><th>Calls</th><th>Occupied</th><th>p50</th><th>p95</th><th>p99</th></tr></thead><tbody id="stages"></tbody></table></section>
+<section><h2>Overlap with training</h2><p>Share of optimizer time with each stage active. Rows can overlap.</p>
+<div id="overlap"></div>
+<p id="note"></p>
+</section></div>
+<footer>Times are relative to the first recorded interval. GPU samples include other work on the same device. A group may be in progress while its workers wait.</footer>
+</main>
+<script>
+"use strict";
+const report=__TRACE__, events=report.traceEvents, stats=report.otherData, stages=stats.stages;
+const el=id=>document.getElementById(id), canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d");
+function add(parent,tag,txt){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;parent.appendChild(e);return e}
+const colors={group:"#6696d6",agent:"#2771b6",model:"#8054c5",tool:"#d28c34",train:"#07887b",publish:"#dd6748",checkpoint:"#bd7c5e",checkpoint_write:"#c69546",checkpoint_verify:"#b78d3b",drain:"#d07267",xccl:"#e68c6a",actor_digest:"#598373",prepare:"#5797c1",prefix:"#5693ac",physics:"#1a909d",reuse:"#71bc64",lease:"#b0c4d1",setup:"#64a3ca",admit:"#9c80c4",snapshot:"#cb9949",recover:"#d25556",vla:"#c68339",vlm:"#8054c5",motion:"#628b77",cap:"#8583b8",render:"#1d969c",transfer:"#8a9db3"};
+const names={train:"Train",actor_digest:"Model digest",group:"Rollout group",agent:"Agent",model:"Model call",tool:"Tool",physics:"Simulation",reuse:"State reuse",lease:"Slot acquisition",setup:"Setup",admit:"Agent launch",publish:"Publish",checkpoint:"Checkpoint",checkpoint_write:"Write weights",checkpoint_verify:"Verify weights",xccl:"Weight sync",drain:"Drain",prefix:"Reset prefix",prepare:"Prepare",snapshot:"Snapshot",recover:"Recovery"};
+const name=k=>Object.hasOwn(names,k)?names[k]:k, color=k=>Object.hasOwn(colors,k)?colors[k]:"#658499";
+const fmt=v=>v.toLocaleString("en-US"), time=ms=>ms<1?ms.toFixed(2)+" ms":ms<1000?ms.toFixed(1)+" ms":ms<60000?(ms/1000).toFixed(2)+" s":(ms/60000).toFixed(1)+" min";
+const spans=events.filter(e=>e.ph==="X").sort((a,b)=>a.ts-b.ts),counters=events.filter(e=>e.ph==="C");
+const groups=spans.filter(e=>e.name==="group"), count=n=>stages[n]?.count||0;
+function card(label,value,sub){const box=add(el("kpi"),"article");add(box,"span",label);add(box,"strong",value);add(box,"small",sub)}
+const tTrain=stages.train?.occupied_s||0, shared=stats.overlap_with_train_s.agent||0;
+card("Elapsed",time(stats.elapsed_s*1000),fmt(count("train"))+" committed updates");
+card("Completed groups",fmt(groups.length),fmt(groups.reduce((n,x)=>n+(x.args.episodes||0),0))+" episodes");
+card("Timed model calls",fmt(count("model")),fmt(count("tool"))+" tool calls");
+card("Training with agent work",tTrain&&count("agent")?(100*shared/tTrain).toFixed(1)+"%":"—",time(tTrain*1000)+" total training");
+for(const [key,s] of Object.entries(stages).sort((a,b)=>b[1].occupied_s-a[1].occupied_s)){
+  const row=add(el("stages"),"tr"), title=add(row,"td");add(title,"i").style.background=color(key);add(title,"span",name(key));
+  for(const x of [fmt(s.count),time(s.occupied_s*1000),...["p50","p95","p99"].map(p=>time(s.latency_ms[p]))])add(row,"td",x);
+}
+for(const [key,value] of Object.entries(stats.overlap_with_train_s)){
+  if(!stages[key]||!tTrain)continue;
+  const bar=add(el("overlap"),"div"),title=add(bar,"div");bar.className="meter";
+  add(title,"span",name(key));add(title,"b",time(value*1000)+" · "+(100*value/tTrain).toFixed(1)+"%");
+  const rail=add(bar,"div");rail.className="track";const fill=add(rail,"div");fill.className="fill";
+  fill.style.background=color(key);fill.style.width=Math.min(100,100*value/tTrain)+"%";
+}
+if(!el("overlap").children.length)add(el("overlap"),"p","No matching training intervals were recorded.");
+const retained=spans.reduce((n,x)=>n+(x.name==="agent"?x.args.calls||0:0),0);
+el("note").textContent=count("model")?fmt(count("model"))+" of "+fmt(retained)+" retained calls have timings. Model spans include service queueing. Tool and simulation times can be nested.":"This run has no retained model-call timings. Missing observations are not measured idle time.";
+const labels=["","Trainer","Groups","Simulator","GPU","Prepare","Agent","Model","Tool","World","Reset","Recovery","Launch"];
+const categories=[[1,"Trainer"],[2,"Groups"],[6,"Agents"],[7,"Model"],[8,"Tools"],[9,"Physics"],[4,"GPU"]];
+const visible=new Set(events.map(x=>x.pid)),nav=el("group"),pan=el("pan");
+let lo=spans.length?spans[0].ts:0,hi=lo+1;
+const selected=new Map();
+for(const x of spans) hi=Math.max(hi,x.ts+x.dur);
+for(const x of groups){
+  const key=String(x.args.group);
+  selected.set(key,x);
+  add(nav,"option","#"+key+" · v"+x.args.revision+" · "+x.args.decision).value=key;
+}
+for(const [pid,label] of categories){
+  if(!visible.has(pid))continue;
+  const btn=add(el("chips"),"button",label);
+  btn.setAttribute("aria-pressed","true");
+  btn.onclick=()=>{if(visible.has(pid))visible.delete(pid);else visible.add(pid);btn.setAttribute("aria-pressed",String(visible.has(pid)));draw()};
+}
+let windowSize=hi-lo, left=lo, pinned=false, marks=[],rowHeight=25;
+const bounds=(v,a,b)=>Math.max(a,Math.min(b,v));
+function view(mid,length){
+  windowSize=bounds(length,Math.min(5000,hi-lo),hi-lo);
+  left=bounds(mid-windowSize/2,lo,hi-windowSize);
+  pan.disabled=windowSize>=hi-lo;
+  pan.value=pan.disabled?0:(left-lo)/(hi-lo-windowSize)*10000;
+  draw();
+}
+function focus(){
+  clearPin();
+  const event=selected.get(nav.value);
+  if(event)view(event.ts+event.dur/2,event.dur*1.1);else view((hi+lo)/2,hi-lo);
+}
+nav.onchange=focus;
+el("in").onclick=()=>view(left+windowSize/2,windowSize/2);
+el("out").onclick=()=>view(left+windowSize/2,windowSize*2);
+el("reset").onclick=()=>{nav.value="";focus()};
+pan.oninput=()=>{left=lo+(hi-lo-windowSize)*pan.value/10000;draw()};
+function pack(){
+  const lanes=new Map();
+  for(const x of spans){
+    if(!visible.has(x.pid)||x.ts+x.dur<left||x.ts>left+windowSize)continue;
+    if(nav.value!==""&&x.pid!==1&&x.args.group!=null&&String(x.args.group)!==nav.value)continue;
+    const key=x.pid===2?"group":x.pid+"."+x.tid;
+    if(!lanes.has(key)) lanes.set(key,[]);
+    const tracks=lanes.get(key);
+    let track=tracks.find(t=>t.end<=x.ts);
+    if(!track){
+      const title=x.pid===1?(x.tid===1?"Trainer":name(x.name)):x.pid===2?"Groups":(labels[x.pid]||"Worker")+" "+x.tid;
+      track={title:title+(tracks.length?" · "+(tracks.length+1):""),events:[],pid:x.pid,index:x.tid};
+      tracks.push(track);
+    }
+    track.end=x.ts+x.dur;track.events.push(x);
+  }
+  const device=new Map();
+  if(visible.has(4))for(const x of counters){
+    if(x.ts<left||x.ts>left+windowSize)continue;
+    if(!device.has(x.tid))device.set(x.tid,{title:"GPU "+x.tid,events:[],pid:4,index:x.tid});
+    device.get(x.tid).events.push(x);
+  }
+  const order=[1,2,12,10,6,7,8,9,11,3,5,4];
+  return [...Array.from(lanes.values()).flat(),...device.values()].sort((a,b)=>order.indexOf(a.pid)-order.indexOf(b.pid)||a.index-b.index);
+}
+function draw(){
+  const rows=pack(),W=canvas.clientWidth, H=50+rows.length*rowHeight, scale=Math.min(2,devicePixelRatio,16000/H,16000/W);
+  const margin=W<520?98:143,right=W-18, X=t=>margin+(right-margin)*(t-left)/windowSize;
+  el("interval").textContent=time((left-lo)/1000)+" – "+time((left+windowSize-lo)/1000);
+  canvas.style.height=H+"px";canvas.width=Math.floor(W*scale);canvas.height=Math.floor(H*scale);ctx.scale(scale,scale);
+  ctx.font="12px system-ui";marks=[];
+  ctx.fillStyle="#f7f9fb";ctx.fillRect(0,0,W,32);
+  if(!rows.length){ctx.fillStyle="#557083";ctx.fillText("No activity in this interval",16,22);return}
+  const ticks=W<520?3:7;
+  for(let j=0;j<=ticks;j++){
+    const t=left+windowSize*j/ticks,x=X(t);
+    ctx.fillStyle="#597285";ctx.textAlign=j===ticks?"right":j===0?"left":"center";
+    ctx.fillText(((t-lo)/1e6).toFixed(windowSize<1e7?3:1)+" s",x,21);
+    ctx.fillStyle="#e5edf2";ctx.fillRect(x,32,1,H-37);
+  }
+  ctx.textAlign="left";
+  rows.forEach((track,i)=>{
+    const y=39+i*rowHeight;
+    ctx.fillStyle="#476074";ctx.fillText(track.title,14,y+13,margin-22);
+    ctx.fillStyle="rgba(232,239,244,.7)";ctx.fillRect(margin,y,right-margin,18);
+    for(const x of track.events){
+      const start=Math.max(margin,X(x.ts)),end=Math.min(right,X(x.ts+(x.ph==="C"?500000:x.dur)));
+      const width=Math.max(1,end-start);
+      if(x.ph==="C"){
+        const h=x.args.percent/100*18;
+        ctx.fillStyle="#248a80";ctx.fillRect(start,y+18-h,width,h);
+      } else {
+        ctx.fillStyle=color(x.name);
+        if(x.name==="group"&&x.args.decision==="discarded")ctx.fillStyle="#a0adba";
+        ctx.fillRect(start,y,width,18);
+        if(width>48){
+          const desc=x.name==="group"?"#"+x.args.group+" · v"+x.args.revision:x.name==="tool"?x.args.tool:x.name==="model"?"Turn "+(x.args.turn+1):x.name==="agent"?x.args.agent:name(x.name);
+          ctx.fillStyle="#fff";
+          if(ctx.measureText(desc).width<width-8)ctx.fillText(desc,start+4,y+13);
+        }
+      }
+      marks.push([start,start+width,y,x,track.title]);
+    }
+  });
+}
+function clearPin(){pinned=false;el("detail").textContent="Hover for timing and version details. Click to pin."}
+function inspect(e){
+  const found=marks.find(([a,b,y])=>e.offsetX>=a&&e.offsetX<=b+0.5&&e.offsetY>=y&&e.offsetY<y+18);
+  if(!found)return false;
+  const x=found[3],box=el("detail");
+  box.replaceChildren();
+  add(box,"b",found[4]+" · "+(x.ph==="C"?"Utilization":name(x.name)));
+  if(x.ph==="X")add(box,"b",time(x.dur/1000));
+  add(box,"span","at "+((x.ts-lo)/1e6).toFixed(3)+" s");
+  for(const [k,v] of Object.entries(x.args)){
+    if(v==null||k==="slot")continue;
+    const text=Array.isArray(v)?v.slice(0,8).join(", "):typeof v==="object"?JSON.stringify(v):String(v);
+    add(box,"span",k.replaceAll("_"," ")+" "+text.slice(0,96));
+  }
+  return true;
+}
+canvas.onmousemove=e=>{if(!pinned)inspect(e)};
+canvas.onclick=e=>{if(pinned){clearPin();return}pinned=inspect(e);if(pinned)add(el("detail"),"b","Pinned")};
+canvas.onkeydown=e=>{
+  if(e.key==="Escape")clearPin();
+  if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();view(left+windowSize*(e.key==="ArrowLeft" ? 0.25 : 0.75),windowSize)}
+};
+window.addEventListener("resize",draw);
+focus();
+</script>
+</body>
+</html>

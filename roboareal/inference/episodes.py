@@ -13,6 +13,13 @@ class AmbiguousTerminalCall(ValueError):
     """A streaming request could have affected the outcome before its final token."""
 
 
+def call_timing(row):
+    """Keep a compact timing record separate from token IDs and image tensors."""
+    return dict(started_ns=row["captured_at_ns"], ended_ns=row["completed_at_ns"],
+                inputs=len(row["prompt_ids"]), outputs=len(row["response_ids"]),
+                images=len(row["vision_layout"].get("image", [])))
+
+
 def episode_from_calls(calls, *, binding, session_digest, identity, case, reward,
                        start_ns, end_ns, terminal_ns):
     if not re.fullmatch("[0-9a-f]{64}", session_digest) or not math.isfinite(reward):
@@ -42,14 +49,16 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
                 continue
             raise AmbiguousTerminalCall("Ambiguous in-flight call at terminal reward")
         Turn(tuple(row["prompt_ids"]), tuple(row["response_ids"]), tuple(row["old_logps"]), version)
-        selected.append((start, str(path), len(row["vision_layout"].get("image", []))))
-    selected.sort()
+        selected.append((start, str(path), call_timing(row)))
+    selected.sort(key=lambda entry: entry[:2])
     paths = [path for _, path, _ in selected]
     if not paths or len(paths) != len(set(paths)):
         raise ValueError("Missing or duplicate model calls")
     return dict(identity=identity, case=case, reward=reward, turns=paths, policy_version=version,
                 post_terminal_calls=post_terminal, undelivered_at_terminal=undelivered,
-                image_counts=[count for _, _, count in selected])
+                image_counts=[timing["images"] for _, _, timing in selected],
+                model_calls=[timing for _, _, timing in selected],
+                process_started_ns=start_ns, process_ended_ns=end_ns, terminal_ns=terminal_ns)
 
 
 @contextmanager

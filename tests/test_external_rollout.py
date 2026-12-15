@@ -53,6 +53,9 @@ class EpisodeTests(unittest.TestCase):
         result = episode_from_calls(calls, **self.kwargs)
         self.assertEqual(result["turns"], ["first"])
         self.assertEqual(result["image_counts"], [1])
+        self.assertEqual(result["model_calls"], [
+            dict(started_ns=10, ended_ns=20, images=1, inputs=1, outputs=1)])
+        self.assertEqual(result["terminal_ns"], 30)
 
     def test_bad_provenance_rejected(self):
         for change in (dict(policy_revision=1), dict(model_alias="v1"), dict(completed_at_ns=33),

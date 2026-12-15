@@ -70,6 +70,11 @@ class RoboAReaL:
         from .metrics import evidence
         return (evidence if summary else run_metrics)(self.output)
 
+    def report(self, output: str | Path, *, read_legacy_traces: bool = False) -> dict:
+        """Write a self-contained timeline, Perfetto trace and overlap measurements."""
+        from .timeline import report
+        return report(self.output, Path(output), legacy=read_legacy_traces)
+
     def verify(self, *, all_versions: bool = False) -> dict:
         from .backends.journal import RunJournal
         return RunJournal(self.output).verify(all_versions=all_versions)

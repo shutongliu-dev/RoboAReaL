@@ -108,10 +108,12 @@ def main(argv=None):
     train.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     status = commands.add_parser("status", help="Report committed work and queue state")
     status.add_argument("run", type=Path)
+    status.add_argument("--summary", action="store_true", help="Aggregate timings, tokens, agents and version checks")
     cli = parser.parse_args(argv)
     if cli.command == "status":
         from .backends.run_report import run_metrics
-        print(json.dumps(run_metrics(cli.run), indent=2))
+        from .metrics import evidence
+        print(json.dumps(evidence(cli.run) if cli.summary else run_metrics(cli.run), indent=2))
         return
     try:
         job = load_job(cli.config)

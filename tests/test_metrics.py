@@ -1,0 +1,68 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from roboareal.backends.journal import RunJournal
+from roboareal.backends.publication import binding_path, make_binding, store_json
+from roboareal.metrics import evidence, percentiles, utilization
+
+
+class EvidenceTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        journal = RunJournal(self.root)
+        initial = make_binding("v0", 0, "1" * 64, self.root)
+        active = make_binding("v1", 1, "2" * 64, self.root)
+        journal.initialize(initial, {"steps": 2, "max_lag": 0})
+        store_json(binding_path(journal.registry, "v1"), active)
+        store_json(journal.registry / "active.json", {"alias": "v1"})
+        self.folder = journal.groups / "0000"
+        self.folder.mkdir(parents=True)
+        admission = {"group": 0, "admitted_ns": 1_000_000_000, "policy": initial}
+        store_json(self.folder / "admission.json", admission)
+        self.row = {"agent": "custom", "policy_version": "1" * 16,
+                    "turns": ["/private/path"], "metrics": {"physics_steps": 40, "success": True}}
+        self.group = {**admission, "completed_ns": 2_000_000_000, "episodes": [self.row]}
+        store_json(self.folder / "rollouts.json", self.group)
+        publication = dict(previous=initial, active=active, routing_committed_ns=3_000_000_000,
+                           publish_started_ns=2_900_000_000)
+        checkpoint = journal.checkpoint(1)
+        checkpoint.mkdir(parents=True)
+        store_json(checkpoint / "native-update.json", dict(
+            group=0, behavior_revision=0, source_revision=0, lag=0, logp_mae=.01,
+            behavior_sha256="1" * 64, parameter_sha256_after="2" * 64,
+            training_started_ns=2_000_000_000, optimizer_finished_ns=2_800_000_000,
+            masks={"turns": 1, "response_tokens": 10, "trained_tokens": 8, "context_tokens_in_loss": 0},
+            publication=publication))
+
+    def test_includes_rejected_work_in_denominator_and_no_private_paths(self):
+        other = self.folder.parent / "0001"
+        other.mkdir()
+        store_json(other / "admission.json", {"group": 1, "admitted_ns": 2_000_000_000})
+        store_json(other / "discard.json", {"reason": "stale", "checked_ns": 5_000_000_000})
+        result = evidence(self.root)
+        self.assertEqual(result["rejections"], {"stale": 1})
+        self.assertEqual(result["trained_tokens_s"], 2)
+        self.assertEqual(result["physics_steps_s"], 10)
+        self.assertEqual(result["calls"]["successes"], 1)
+        self.assertNotIn("/private", json.dumps(result))
+
+    def test_rejects_duplicate_and_cross_version_calls(self):
+        self.group["episodes"].append(self.row)
+        store_json(self.folder / "rollouts.json", self.group)
+        with self.assertRaisesRegex(ValueError, "twice"):
+            evidence(self.root)
+        self.row["policy_version"] = "2" * 16
+        store_json(self.folder / "rollouts.json", self.group)
+        with self.assertRaisesRegex(ValueError, "different behavior"):
+            evidence(self.root)
+
+    def test_percentile_and_partial_device_logs(self):
+        self.assertEqual(percentiles(range(1, 101)), {"p50": 50, "p95": 95, "p99": 99})
+        self.assertIsNone(percentiles(())["p50"])
+        file = self.root / "gpu"
+        file.write_text("2026/12/15 00:00:00.100, 1, 40, 90\ntruncated, 1, 2, 3\n")
+        self.assertEqual(utilization(file, 0, 2e9)["1"]["mean_percent"], 40)

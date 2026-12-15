@@ -1,35 +1,15 @@
 """Generate compact auditable timing and accuracy tables from real RUA runs."""
 import argparse
-from datetime import datetime
 import json
 import time
 from pathlib import Path
-from statistics import mean
 
 from roboareal.timeline import overlap
+from roboareal.metrics import utilization
 
 
 def read(file):
     return json.loads(file.read_text())
-
-
-def utilization(file, begin, end):
-    if not file.exists():
-        return {}
-    readings = {}
-    for line in file.read_text().splitlines():
-        fields = line.split(", ")
-        if len(fields) != 4:
-            continue
-        time, index, percent, mib = fields
-        try:
-            at = datetime.strptime(time, "%Y/%m/%d %H:%M:%S.%f").timestamp()
-            if begin <= at <= end:
-                readings.setdefault(index, []).append((float(percent), float(mib)))
-        except ValueError:
-            continue
-    return {k:dict(mean_percent=round(mean(r[0] for r in rows),2),
-                   peak_mib=max(r[1] for r in rows), readings=len(rows)) for k,rows in readings.items()}
 
 
 def training(root):

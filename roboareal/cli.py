@@ -120,7 +120,8 @@ def main(argv=None):
     evaluate.add_argument("--policy-gpu", type=int, required=True)
     evaluate.add_argument("--render-gpus", type=int, nargs="+", required=True)
     evaluate.add_argument("--port", type=int, default=29992)
-    evaluate.add_argument("--memory-fraction", type=float, default=.38)
+    evaluate.add_argument("--memory-fraction", type=float,
+                          help="Reuse training server memory fraction when recorded, otherwise 0.38")
     evaluate.add_argument("--steps", type=int, nargs="+")
     evaluate.add_argument("--seeds", type=int, nargs="+", required=True)
     evaluate.add_argument("--resume", action="store_true")

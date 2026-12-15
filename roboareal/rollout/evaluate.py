@@ -72,6 +72,14 @@ def panel(backend, binding, tasks, directory, workers):
     return dict(**summarize(rows), recovered_cases=len(list(directory.glob("attempt-failed-*.json"))))
 
 
+def serving_fraction(root, override):
+    """Deployment settings aren't part of an immutable training signature."""
+    if override is not None:
+        return override
+    last = max(root.glob("startup-*.json"), default=None)
+    return read_json(last).get("memory_fraction", .38) if last is not None else .38
+
+
 def evaluate(cli):
     journal = RunJournal(cli.run.resolve(strict=True))
     run = read_json(journal.root / "run.json")
@@ -82,7 +90,7 @@ def evaluate(cli):
         raise ValueError("Requested a step outside the committed training prefix")
     bindings = [history[s-1]["publication"]["active"] if s else first for s in steps]
     args = SimpleNamespace(**run["configuration"], policy_gpu=cli.policy_gpu, render_gpus=cli.render_gpus,
-                           port=cli.port, memory_fraction=cli.memory_fraction)
+                           port=cli.port, memory_fraction=serving_fraction(journal.root, cli.memory_fraction))
     opts = args.backend_options
     provider = opts.get("provider", "vllm")
     proxy = provider == "areal-sglang"
@@ -90,7 +98,7 @@ def evaluate(cli):
     if (args.environment != "roboareal.rollout.external:ExternalRollouts"
             or provider not in {"vllm", "areal-sglang"} or (proxy and full)):
         raise ValueError("Expected an external agent with vLLM or an AReaL SGLang LoRA proxy")
-    if not (0 < cli.port <= 65535 and 0 < cli.memory_fraction < 1 and min(cli.policy_gpu, *cli.render_gpus) >= 0):
+    if not (0 < cli.port <= 65535 and 0 < args.memory_fraction < 1 and min(cli.policy_gpu, *cli.render_gpus) >= 0):
         raise ValueError("Invalid server or GPU settings")
     args.router = ReplicaPool([args.port])
     args.output = cli.output.resolve()

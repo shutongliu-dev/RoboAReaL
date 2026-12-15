@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from examples.blackbox_agent.manipulation import Cube
 from roboareal.inference.launch import check_loopback_port
-from roboareal.rollout.evaluate import case_record, panel, summarize
+from roboareal.rollout.evaluate import case_record, panel, serving_fraction, summarize
 
 
 class AgentEvaluationTests(unittest.TestCase):
@@ -29,6 +29,15 @@ class AgentEvaluationTests(unittest.TestCase):
         for seeds in ([17], [101, 101], []):
             with self.assertRaises(ValueError):
                 self.adapter.evaluation_tasks(seeds)
+
+    def test_serving_fraction_is_a_resumable_deployment_setting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(serving_fraction(root, None), .38)
+            (root / "startup-10.json").write_text("{}")
+            (root / "startup-12.json").write_text('{"memory_fraction": 0.5}')
+            self.assertEqual(serving_fraction(root, None), .5)
+            self.assertEqual(serving_fraction(root, .45), .45)
 
     def test_equal_scores_and_truncated_outcomes_are_retained_on_resume(self):
         backend = Mock()

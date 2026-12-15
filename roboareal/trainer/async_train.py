@@ -396,7 +396,8 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     completed = [group for group in pending if (journal.groups / f"{group:04d}" / "rollouts.json").exists()]
     if ranks.leader:
         store_json(args.output / f"startup-{time.time_ns()}.json", {"revision": revision, "committed_steps": len(history),
-               "pending_groups": pending, "ready_groups": completed, "workers": args.workers, "actor_world_size": ranks.world})
+               "pending_groups": pending, "ready_groups": completed, "workers": args.workers,
+               "actor_world_size": ranks.world, "memory_fraction": args.memory_fraction})
     if backend_factory is None:
         module, name = args.environment.split(":", 1)
         backend_factory = getattr(importlib.import_module(module), name)

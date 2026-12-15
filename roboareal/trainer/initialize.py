@@ -27,7 +27,6 @@ def _layer_index(name):
 
 def _matching_parameters(model_dir, lora: LoRASpec):
     from roboareal.weights import full_model_files
-    from safetensors import safe_open
     root, mapping = full_model_files(model_dir)
     patterns = lora.target_modules
     if not patterns:

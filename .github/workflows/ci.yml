@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Dependency-free tests
+        run: python -S -m unittest discover -s tests
+      - name: Lint and package
+        run: |
+          python -m pip install build ruff
+          ruff check --select F,E9 roboareal recipes examples tests
+          python -m build
+          python -m pip install --no-deps dist/*.whl
+      - name: Run the installed wheel outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          roboareal --help
+          python -I - <<'PY'
+          from roboareal import RoboAReaL
+          from roboareal.rollout.external import ExternalRollouts
+          client = RoboAReaL(
+              dict(model=".", output="test", actor_gpus=[0], inference_gpus=[1], render_gpus=[1]),
+              agent=["python", "agent.py"], tasks=[{"seed": 0}], reward="project:grade",
+          )
+          assert client.plan()["actor_gpus"] == [0]
+          assert not client.output.exists()
+          PY
+
+  cpu-collectives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test trajectory tensors and two-rank Gloo coordination
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install numpy safetensors pillow -e '.[yaml]'
+          python -m unittest discover -s tests

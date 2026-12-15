@@ -24,7 +24,7 @@ def main():
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
 
     import gymnasium as gym
-    import mani_skill.envs  # Registers the simulator tasks.
+    import mani_skill.envs  # noqa: F401 – registers the simulator tasks.
     import numpy as np
     from PIL import Image
 

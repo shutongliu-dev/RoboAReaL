@@ -92,6 +92,9 @@ def evidence(root):
             if duration is not None:
                 episode_s.append(duration)
             counters["sampled_calls"] += len(ep["turns"])
+            for field in ("post_terminal_calls", "undelivered_at_terminal"):
+                if ep.get(field):
+                    counters[field] += int(ep[field])
             counters["warm_slots"] += int(ep.get("worker_reused", False))
             metrics = ep.get("metrics", {})
             for name, samples in components.items():

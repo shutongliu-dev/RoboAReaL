@@ -60,6 +60,18 @@ class EpisodeTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 episode_from_calls([("trace", dict(self.row, **change))], **self.kwargs)
 
+    def test_parallel_late_completion_has_no_effect_on_terminal_reward(self):
+        late = dict(self.row, captured_at_ns=22, completed_at_ns=34, stream=False)
+        later = dict(late, captured_at_ns=31)
+        result = episode_from_calls([("first", self.row), ("late", late), ("later", later)], **self.kwargs)
+        self.assertEqual(result["turns"], ["first"])
+        self.assertEqual(result["undelivered_at_terminal"], 1)
+        self.assertEqual(result["post_terminal_calls"], 1)
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            episode_from_calls([("first", self.row), ("late", dict(late, stream=True))], **self.kwargs)
+        with self.assertRaisesRegex(ValueError, "Mixed behavior"):
+            episode_from_calls([("first", self.row), ("late", dict(late, policy_revision=4))], **self.kwargs)
+
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_mixed_cache_hit_repeated_camera_order_and_scoped_session(self):
         import torch

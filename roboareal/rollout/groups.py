@@ -14,6 +14,7 @@ from areal.infra.workflow_executor import WorkflowContractError
 from roboareal.backends.journal import read_json
 from roboareal.backends.publication import active_binding, store_json
 from roboareal.interfaces import RolloutGroupBackend
+from roboareal.inference.episodes import AmbiguousTerminalCall
 
 
 def policy_lag(current, behavior):
@@ -98,10 +99,11 @@ class RolloutGroups(RolloutWorkflow):
                     or not all(math.isfinite(reward) for reward in rewards)
                     or any(row["policy_version"] != binding["weight_sha256"][:16] for row in rows)):
                 raise ValueError("Rollout backend returned an invalid or mixed-policy group")
-        except (OSError, subprocess.TimeoutExpired) as error:
+        except (OSError, subprocess.TimeoutExpired, AmbiguousTerminalCall) as error:
             with self.lock:
                 self.reserved.discard(group_id)
-            store_json(output / "completion.json", {"accepted": False, "reason": "worker_unavailable",
+            reason = "ambiguous_terminal" if isinstance(error, AmbiguousTerminalCall) else "worker_unavailable"
+            store_json(output / "completion.json", {"accepted": False, "reason": reason,
                                                      "checked_ns": time.time_ns(), "error": str(error)})
             return None
         except Exception as error:

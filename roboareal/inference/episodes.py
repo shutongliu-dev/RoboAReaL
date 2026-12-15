@@ -9,6 +9,10 @@ import secrets
 from roboareal.trajectory import Turn
 
 
+class AmbiguousTerminalCall(ValueError):
+    """A streaming request could have affected the outcome before its final token."""
+
+
 def episode_from_calls(calls, *, binding, session_digest, identity, case, reward,
                        start_ns, end_ns, terminal_ns):
     if not re.fullmatch("[0-9a-f]{64}", session_digest) or not math.isfinite(reward):
@@ -16,6 +20,7 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
     if start_ns >= end_ns or terminal_ns < start_ns:
         raise ValueError("Invalid session window")
     selected = []
+    post_terminal = undelivered = 0
     version = binding["weight_sha256"][:16]
     for path, row in calls:
         if row.get("session_digest") != session_digest:
@@ -27,9 +32,15 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
                 binding["alias"], binding["revision"], version):
             raise ValueError("Mixed behavior policies within one session")
         if start >= terminal_ns:
+            post_terminal += 1
             continue  # Post-finish summaries cannot affect the physical outcome.
         if end > terminal_ns:
-            raise ValueError("Ambiguous in-flight call at terminal reward")
+            # Non-streaming vLLM responses become visible only after save_tokens.
+            # A parallel call still computing at termination cannot have acted.
+            if row.get("stream") is False:
+                undelivered += 1
+                continue
+            raise AmbiguousTerminalCall("Ambiguous in-flight call at terminal reward")
         Turn(tuple(row["prompt_ids"]), tuple(row["response_ids"]), tuple(row["old_logps"]), version)
         selected.append((start, str(path), len(row["vision_layout"].get("image", []))))
     selected.sort()
@@ -37,6 +48,7 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
     if not paths or len(paths) != len(set(paths)):
         raise ValueError("Missing or duplicate model calls")
     return dict(identity=identity, case=case, reward=reward, turns=paths, policy_version=version,
+                post_terminal_calls=post_terminal, undelivered_at_terminal=undelivered,
                 image_counts=[count for _, _, count in selected])
 
 

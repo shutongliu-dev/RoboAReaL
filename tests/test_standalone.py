@@ -41,6 +41,16 @@ if importlib.util.find_spec("areal"):
         self.assertIn("roboareal.inference.recorder", cmd)
         self.assertIn("127.0.0.1", cmd)
         self.assertIn("policy=weights", cmd)
+        self.assertEqual(cmd[cmd.index("--max-loras")+1], "1")
+        for slots in [2, 6]:
+            args.backend_options = {"max_loras_per_batch": slots}
+            cmd = server_command(args, dict(alias="test", adapter="weights"))
+            self.assertEqual(cmd[cmd.index("--max-loras")+1], str(slots))
+            self.assertGreaterEqual(int(cmd[cmd.index("--max-cpu-loras")+1]), slots)
+        for bad in [0, False, "2", -1]:
+            args.backend_options = {"max_loras_per_batch": bad}
+            with self.assertRaisesRegex(ValueError, "max_loras_per_batch"):
+                server_command(args, dict(alias="test", adapter="weights"))
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch") and importlib.util.find_spec("safetensors"),

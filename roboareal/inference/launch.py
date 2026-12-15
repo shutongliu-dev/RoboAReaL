@@ -36,6 +36,9 @@ def served_aliases(args, binding):
 def server_command(args, binding, names=None):
     """Build the recorder command. Full-weight runs swap weights in place via XCCL."""
     options = getattr(args, "backend_options", None) or {}
+    slots = options.get("max_loras_per_batch")
+    if slots is not None and (type(slots) is not int or slots < 1 or weight_kind(binding) == "full"):
+        raise ValueError("max_loras_per_batch must be a positive integer for LoRA serving")
     if options.get("provider") == "areal-sglang":
         if weight_kind(binding) != "lora":
             raise ValueError("The SGLang proxy currently requires LoRA bindings")
@@ -46,7 +49,7 @@ def server_command(args, binding, names=None):
                 "--mem-fraction-static", str(args.memory_fraction), "--disable-cuda-graph",
                 "--max-running-requests", str(max(4, getattr(args, "max_sequences", 0))),
                 "--lora-paths", binding["alias"] + "=" + binding["adapter"],
-                "--max-loras-per-batch", str(max(2, args.max_lag + 1)),
+                "--max-loras-per-batch", str(slots or max(2, args.max_lag + 1)),
                 *options.get("sglang_options", [])]
     model = weight_path(binding) if weight_kind(binding) == "full" and binding.get("path") else args.model
     common = [sys.executable, "-m", "roboareal.inference.recorder",
@@ -61,7 +64,7 @@ def server_command(args, binding, names=None):
                 "--worker-extension-cls", "areal.engine.vllm_ext.vllm_worker_extension.VLLMWorkerExtension"]
     return [*common, "--served-model-name", "roboareal-base", "--enable-lora",
             "--lora-modules", binding["alias"] + "=" + binding["adapter"],
-            "--max-loras", "1", "--max-cpu-loras", str(max(4, args.max_lag + 2))]
+            "--max-loras", str(slots or 1), "--max-cpu-loras", str(max(4, args.max_lag + 2, slots or 1))]
 
 
 def check_loopback_port(port):

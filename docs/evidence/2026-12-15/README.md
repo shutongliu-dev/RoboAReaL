@@ -62,3 +62,26 @@ python -m recipes.rua.projection_bench "$OUT" "$PWD/runs/projection" \
 ```
 
 For the four-slot experiment change training to 8 steps, 24 groups, maximum lag 2, episode timeout 420 s and port 29847. Set `options.workers_per_gpu=4`, `options.max_sequences=6` and `options.response_logits=true`. The longer [external configuration](../../../configs/external-100.json) also changes learning rate to 3.5e-5, training budget to 100 steps and maximum admissions to 280. It preserves the group size of two.
+
+### Two training ranks
+
+[Fixed-group strong scaling](bench/strong-long2/comparison.json) uses the same external URA group 4 and the response-only projection above. One rank processed 72,915 input tokens. On two ranks the partitions contained 36,497 and 36,418 tokens, including 247 and 413 supervised targets. Each pair starts with the same weights. The job alternates which configuration goes first and measures the slowest rank. Times exclude service startup, sampling and publication.
+
+| FSDP ranks | Step 1 | Step 2 | Step 3 | Median step | Median peak per GPU |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 26.18 s | 21.66 s | 20.98 s | 21.66 s | 24,895 MiB |
+| 2 | 34.43 s | 16.23 s | 13.96 s | 16.23 s | 17,198 MiB |
+
+The median speedup was 1.33× at 66.7% parallel efficiency. Median aggregate actor GPU-seconds **increased** from 21.66 to 32.47. The first pair favored one GPU. Shared-machine contention, initial compilation and three repeats make generalization risky. Median cross-configuration gradient cosine was 0.999981 and relative L2 difference was 0.610%. This tests a fixed input, with no inference or physics in the measured region.
+
+[Online restart](evidence/dp10.json) used two actor GPUs, one policy GPU and the [ten-step configuration](../../../configs/contact-dp.json). After committing v4 we terminated the second actor in this test and manually relaunched the same command with `--resume`. The restart found groups 4, 5 and 6 ready. The next commit landed 100.004 s after the fault, including the manual delay. The final journal committed groups 0 through 9 exactly once, with 578 response targets and zero context targets. Evaluation initially failed when parsing the device list. After fixing that error, a second resume evaluated the ten completed steps with no further optimizer update. The final process therefore reports null for optimizer and RNG restore. Held-out success was 0/16 at v0, v5 and v10. This is a fault recovery check. It gives no evidence of improved task success.
+
+```bash
+# Provide an initial, non-degenerate group from an external run in EXTERNAL.
+python -m recipes.rua.projection_bench "$EXTERNAL" "$PWD/runs/strong" \
+  --gpu "$TRAIN_GPU" --extra-gpus "$TRAIN_GPU_2" --group "$INITIAL_GROUP" --pairs 3
+export OUT="$PWD/runs/two-actors"
+roboareal train --config configs/contact-dp.json
+# In case of interruption
+roboareal train --config configs/contact-dp.json --resume
+```

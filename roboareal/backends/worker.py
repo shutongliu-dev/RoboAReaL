@@ -73,3 +73,57 @@ class SimulatorWorker:
             except ProcessLookupError:
                 pass
             await self.process.wait()
+
+
+class WorkerClient:
+    """Blocking facade for synchronous environment adapters and HTTP tool handlers.
+
+    Each subprocess has one serial pipe and one owning event loop. A timed-out
+    request invalidates the channel so its reply cannot be mistaken for a
+    later session's observation.
+    """
+
+    def __init__(self, command, log, timeout, *, binary=False):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import RLock
+
+        log = Path(log)
+        log.parent.mkdir(parents=True, exist_ok=True)
+        self.worker = SimulatorWorker(command, log, timeout, binary=binary)
+        self.lock = RLock()
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="robot-io")
+        self.runner = asyncio.Runner()
+        self.closed = False
+        try:
+            self._run(self.worker.__aenter__())
+        except BaseException:
+            self._shutdown()
+            raise
+
+    def _run(self, coroutine):
+        return self.executor.submit(self.runner.run, coroutine).result()
+
+    def _shutdown(self):
+        self.closed = True
+        try:
+            self.executor.submit(self.runner.close).result()
+        finally:
+            self.executor.shutdown()
+
+    def exchange(self, payload):
+        with self.lock:
+            if self.closed:
+                raise RuntimeError("Worker channel is closed")
+            try:
+                return self._run(self.worker.exchange(payload))
+            except BaseException:
+                self.close()
+                raise
+
+    def close(self):
+        with self.lock:
+            if not self.closed:
+                try:
+                    self._run(self.worker.__aexit__(None, None, None))
+                finally:
+                    self._shutdown()

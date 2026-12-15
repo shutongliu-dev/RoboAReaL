@@ -5,13 +5,9 @@ isolated subprocess per session. It is a simulator adapter, not an agent: no
 prompts, policies or task-specific reward logic live here.
 """
 from pathlib import Path
-import json
 import math
-import os
-import select
-import subprocess
 
-from roboareal.backends.worker import worker_command
+from roboareal.backends.worker import WorkerClient, worker_command
 from roboareal.capabilities import CapabilityOffer
 from roboareal.states import digest
 
@@ -20,7 +16,7 @@ class ManiSkillWorkerAdapter:
     capabilities = CapabilityOffer(level=1, features=frozenset({"snapshot", "restore"}))
 
     def __init__(self, *, python, root, gpu, task="PushCube-v1", physics="cpu",
-                 timeout=180.0, log_path=None, headless=False, fresh_scene=False, verified_replay=False):
+                 timeout=180.0, log_path=None, headless=False, fresh_scene=False, verified_replay=False, binary=False):
         self.python = str(python)
         self.root = str(Path(root).resolve())
         self.gpu = str(gpu)
@@ -30,6 +26,8 @@ class ManiSkillWorkerAdapter:
         self.log_path = Path(log_path) if log_path else Path("/tmp/roboareal-maniskill-adapter.log")
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         arguments = (["--cpu"] if physics == "cpu" else []) + (["--headless"] if headless else [])
+        if binary:
+            arguments.append("--binary")
         if fresh_scene:
             arguments.append("--fresh-scene")
         if verified_replay:
@@ -41,10 +39,8 @@ class ManiSkillWorkerAdapter:
                 metadata={"strategy": "verified_replay"})
         command = worker_command(self.python, self.root, "recipes.rua.worker", gpu=self.gpu,
                                  arguments=arguments)
-        self._log = self.log_path.open("ab")
-        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=self._log, text=True, bufsize=1,
-                                        env={**os.environ, "PYTHONPATH": self.root})
+        self.client = WorkerClient(command, self.log_path, timeout, binary=binary)
+        self._call = self.client.exchange
         self.contract = None
         self.terminal = False
         self.success = False
@@ -52,22 +48,6 @@ class ManiSkillWorkerAdapter:
         self.steps = 0
         self._last_obs = None
         self.fixture = None
-
-    def _call(self, payload):
-        if self.process.poll() is not None:
-            raise RuntimeError(f"ManiSkill worker exited ({self.process.returncode}); see {self.log_path}")
-        self.process.stdin.write(json.dumps(payload) + "\n")
-        self.process.stdin.flush()
-        ready, _, _ = select.select([self.process.stdout], [], [], self.timeout)
-        if not ready:
-            raise TimeoutError(f"ManiSkill worker timed out; see {self.log_path}")
-        line = self.process.stdout.readline()
-        if not line:
-            raise RuntimeError(f"ManiSkill worker closed stdout; see {self.log_path}")
-        answer = json.loads(line)
-        if "error" in answer:
-            raise RuntimeError(f"ManiSkill worker rejected request: {answer['error']}")
-        return answer
 
     def _render(self, extra=None):
         r = self._call({"op": "observe_state"}) if self.headless else self._call({"op": "render"})
@@ -136,15 +116,4 @@ class ManiSkillWorkerAdapter:
         return response
 
     def close(self):
-        try:
-            if self.process.stdin:
-                self.process.stdin.close()
-            try:
-                self.process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
-        finally:
-            if self.process.stdout:
-                self.process.stdout.close()
-            self._log.close()
+        self.client.close()

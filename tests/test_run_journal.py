@@ -161,6 +161,29 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(command[-2], "worker")
         self.assertIn("'PYTHONPATH=/srv/RoboAReaL Work'", command[-1])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux child subreaper")
+    def test_orphaned_engine_stops_even_if_server_exits_first(self):
+        from roboareal.backends.child_guard import guarded_command
+        pidfile = self.root / "worker"
+        engine = """
+import os, sys, time
+from pathlib import Path
+Path(sys.argv[1]).write_text(str(os.getpid()))
+time.sleep(30)
+"""
+        server = """
+import subprocess, sys, time
+from pathlib import Path
+subprocess.Popen([sys.executable, '-c', *sys.argv[1:]], start_new_session=True)
+while not Path(sys.argv[2]).is_file():
+    time.sleep(.01)
+sys.exit(7)
+"""
+        result = subprocess.run(guarded_command([sys.executable, "-c", server, engine, str(pidfile)]),
+                                start_new_session=True, timeout=15)
+        self.assertEqual(result.returncode, 7)
+        self.assertFalse((Path("/proc") / pidfile.read_text()).exists())
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux parent-death signaling")
     def test_owned_worker_stops_when_launcher_is_killed(self):
         ready, stopped = self.root / "ready", self.root / "stopped"

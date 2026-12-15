@@ -8,6 +8,13 @@ import sys
 import time
 
 
+def guarded_command(command):
+    """Return an argv for subprocesses launched with start_new_session=True."""
+    if sys.platform.startswith("linux"):
+        return [sys.executable, __file__, str(os.getpid()), *command]
+    return command
+
+
 def main():
     parent = int(sys.argv[1])
     if os.getpgrp() != os.getpid():

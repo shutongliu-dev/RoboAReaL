@@ -6,7 +6,6 @@ import time
 import unittest
 from pathlib import Path
 
-from roboareal.backends import child_guard
 from roboareal.backends.journal import RunJournal
 from roboareal.backends.publication import binding_path, make_binding, store_json
 from roboareal.backends.run_report import prune_candidates
@@ -124,11 +123,11 @@ Path(sys.argv[1]).touch()
 time.sleep(10)
 """
         launcher = """
-import os, subprocess, sys
-subprocess.Popen([sys.executable, sys.argv[1], str(os.getpid()), sys.executable,
-                  '-c', sys.argv[2], sys.argv[3], sys.argv[4]], start_new_session=True).wait()
+import subprocess, sys
+from roboareal.backends.child_guard import guarded_command
+subprocess.Popen(guarded_command([sys.executable, '-c', *sys.argv[1:]]), start_new_session=True).wait()
 """
-        process = subprocess.Popen([sys.executable, "-c", launcher, child_guard.__file__, worker,
+        process = subprocess.Popen([sys.executable, "-c", launcher, worker,
                                     str(ready), str(stopped)])
         try:
             deadline = time.monotonic() + 4

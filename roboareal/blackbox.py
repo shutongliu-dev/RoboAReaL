@@ -14,6 +14,8 @@ import signal
 import subprocess
 import time
 
+from .backends.child_guard import guarded_command
+
 
 @dataclass
 class AgentLaunchSpec:
@@ -106,7 +108,7 @@ def run_external_agent(spec: AgentLaunchSpec, *, gateway_url, model_url, model_n
     timed_out = False
     exit_code = None
     with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open("w", encoding="utf-8") as stderr:
-        process = subprocess.Popen(spec.command, cwd=spec.cwd, env=env, stdout=stdout, stderr=stderr,
+        process = subprocess.Popen(guarded_command(spec.command), cwd=spec.cwd, env=env, stdout=stdout, stderr=stderr,
                                    start_new_session=True)
         try:
             exit_code = process.wait(timeout=spec.timeout_s)

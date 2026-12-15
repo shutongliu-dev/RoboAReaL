@@ -20,6 +20,7 @@ from areal.trainer.rl_trainer import PPOTrainer, _EmptyDataLoader
 from transformers import AutoConfig
 
 from roboareal.backends.journal import read_json
+from roboareal.backends.child_guard import guarded_command
 from roboareal.backends.publication import (
     active_binding, adapter_digest, make_binding, native_rollout, publish_native, restore_served_binding, store_json,
     sync_checkpoint,
@@ -282,9 +283,9 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             if not args.worker_host:
                 devices.update(args.render_gpus)
             stream = stack.enter_context(args.output.with_suffix(".gpu").open("a"))
-            monitor = subprocess.Popen(["nvidia-smi", "-i", ",".join(map(str,sorted(devices))),
+            monitor = subprocess.Popen(guarded_command(["nvidia-smi", "-i", ",".join(map(str,sorted(devices))),
                 "--query-gpu=timestamp,index,utilization.gpu,memory.used",
-                "--format=csv,noheader,nounits","-lms","500"],stdout=stream)
+                "--format=csv,noheader,nounits","-lms","500"]), stdout=stream, start_new_session=True)
             stack.callback(monitor.wait)
             stack.callback(monitor.terminate)
         if getattr(backend, "close", None):

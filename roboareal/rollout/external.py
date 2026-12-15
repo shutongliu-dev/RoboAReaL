@@ -23,7 +23,7 @@ from roboareal.inference.episodes import episode_from_calls, scoped_capture, tra
 from roboareal.resource_http import serve_gateway
 from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
-from .reset import prepare_environment
+from .reset import ResetPrefetch, prepare_environment
 
 
 @dataclass
@@ -103,6 +103,12 @@ class ExternalRollouts:
         self.reset_plan = getattr(self.adapter, "reset_plan", None)
         if self.reset_cache.budget and (not self.reset_plan or not hasattr(self.adapter, "environment")):
             raise ValueError("reset_cache_bytes requires an adapter with environment() and reset_plan()")
+        self.prefetch = None
+        if "reset_prefetch_gpu" in opts:
+            device = opts["reset_prefetch_gpu"]
+            if type(device) is not int or device < 0 or not callable(getattr(self.adapter, "preview_reset", None)):
+                raise ValueError("Provide a reset_prefetch_gpu index and a pure preview_reset(group) hook")
+            self.prefetch = ResetPrefetch(lambda: self.adapter.environment(self.workers, device), self.reset_cache)
         self.slots = ScenePool(args.render_gpus * replicas, lambda i, gpu: _Slot(i, gpu, self))
         args.external_capture = args.scoped_capture = True
         args.chat_options = list(opts.get("chat_options", []))
@@ -117,11 +123,16 @@ class ExternalRollouts:
             self.image_token_id = image_token_id
 
     def close(self):
+        prep = None
         try:
+            if self.prefetch:
+                prep = self.prefetch.close()
             self.slots.close()
         finally:
             self.resources.close()
         profile = self.scheduler.profile()
+        if prep is not None:
+            profile["reset_prefetch"] = prep
         if self.reset_plan:
             profile["reset_cache"] = self.reset_cache.stats()
         store_json(self.args.output / "resource-profile.json", profile)
@@ -221,6 +232,8 @@ class ExternalRollouts:
 
     async def __call__(self, group_id, binding, output, slots, pool):
         task = self.adapter.task(group_id)
+        if self.prefetch and group_id + 1 < self.args.max_groups:
+            self.prefetch.submit(self.adapter.preview_reset, group_id + 1)
         loop = asyncio.get_running_loop()
         self.slots.request(self.args.group_size, more=False)
         results = await asyncio.gather(*(loop.run_in_executor(

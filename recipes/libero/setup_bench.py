@@ -13,7 +13,7 @@ from roboareal.metrics import percentiles
 from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
 from roboareal.rollout.external import Episode
-from roboareal.rollout.reset import prepare_environment
+from roboareal.rollout.reset import ResetPrefetch, prepare_environment
 from roboareal.states import digest
 
 
@@ -48,6 +48,7 @@ def main():
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--seeds", type=int, default=8)
+    parser.add_argument("--prefetch", action="store_true", help="Compare cold reuse with one spare worker")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     adapter = BowlTransfer(SimpleNamespace(output=args.output),
@@ -57,6 +58,7 @@ def main():
     envs = []
     records = []
     expected = {}
+    lookahead = None
     try:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             for i in range(args.workers):
@@ -65,13 +67,24 @@ def main():
             for i in range(args.seeds):
                 task = adapter.task(i * len(adapter.agents))
                 adapter.reset_plan(task)  # do not conflate disk input and physics
-            for trial, mode in enumerate(("direct", "reuse", "reuse", "direct")):
-                cache = PrefixCache((16 << 20) if mode == "reuse" else 0)
+            order = ("direct", "reuse", "reuse", "direct")
+            if args.prefetch:
+                order = ("direct", "reuse", "lookahead", "lookahead", "reuse", "direct")
+            for trial, mode in enumerate(order):
+                cache = PrefixCache((16 << 20) if mode != "direct" else 0)
+                lookahead = None
+                if mode == "lookahead":
+                    lookahead = ResetPrefetch(lambda: adapter.environment(args.workers, args.gpu), cache)
+                    lookahead.worker = lookahead.factory()
+                    lookahead.worker.reset(400)
                 rows = []
                 for i in range(args.seeds):
-                    seed = i if trial < 2 else args.seeds - 1 - i
+                    direction = 1 if trial < len(order)//2 else -1
+                    seed = i if direction == 1 else args.seeds - 1 - i
                     task = adapter.task(seed * len(adapter.agents))
                     start = time.perf_counter_ns()
+                    if lookahead and i + 1 < args.seeds:
+                        lookahead.submit(adapter.preview_reset, (seed+direction) * len(adapter.agents))
                     calls = [pool.submit(run_episode, adapter, env, task, args.output,
                                          f"b{trial}-s{seed}-w{w}", cache) for w, env in enumerate(envs)]
                     group = [call.result() for call in calls]
@@ -80,11 +93,18 @@ def main():
                         if expected.setdefault(seed, item["outcome"]) != item["outcome"]:
                             raise ValueError(f"Observation or outcome changed for seed {seed}")
                     rows.append(dict(seconds=seconds, results=group))
+                profile = None
+                if lookahead:
+                    profile = lookahead.close()
+                    lookahead = None
+                    if profile.get("failed") or profile.get("close_errors"):
+                        raise RuntimeError(f"Reset prefetch failed: {profile}")
                 samples = [entry for row in rows for entry in row["results"]]
                 seconds = sum(r["seconds"] for r in rows)
-                result = dict(mode=mode, cache=cache.stats(), seconds=seconds, episodes_s=len(samples)/seconds,
-                              saved_steps=sum(s["prefix"] for s in samples
-                                              if s["reset"]["source"] in ("coalesced", "hit")),
+                result = dict(mode=mode, cache=cache.stats(), prefetch=profile,
+                              seconds=seconds, episodes_s=len(samples)/seconds,
+                              saved_steps=(args.workers - 1) * sum(r["results"][0]["prefix"] for r in rows)
+                              if mode != "direct" else 0,
                               hits=sum(s["success"] for s in samples),
                               setup_ms=percentiles(s["reset"]["ms"] for s in samples),
                               latency_ms=percentiles(s["elapsed_ms"] for s in samples))
@@ -92,6 +112,8 @@ def main():
                 records.append(dict(**result, groups=rows))
                 store_json(args.output / "report.json", dict(workers=args.workers, trials=records))
     finally:
+        if lookahead:
+            lookahead.close()
         for worker in envs:
             worker.close()
 

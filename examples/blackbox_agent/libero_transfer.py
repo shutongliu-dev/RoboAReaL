@@ -100,6 +100,9 @@ class BowlTransfer:
     def reset_plan(self, task):
         return setup_plan(self.data, task["seed"], task["offset"], self.size)
 
+    def preview_reset(self, group):
+        return self.reset_plan(self.task(group))
+
     def setup(self, episode):
         lock = Lock()
         episode.metrics.update(actions=[], invalid=0, initial_steps=episode.observation["step"])

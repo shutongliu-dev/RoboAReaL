@@ -4,12 +4,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
+import time
 
 from roboareal.capabilities import CapabilityOffer
 from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
 from roboareal.rollout.external import Episode
-from roboareal.rollout.reset import ResetPlan, prepare_environment
+from roboareal.rollout.reset import ResetPlan, ResetPrefetch, prepare_environment
 
 
 class Counter:
@@ -129,3 +130,76 @@ class ResetTests(unittest.TestCase):
             self.assertEqual(await waiter, (b"value", "coalesced"))
 
         asyncio.run(run())
+
+    def test_preview_coalesces_and_recovers_from_speculation_failure(self):
+        for bad in (False, True):
+            with self.subTest(failure=bad):
+                self.cache = PrefixCache(1024)
+                entered, release = Event(), Event()
+                closed = []
+
+                class Preview(Counter):
+                    def reset(worker, seed, options):
+                        entered.set()
+                        self.assertTrue(release.wait(4))
+                        if bad:
+                            raise OSError("worker lost")
+                        return super().reset(seed, options)
+
+                    def close(worker):
+                        closed.append(True)
+
+                preview = ResetPrefetch(Preview, self.cache)
+                self.addCleanup(preview.close)
+                ep = self.open(str(bad), Counter())
+                self.assertTrue(preview.submit(lambda: self.plan))
+                self.assertTrue(entered.wait(4))
+                self.assertFalse(preview.submit(lambda: self.plan))
+                with ThreadPoolExecutor(1) as foreground:
+                    result = foreground.submit(self.prepare, ep)
+                    end = time.monotonic() + 2
+                    while not self.cache.stats()["coalesced"] and time.monotonic() < end:
+                        time.sleep(.001)
+                    release.set()
+                    record = result.result(4)
+                self.assertEqual(record["source"], "miss" if bad else "coalesced")
+                self.assertEqual(record.get("prefetch_failed", False), bad)
+                self.assertEqual(ep.observation, {"value": 19})
+                profile = preview.close()
+                self.assertEqual(profile["busy"], 1)
+                self.assertEqual(profile.get("failed", 0), int(bad))
+                self.assertEqual(closed, [True])
+                self.assertEqual(preview.close(), profile)
+                with self.assertRaisesRegex(RuntimeError, "closed"):
+                    preview.submit(lambda: self.plan)
+
+    def test_unsupported_spare_is_discarded_and_foreground_remains_available(self):
+        with self.assertRaisesRegex(ValueError, "nonzero"):
+            ResetPrefetch(Counter, PrefixCache(0))
+        env = Counter()
+        env.capabilities = lambda: CapabilityOffer(1)
+
+        def fail():
+            raise OSError("failed close")
+
+        env.close = fail
+        preview = ResetPrefetch(lambda: env, self.cache)
+        preview.submit(lambda: self.plan)
+        profile = preview.close()
+        self.assertEqual((profile["failed"], profile["close_errors"]), (1, 1))
+        self.assertEqual(self.cache.bytes, 0)
+        self.assertEqual(self.prepare(self.open("a", Counter()))["source"], "miss")
+
+    def test_reset_inputs_remain_reusable(self):
+        class Mutable(Counter):
+            def reset(self, seed, options):
+                return super().reset(seed, {"offset": options.pop("offset")})
+
+            def step(self, action):
+                return super().step(action.pop("delta"))
+
+        plan = ResetPlan("mut", 11, {"offset": 2}, ({"delta": 6},))
+        key = plan.key()
+        self.prepare(self.open("a", Mutable()), plan)
+        self.assertEqual(plan.key(), key)
+        self.assertEqual(self.prepare(self.open("b", Mutable()), plan)["source"], "hit")

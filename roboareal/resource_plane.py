@@ -127,14 +127,17 @@ class EnvironmentProxy:
         self.sessions, self.trace, self.registry = sessions, trace, registry
         self.factories = {}
         self.adapters = {}
+        self.borrowed = set()
         self.locks = defaultdict(threading.Lock)
 
-    def register(self, profile, factory, *, descriptor=None):
+    def register(self, profile, factory, *, descriptor=None, borrowed=False):
         if not callable(factory):
             raise ResourceError("Environment factory must be callable")
         if profile in self.factories:
             raise ResourceError(f"Duplicate environment profile: {profile}")
         self.factories[profile] = factory
+        if borrowed:
+            self.borrowed.add(profile)
         if descriptor is not None:
             self.registry.register(descriptor)
         return profile
@@ -184,7 +187,8 @@ class EnvironmentProxy:
         except Exception:
             self.adapters.pop(session.session_id, None)
             try:
-                adapter.close()
+                if profile not in self.borrowed:
+                    adapter.close()
             except Exception:
                 pass
             self.sessions.fail(session.session_id)
@@ -236,8 +240,10 @@ class EnvironmentProxy:
     def close(self, session_id):
         session, adapter = self._adapter(session_id)
         with self.locks[session_id]:
-            adapter.close()
+            if session.metadata["profile"] not in self.borrowed:
+                adapter.close()
         self.adapters.pop(session_id, None)
+        self.locks.pop(session_id, None)
         self.sessions.close(session_id)
         self.trace.append("environment.close", session_id=session_id)
 
@@ -349,8 +355,18 @@ class ResourceGateway:
         self._direct_tool_call = self.tools.call
         return self._scheduler
 
+    def share_scheduler(self, owner):
+        """Schedule tools from an isolated session on a shared resource pool."""
+        if self._scheduler is not None or owner._scheduler is None:
+            raise ResourceError("Expected an unbound session and a live scheduler owner")
+        self._scheduler = owner._scheduler
+        self._scheduler_loop = owner._scheduler_loop
+        self._direct_tool_call = self.tools.call
+
     def close(self):
-        if self._scheduler_loop is not None:
+        for session_id in list(self.environments.adapters):
+            self.environments.close(session_id)
+        if self._scheduler_thread is not None and self._scheduler_loop is not None:
             self._scheduler_loop.call_soon_threadsafe(self._scheduler_loop.stop)
         if self._scheduler_thread is not None:
             self._scheduler_thread.join(timeout=5)
@@ -400,7 +416,13 @@ class ResourceGateway:
                                                session_id=session_id, **kwargs)
             task = await self._scheduler.submit(work, demands=dict(tool.resources),
                                                 session_id=session_id, state_key=state_key)
-            return await task
+            try:
+                return await task
+            finally:
+                # A synchronous proxy call cannot be named by a future DAG
+                # dependency. Retain timings, release the result (often RGB).
+                self._scheduler.tasks.pop(task.get_name(), None)
+                self._scheduler.done.pop(task.get_name(), None)
         return asyncio.run_coroutine_threadsafe(job(), self._scheduler_loop).result(timeout=kwargs.get("timeout", 120))
 
     def reward(self, session_id, value, *, interaction_id=None, breakdown=None):

@@ -1,0 +1,70 @@
+"""Third-party agent launch settings shared by collection and training examples."""
+import json
+import os
+from pathlib import Path
+import sys
+
+from roboareal.blackbox import AgentLaunchSpec
+
+ROOT = Path(__file__).resolve().parents[2]
+QWEN = os.environ.get("QWEN_CLI", "qwen")
+NODE = os.environ.get("NODE_BIN", "node")
+
+
+def launch_spec(args, out, gateway_url, token, client_key, session_id, system, tools):
+    if args.agent == "qwen-code":
+        qwen_home = out / "qwen-home"
+        qwen_home.mkdir()
+        settings = {
+            "security": {"auth": {"selectedType": "openai"}},
+            "model": {"name": args.model_name},
+            "modelProviders": {"openai": [{
+                "id": args.model_name, "baseUrl": args.policy_url,
+                "envKey": "ROBOAREAL_QWEN_KEY",
+                "generationConfig": {"contextWindowSize": 32768, "modalities": {"image": True},
+                                     "maxRetries": 0, "timeout": 180000},
+            }]},
+            "mcpServers": {"roboareal": {
+                "httpUrl": gateway_url + "/mcp",
+                "headers": {"Authorization": "Bearer " + token},
+                "includeTools": list(tools),
+                "timeout": args.timeout_s * 1000, "trust": True,
+            }},
+            "tools": {"toolSearch": {"enabled": False},
+                      "core": ["mcp__roboareal__" + name for name in
+                               tools]},
+            "telemetry": {"enabled": False},
+        }
+        (qwen_home / "settings.json").write_text(json.dumps(settings, indent=2))
+        system_path = out / "qwen-system.md"
+        system_path.write_text(system, encoding="utf-8")
+        cli = [NODE, QWEN] if "QWEN_CLI" in os.environ else [QWEN]
+        command = [*cli, "--model", args.model_name, "--approval-mode", "default",
+                   "--allowed-mcp-server-names", "roboareal", "--max-session-turns", str(args.max_turns),
+                   "--output-format", "stream-json", "-p", args.task_text]
+        env = {"QWEN_HOME": str(qwen_home), "QWEN_SYSTEM_MD": str(system_path),
+               "QWEN_RUNTIME_DIR": str(out / "qwen-runtime"), "QWEN_CODE_DISABLE_TELEMETRY": "1",
+               "ROBOAREAL_QWEN_KEY": client_key, "OPENAI_API_KEY": client_key,
+               "OPENAI_BASE_URL": args.policy_url, "OPENAI_MODEL": args.model_name,
+               "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+        agent_name = "qwen-code"
+    elif args.agent == "ura":
+        command = [args.ura_python, str(ROOT / "examples/blackbox_agent/ura_codex_agent.py"),
+                   "--gateway-url", gateway_url, "--session-id", session_id,
+                   "--policy-url", args.policy_url, "--model", args.model_name,
+                   "--output", str(out / "ura-run"), "--timeout", str(int(args.timeout_s)),
+                   "--max-turns", str(args.max_turns), "--task", args.task_text.replace("finish_task", "finish")]
+        env = {"ROBOAREAL_GATEWAY_TOKEN": token,
+               "ROBOAREAL_AGENT_SYSTEM": system.replace("finish_task", "finish"),
+               "PYTHONPATH": os.pathsep.join(filter(None, [args.ura_root, os.environ.get("PYTHONPATH")])),
+               "OPENAI_API_KEY": client_key,
+               "UNI_ROBOT_AGENT_API_KEY": client_key,
+               "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+        agent_name = "ura-codex"
+    elif args.agent == "minimal":
+        command = [sys.executable, str(ROOT / "examples/blackbox_agent/minimal_agent.py")]
+        env = {"ROBOAREAL_GATEWAY_TOKEN": token}
+        agent_name = "minimal-agent"
+    else:
+        raise ValueError(f"Unsupported agent {args.agent}")
+    return AgentLaunchSpec(agent_name, command, cwd=str(out / "scratch"), timeout_s=args.timeout_s, env=env)

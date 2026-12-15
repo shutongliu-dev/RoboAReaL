@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 class GatewayHandler(BaseHTTPRequestHandler):
     server_version = "RoboAReaL-ResourceGateway/1"
+    timeout = 30
 
     def log_message(self, *args):
         pass
@@ -46,6 +47,17 @@ class GatewayHandler(BaseHTTPRequestHandler):
     def _dispatch(self, method, path, body):
         gateway = self.server.gateway
         parts = [p for p in path.split("/") if p]
+        if self.server.tools_only:
+            # An episode client can invoke registered tools but cannot set its
+            # own reward or access simulator reset, snapshot and admin routes.
+            if not ((method == "GET" and path in ("/health", "/v1/tools"))
+                    or (method == "POST" and (path == "/mcp" or parts[:2] == ["v1", "tools"]))):
+                raise KeyError("Route unavailable to a scoped tool client")
+            sid = self.server.default_session_id
+            if path == "/mcp":
+                body = {**body, "params": {**(body.get("params") or {}), "session_id": sid}}
+            else:
+                body = {**body, "session_id": sid}
         if method == "GET" and path == "/health":
             return {"status": "ok", "sessions": gateway.sessions.stats()}
         if method == "GET" and path == "/v1/resources":
@@ -174,13 +186,19 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def serve_gateway(gateway, *, host="127.0.0.1", port=0, api_key=None, default_session_id=None):
+def serve_gateway(gateway, *, host="127.0.0.1", port=0, api_key=None, default_session_id=None,
+                  tools_only=False):
     """Run the HTTP ResourceGateway in a daemon thread; yields (server, url)."""
+    if tools_only and (not api_key or not default_session_id):
+        raise ValueError("A scoped tool gateway needs a key and session")
     server = ThreadingHTTPServer((host, port), GatewayHandler)
+    server.tools_only = tools_only
+    # Drain outstanding HTTP handlers before a pooled simulator can be reset.
+    server.daemon_threads = False
     server.gateway = gateway
     server.api_key = api_key
     server.default_session_id = default_session_id
-    thread = threading.Thread(target=server.serve_forever, name="roboareal-gateway", daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(.025,), name="roboareal-gateway", daemon=True)
     thread.start()
     try:
         yield server, f"http://{host}:{server.server_address[1]}"

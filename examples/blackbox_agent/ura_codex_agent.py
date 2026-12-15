@@ -123,7 +123,7 @@ def main():
     result = None
     try:
         endpoint = gateway.start()
-        prompt = Prompt(system=SYSTEM, user=args.task)
+        prompt = Prompt(system=os.environ.get("ROBOAREAL_AGENT_SYSTEM", SYSTEM), user=args.task)
         result = agent.run(prompt=prompt, task=args.task, toolkit=toolkit, executor=executor,
                            max_turns=args.max_turns, event_bus=bus, session_dir=out,
                            model_endpoint=endpoint)

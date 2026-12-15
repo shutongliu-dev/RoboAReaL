@@ -1,0 +1,194 @@
+"""Run an unmodified agent in each native AReaL rollout slot.
+
+The user adapter supplies task data, an optional environment, tool handlers,
+an agent launch spec and a reward. No decisions or tool semantics live here.
+"""
+from __future__ import annotations
+
+import asyncio
+from contextlib import ExitStack
+from copy import deepcopy
+from dataclasses import dataclass, field
+from importlib import import_module
+import json
+from pathlib import Path
+import secrets
+import time
+from typing import Any
+
+from roboareal.backends.publication import store_json
+from roboareal.backends.scene_pool import ScenePool
+from roboareal.blackbox import run_external_agent
+from roboareal.inference.episodes import episode_from_calls, scoped_capture, trace_index
+from roboareal.resource_http import serve_gateway
+from roboareal.resource_plane import ResourceGateway
+
+
+@dataclass
+class Episode:
+    """Per-sample state supplied to the adapter. Never shared between agents."""
+    directory: Path
+    session_id: str
+    task: dict
+    gateway: ResourceGateway
+    environment_id: str | None = None
+    observation: Any = None
+    state: dict = field(default_factory=dict)
+    metrics: dict = field(default_factory=dict)
+    terminal_ns: int | None = None
+
+    def observe(self):
+        self.observation = self.gateway.environments.observe(self.environment_id)
+        return self.observation
+
+    def step(self, action):
+        if self.terminal_ns is not None:
+            raise ValueError("The episode has ended")
+        self.observation = self.gateway.environments.step(self.environment_id, action)
+        return self.observation
+
+    def finish(self):
+        if self.terminal_ns is None:
+            self.terminal_ns = time.time_ns()
+
+
+@dataclass(frozen=True)
+class Endpoints:
+    model_url: str
+    model_name: str
+    gateway_url: str
+    client_key: str = field(repr=False)
+    gateway_key: str = field(repr=False)
+
+
+class _Slot:
+    def __init__(self, index, gpu, backend):
+        self.index, self.gpu, self.backend = index, gpu, backend
+        self.env = None
+        self.uses = 0
+
+    def prepare(self):
+        if self.env is None and hasattr(self.backend.adapter, "environment"):
+            self.env = self.backend.adapter.environment(self.index, self.gpu)
+
+    def stop(self):
+        if self.env is not None:
+            self.env.close()
+            self.env = None
+            self.uses = 0
+
+
+class ExternalRollouts:
+    """A group backend for subprocess agents that use an OpenAI server and HTTP/MCP tools."""
+
+    def __init__(self, args, settings, traces):
+        self.args, self.traces = args, Path(traces)
+        opts = args.backend_options
+        module, name = opts["adapter"].split(":")
+        self.adapter = getattr(import_module(module), name)(args, opts.get("adapter_options", {}))
+        self.concurrency = int(opts.get("concurrent_groups", 1))
+        replicas = int(opts.get("workers_per_gpu", 1))
+        if min(replicas, self.concurrency) < 1:
+            raise ValueError("Require positive workers_per_gpu and concurrent_groups")
+        self.workers = len(args.render_gpus) * replicas
+        self.reuse = opts.get("persistent", True)
+        self.slots = ScenePool(args.render_gpus * replicas, lambda i, gpu: _Slot(i, gpu, self))
+        args.external_capture = args.scoped_capture = True
+        args.chat_options = list(opts.get("chat_options", []))
+        self.resources = ResourceGateway(args.output / "resource-pool")
+        self.scheduler = self.resources.attach_scheduler(opts.get("resources", {"env": self.workers}))
+
+    def close(self):
+        try:
+            self.slots.close()
+        finally:
+            self.resources.close()
+        store_json(self.args.output / "resource-profile.json", self.scheduler.profile())
+
+    def _run(self, episode, endpoints):
+        spec = self.adapter.agent(episode, endpoints)
+        spec.timeout_s = min(spec.timeout_s, self.args.episode_timeout)
+        if spec.timeout_s <= 0:
+            raise ValueError("Require a positive agent timeout")
+        gateway = episode.gateway
+        negotiated = gateway.negotiate(spec.capabilities, environment_session=episode.environment_id,
+                                       requested_level=1 if gateway.tools.tools else 0)
+        run = run_external_agent(
+            spec, gateway_url=endpoints.gateway_url, model_url=endpoints.model_url,
+            model_name=endpoints.model_name, session_id=episode.session_id, task=episode.task,
+            output_dir=episode.directory / "agent", capabilities=negotiated.to_dict(),
+            extra_env={"OPENAI_API_KEY": endpoints.client_key, "ANTHROPIC_API_KEY": endpoints.client_key,
+                       "ROBOAREAL_GATEWAY_TOKEN": endpoints.gateway_key},
+        )
+        store_json(episode.directory / "process.json", run.to_dict())
+        truncated = getattr(self.adapter, "truncated", None)
+        if run.timed_out or (run.exit_code and not (truncated and truncated(episode, run))):
+            raise OSError(f"Agent did not finish cleanly, see {run.stderr_path}")
+        episode.metrics["truncated"] = bool(run.exit_code)
+        return run, negotiated.level
+
+    def _sample(self, task, binding, location):
+        started = time.time_ns()
+        sid = secrets.token_hex(16)
+        folder = location / sid
+        folder.mkdir(parents=True)
+        with self.slots.lease() as slot, ExitStack() as stack:
+            if not self.reuse:
+                stack.callback(slot.stop)
+            gateway = ResourceGateway(folder / "gateway")
+            stack.callback(gateway.close)
+            gateway.share_scheduler(self.resources)
+            gateway.open_agent_session("external", session_id=sid, policy=binding)
+            episode = Episode(folder, sid, task, gateway)
+            if slot.env is not None:
+                gateway.environments.register("env", lambda: slot.env, borrowed=True)
+                episode.environment_id, episode.observation = gateway.open_environment(
+                    "env", "external", seed=task["seed"], options=task, parent_agent=sid)
+            self.adapter.setup(episode)
+            ready = time.time_ns()
+            key = secrets.token_urlsafe(24)
+            with (serve_gateway(gateway, api_key=key, default_session_id=sid, tools_only=True) as (_, url),
+                  self.args.router.lease(binding["alias"], binding["weight_sha256"]) as port,
+                  scoped_capture(self.traces, binding["alias"]) as (secret, digest)):
+                endpoints = Endpoints(f"http://127.0.0.1:{port}/v1", binding["alias"], url, secret, key)
+                process, level = self._run(episode, endpoints)
+            episode.finish()
+            events = gateway.trajectory(sid)["events"]
+            tools = [e for e in events if e["kind"] == "tool.call"]
+            if any(not e["ok"] for e in tools):
+                raise OSError(f"Tool execution error, see {folder}")
+            score = self.adapter.reward(episode, process)
+            if score is not None:
+                gateway.reward(sid, score)
+            outcome = gateway.finalize_session(sid)
+            if not outcome["rewards"]:
+                raise ValueError("The adapter did not provide a reward")
+            row = episode_from_calls(
+                trace_index(self.traces, {digest}), binding=binding, session_digest=digest,
+                identity=sid, case=json.dumps(task, sort_keys=True, allow_nan=False),
+                reward=outcome["reward"], start_ns=process.started_ns, end_ns=process.ended_ns,
+                terminal_ns=episode.terminal_ns,
+            )
+            row.update(agent=process.name, level=level, metrics=episode.metrics, slot=slot.index,
+                       worker_reused=slot.uses > 0, tool_calls=[e["tool"] for e in tools],
+                       wall_seconds=(time.time_ns() - started) / 1e9, setup_seconds=(ready - started) / 1e9,
+                       simulator_seconds=sum(e["ended_ns"] - e["started_ns"] for e in events
+                                             if e["kind"] == "environment.step") / 1e9,
+                       agent_seconds=process.seconds)
+            slot.uses += 1
+            store_json(folder / "episode.json", row, immutable=True)
+            return row
+
+    async def __call__(self, group_id, binding, output, slots, pool):
+        task = self.adapter.task(group_id)
+        loop = asyncio.get_running_loop()
+        self.slots.request(self.args.group_size, more=False)
+        results = await asyncio.gather(*(loop.run_in_executor(
+            pool, self._sample, deepcopy(task), binding, output) for _ in range(self.args.group_size)),
+            return_exceptions=True)
+        # Wait for every agent to release its simulator before retrying a failed group.
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+        print("External group", group_id, binding["alias"], [r["reward"] for r in results], flush=True)
+        return results

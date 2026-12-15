@@ -212,6 +212,36 @@ class ResourceGatewayTests(unittest.TestCase):
                     call("GET", "/health", token="wrong")
 
 
+    def test_tool_sessions_borrow_one_pool_but_cannot_reward_themselves(self):
+        from urllib.error import HTTPError
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            owner = ResourceGateway(root / "shared")
+            scheduler = owner.attach_scheduler({"motion": 1})
+            try:
+                for sid in ("session-a", "session-b"):
+                    gw = self._gateway(root / sid)
+                    gw.share_scheduler(owner)
+                    gw.open_agent_session("user", session_id=sid)
+                    with serve_gateway(gw, default_session_id=sid, api_key=sid,
+                                       tools_only=True) as (_, url):
+                        def call(path, body):
+                            request = Request(url + path, data=json.dumps(body).encode(),
+                                              headers={"Authorization": "Bearer " + sid})
+                            with urlopen(request, timeout=5) as response:
+                                return json.load(response)
+                        with self.assertRaises(HTTPError):
+                            call(f"/v1/sessions/{sid}/reward", {"value": 123})
+                        result = call("/v1/tools/echo/call", {"session_id": "foreign", "arguments": {"x": 2}})
+                        self.assertEqual(result["result"]["echo"], 2)
+                        self.assertEqual(scheduler.events[-1].session_id, sid)
+                        self.assertEqual(scheduler.tasks, {})
+                        self.assertEqual(gw.finalize_session(sid)["reward"], 0)
+                    gw.close()
+                self.assertEqual(scheduler.profile()["n"], 2)
+            finally:
+                owner.close()
+
     def test_gateway_call_tool_uses_attached_scheduler(self):
         with TemporaryDirectory() as tmp:
             gw = self._gateway(Path(tmp))

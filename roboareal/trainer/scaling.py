@@ -22,8 +22,7 @@ from areal.api.cli_args import RejectionSamplingConfig
 from roboareal.backends.publication import store_json, adapter_digest, weight_kind, weight_path
 from roboareal.parameterization import resolve_training_spec
 from roboareal.synchronization import full_weight_update_meta, validate_full_publication, commit_full_publication
-from .native import actor_config, training_batch, digest_trainable, load_served_adapter
-from .partition import partition
+from .native import actor_config, digest_trainable, load_served_adapter
 from .async_train import AgentActor
 
 
@@ -60,19 +59,29 @@ class ReplayActor(AgentActor):
 def train(args):
     rank, world = int(os.environ["RANK"]), int(os.environ["WORLD_SIZE"])
     torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
-    torch.manual_seed(812)
     if rank == 0:
         args.output.mkdir(parents=True)
     entry = read(args.run / "run.json")
-    model = entry["configuration"]["model"]
+    configuration = entry["configuration"]
+    seed = configuration.get("seed")
+    torch.manual_seed(812 if seed is None else seed)
+    if seed is not None:
+        import random
+        import numpy as np
+        random.seed(seed)
+        np.random.seed(seed)
+    model = configuration["model"]
     initial = entry["initial"]
     kind = weight_kind(initial)
     model_config = AutoConfig.from_pretrained(model, local_files_only=True)
-    spec = resolve_training_spec(getattr(args, "train_config", None), model_config)
+    spec = resolve_training_spec(getattr(args, "train_config", None) or configuration.get("train_config"),
+                                 model_config)
     if spec.method != kind:
         raise ValueError(f"Training spec {spec.method!r} does not match initial binding kind {kind!r}")
     online = bool(args.serve_gpus)
     collected = getattr(args, "collected_group", None)
+    if args.steps < 1:
+        raise ValueError("Replay must include at least one update")
     if collected:
         if online or args.steps != 1:
             raise ValueError("A collected group requires one offline update")
@@ -82,12 +91,12 @@ def train(args):
         updates = [dict(group=group["group"], behavior_sha256=initial["weight_sha256"], lag=0)]
     else:
         updates = [None] * args.steps if online else read(args.run / "result.json")["updates"][: args.steps]
+        if len(updates) != args.steps:
+            raise ValueError("The source run has fewer committed updates than requested")
     live = None
     if online and rank == 0:
         from .live import LiveGroups
         live = LiveGroups(args, entry)
-    if args.steps < 1 or len(updates) != args.steps:
-        raise ValueError("Invalid step count or checkpoint")
     if kind == "lora":
         if adapter_digest(weight_path(initial)) != initial["weight_sha256"]:
             raise ValueError("Initial LoRA checkpoint does not match its digest")
@@ -96,25 +105,37 @@ def train(args):
             raise FileNotFoundError(weight_path(initial))
         # The full-weight identity is FSDP-placement-bound; it is verified after
         # loading the actor above. Exported HF files use full_model_digest.
-    budget = entry["configuration"]["group_size"] * entry["configuration"]["turn_limit"]
+    budget = configuration["group_size"] * configuration["turn_limit"]
     cfg = actor_config(
         model, model_config, args.output, budget, world_size=world,
-        lr=entry["configuration"].get("lr") or 2e-5, spec=spec,
+        lr=configuration.get("lr") or 2e-5, spec=spec,
         use_decoupled_loss=True,
         rejection_sampling=RejectionSamplingConfig(action="clamp", lower=0.25, upper=4.0),
     )
     actor = ReplayActor(cfg)
+    def replay_flag(name):
+        override = getattr(args, name, None)
+        return override if override is not None else bool((configuration.get("backend_options") or {}).get(name, False))
+
+    actor.frozen_inputs = replay_flag("frozen_inputs")
+    if actor.frozen_inputs and spec.method != "lora":
+        raise ValueError("Frozen inputs require LoRA")
+    options = configuration.get("backend_options") or {}
+    actor.calls_per_microbatch = configuration.get("calls_per_microbatch", 1)
+    actor.packing_checked = False
+    actor.skip_zero = bool(options.get("skip_zero", False))
     if getattr(args, "capture_gradients", False):
         if not collected or kind != "lora":
             raise ValueError("Gradient audits require a fixed LoRA replay")
         actor.gradient_path = args.output / "gradients.safetensors"
-    actor.response_logits = getattr(args, "response_logits", False)
+    actor.response_logits = replay_flag("response_logits")
     actor.train_spec = spec
     actor.create_process_group(parallel_strategy=ModelAllocation.from_str(cfg.backend).parallel)
     from .distributed import ActorGroup
     meta = None
     try:
-        actor.initialize(None, FinetuneSpec(total_train_epochs=1, dataset_size=budget * args.steps, train_batch_size=budget))
+        horizon = args.steps if online else configuration.get("steps", args.steps)
+        actor.initialize(None, FinetuneSpec(total_train_epochs=1, dataset_size=budget * horizon, train_batch_size=budget))
         actor.ranks = ActorGroup(rank, world, actor.cpu_group)
         if kind == "lora":
             load_served_adapter(actor.model, weight_path(initial))
@@ -156,15 +177,10 @@ def train(args):
             actor.set_version(version)
             dist.barrier()
             torch.cuda.synchronize()
-            torch.cuda.reset_peak_memory_stats()
-            training_started_ns = time.time_ns()
             start = time.perf_counter()
-            rows, masks, _ = training_batch(group["episodes"], actor.model_config.image_token_id,
-                                             policy["revision"], alias=policy["alias"])
-            batches = partition(rows, world)[rank]
-            actor.config.mb_spec.n_mbs = len(batches)
-            actor.training_record = {"lag": age}
-            actor.step_stats = None
+            batches = actor.training_shard(group, age)
+            training_started_ns = actor.training_record["training_started_ns"]
+            masks = actor.training_record["masks"]
             io = time.perf_counter() - start
             for b, logp in zip(batches, actor.compute_logp(batches), strict=True):
                 b["prox_logp"] = logp
@@ -177,7 +193,8 @@ def train(args):
             digest = digest_trainable(actor.model)
             local = dict(rank=rank, seconds=seconds, io_s=io, response_logits=actor.response_logits,
                          input_tokens=sum(b["input_ids"].numel() for b in batches),
-                         tokens=sum(int(b["loss_mask"].sum()) for b in batches), microbatches=len(batches),
+                         tokens=sum(int(b["loss_mask"].sum()) for b in batches), microbatches=actor.training_record["microbatches"],
+                         phases=actor.phase_clock.report(), removed_input_hooks=actor.removed_input_hooks,
                          grad=grad, digest=digest, mae=actor.training_record["logp_mae"],
                          peak_mib=torch.cuda.max_memory_allocated() / 2**20)
             peers = [None] * world
@@ -266,7 +283,8 @@ if __name__ == "__main__":
     p.add_argument("--source-run", dest="run", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--steps", type=int, default=8)
-    p.add_argument("--response-logits", action="store_true", help="Use response-only HF vocabulary projection")
+    p.add_argument("--frozen-inputs", action=argparse.BooleanOptionalAction, help="Remove forced PEFT input gradients with non-reentrant checkpointing")
+    p.add_argument("--response-logits", action=argparse.BooleanOptionalAction, help="Use response-only HF vocabulary projection")
     p.add_argument("--capture-gradients", action="store_true", help="Export gradients for a fixed LoRA replay")
     p.add_argument("--collected-group", type=Path, help="One fresh external rollout group at the starting revision")
     p.add_argument("--train-config", type=Path, help="Explicit LoRA/full parameterization JSON")

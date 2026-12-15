@@ -93,9 +93,18 @@ def timeline(run, *, legacy=False):
                            ts=start//1000, dur=(end-start)//1000, args=details))
 
     for row in updates:
-        p = row["publication"]
+        p = row.get("publication")
         span(1, 1, "train", row["training_started_ns"], row["optimizer_finished_ns"],
              group=row["group"], lag=row["lag"], tokens=row["masks"]["response_tokens"])
+        for rank in row.get("ranks", ()):
+            for phase in rank.get("phases", ()):
+                # Relative offsets share rank zero's origin. They do not assume synchronized node clocks.
+                start = row["training_started_ns"] + phase["offset_ns"]
+                span(13, rank["rank"], phase["stage"], start, start+phase["elapsed_ns"],
+                     group=row["group"], cpu_ms=round(phase["cpu_ns"]/1e6, 3),
+                     stream_ms=phase.get("stream_ms"), input_tokens=rank["input_tokens"])
+        if p is None:
+            continue  # Offline actor replay has no publication.
         stages = stage_timings(row)
         if "checkpoint_write" not in stages:
             end = p.get("sync_started_ns", p["publish_started_ns"])

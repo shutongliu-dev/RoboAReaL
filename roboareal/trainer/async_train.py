@@ -37,6 +37,8 @@ from .distributed import ActorGroup, RolloutGate
 from .partition import align_vision_microbatches, partition, uses_vision
 from .randomness import restore_rng, save_rng
 from .response_logits import ResponseLogits
+from .profiling import StepClock
+from .frozen import install_lora
 
 
 class SamplingBudgetReached(Exception):
@@ -45,6 +47,8 @@ class SamplingBudgetReached(Exception):
 
 class AgentActor(ResponseLogits, FSDPPPOActor):
     train_spec = None
+    frozen_inputs = False
+    removed_input_hooks = 0
     ranks = ActorGroup()
 
     def _prepare_mb_list(self, *args, **kwargs):
@@ -58,7 +62,10 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
         spec = getattr(self, "train_spec", None) or getattr(self.config, "roboareal_spec", None)
         if spec is not None and spec.method == "lora" and spec.lora.layers is not None:
             self.config.target_modules = resolve_lora_targets(self.model, spec)
-        return super()._apply_peft_wrapper()
+        if not self.frozen_inputs:
+            return super()._apply_peft_wrapper()
+        result, self.removed_input_hooks = install_lora(self.model, super()._apply_peft_wrapper)
+        return result
 
     def _next_group(self, dataloader, workflow, should_accept_fn, dynamic_bs):
         executor = self.rollout_engine.workflow_executor
@@ -85,14 +92,21 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
         if (decision["group"] != group["group"] or decision["behavior_revision"] != group["policy"]["revision"]
                 or group["policy"] != read_json(directory / "admission.json")["policy"]):
             raise ValueError("Group changed between admission and FSDP dispatch")
+        return self.training_shard(group, decision["lag"])
+
+    def training_shard(self, group, lag):
+        """Use one collation, mask, packing and profiling path for live and recorded groups."""
         torch.cuda.reset_peak_memory_stats()
         binding = group["policy"]
         self.training_record = {
             "group": group["group"], "behavior_revision": binding["revision"],
-            "behavior_sha256": binding["weight_sha256"], "lag": decision["lag"],
-            "rollout_admitted_ns": group["admitted_ns"], "rollout_completed_ns": group["completed_ns"],
-            "training_started_ns": time.time_ns(), "rewards": group["rewards"],
+            "behavior_sha256": binding["weight_sha256"], "lag": lag,
+            "training_started_ns": time.time_ns(),
         }
+        self.phase_clock = StepClock(torch.cuda.Event)
+        if "admitted_ns" in group:
+            self.training_record.update(rollout_admitted_ns=group["admitted_ns"],
+                                        rollout_completed_ns=group["completed_ns"], rewards=group["rewards"])
         batches, masks, advantages = training_batch(
             group["episodes"], self.model_config.image_token_id, binding["revision"], alias=binding["alias"], skip_zero=self.skip_zero,
         )
@@ -108,6 +122,7 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
         self.config.mb_spec.n_mbs = math.ceil(len(batches) / width)
         self.training_record["microbatches"] = self.config.mb_spec.n_mbs
         self.step_stats = None
+        self.phase_clock.finish("collate")
         return batches
 
     def compute_logp(self, batches):
@@ -141,6 +156,7 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
         if lag == 0 and (mae > 0.15 or p95 > 0.50):
             raise ValueError(f"Current policy failed exact rollout parity: MAE={mae}, P95={p95}")
         self.training_record.update(logp_mae=mae, logp_p95=p95)
+        self.phase_clock.finish("score")
         return scores
 
     def compute_advantages(self, batches, **kwargs):
@@ -148,8 +164,17 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
         # episode equally even when its provider calls have different lengths.
         return batches
 
+    def forward_backward_batch(self, mb_list, process_output_fn, forward_only=False):
+        if forward_only:
+            return super().forward_backward_batch(mb_list, process_output_fn, forward_only=True)
+        self.phase_clock.finish("update_setup")
+        result = super().forward_backward_batch(mb_list, process_output_fn, forward_only=False)
+        self.phase_clock.finish("forward_backward")
+        return result
+
     def optimizer_step(self):
         stats = super().optimizer_step()
+        self.phase_clock.finish("optimizer")
         if self.step_stats is not None:
             raise RuntimeError("Expected one optimizer update per PPOTrainer step")
         self.step_stats = stats
@@ -214,6 +239,7 @@ class AgentTrainer(PPOTrainer):
             rank=self.ranks.rank, microbatches=training["microbatches"],
             response_tokens=self.actor.rank_tokens, input_tokens=self.actor.rank_input_tokens,
             peak_mib=torch.cuda.max_memory_allocated() / 2**20,
+            phases=self.actor.phase_clock.report(), removed_input_hooks=self.actor.removed_input_hooks,
             seconds=(training["optimizer_finished_ns"] - training["training_started_ns"]) / 1e9))
         if sum(lane["response_tokens"] for lane in rank_info) != training["masks"]["trained_tokens"]:
             raise RuntimeError("Supervised tokens were duplicated or lost when splitting a group")
@@ -504,6 +530,9 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         actor.ranks = ranks
         actor.response_logits = bool((args.backend_options or {}).get("response_logits", False))
         actor.train_spec = spec
+        actor.frozen_inputs = (args.backend_options or {}).get("frozen_inputs", False)
+        if type(actor.frozen_inputs) is not bool or (actor.frozen_inputs and spec.method != "lora"):
+            raise ValueError("frozen_inputs is a boolean optimization for LoRA only")
         actor.calls_per_microbatch = getattr(args, "calls_per_microbatch", 1)
         actor.packing_checked = False
         actor.skip_zero = bool((args.backend_options or {}).get("skip_zero",False))

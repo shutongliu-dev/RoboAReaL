@@ -65,7 +65,7 @@ footer{padding:13px 0;color:var(--soft);font-size:12px}
 <div class="lower">
 <section><h2>Stage durations</h2><p>Occupied time counts simultaneous intervals once. Latencies are per call.</p>
 <table><thead><tr><th>Stage</th><th>Calls</th><th>Occupied</th><th>p50</th><th>p95</th><th>p99</th></tr></thead><tbody id="stages"></tbody></table></section>
-<section><h2>Overlap with training</h2><p>Share of optimizer time with each stage active. Rows can overlap.</p>
+<section><h2>Overlap with training</h2><p>Share of training time with each stage active. Rows can overlap.</p>
 <div id="overlap"></div>
 <p id="note"></p>
 </section></div>
@@ -76,8 +76,8 @@ footer{padding:13px 0;color:var(--soft);font-size:12px}
 const report=__TRACE__, events=report.traceEvents, stats=report.otherData, stages=stats.stages;
 const el=id=>document.getElementById(id), canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d");
 function add(parent,tag,txt){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;parent.appendChild(e);return e}
-const colors={group:"#6696d6",agent:"#2771b6",model:"#8054c5",tool:"#d28c34",train:"#07887b",publish:"#dd6748",checkpoint:"#bd7c5e",checkpoint_write:"#c69546",checkpoint_verify:"#b78d3b",drain:"#d07267",xccl:"#e68c6a",actor_digest:"#598373",prepare:"#5797c1",prefix:"#5693ac",physics:"#1a909d",reuse:"#71bc64",lease:"#b0c4d1",setup:"#64a3ca",admit:"#9c80c4",snapshot:"#cb9949",recover:"#d25556",vla:"#c68339",vlm:"#8054c5",motion:"#628b77",cap:"#8583b8",render:"#1d969c",transfer:"#8a9db3"};
-const names={train:"Train",actor_digest:"Model digest",group:"Rollout group",agent:"Agent",model:"Model call",tool:"Tool",physics:"Simulation",reuse:"State reuse",lease:"Slot acquisition",setup:"Setup",admit:"Agent launch",publish:"Publish",checkpoint:"Checkpoint",checkpoint_write:"Write weights",checkpoint_verify:"Verify weights",xccl:"Weight sync",drain:"Drain",prefix:"Reset prefix",prepare:"Prepare",snapshot:"Snapshot",recover:"Recovery"};
+const colors={collate:"#76a8be",score:"#654cbb",update_setup:"#84aabc",forward_backward:"#0d8c74",optimizer:"#b76c30",group:"#6696d6",agent:"#2771b6",model:"#8054c5",tool:"#d28c34",train:"#07887b",publish:"#dd6748",checkpoint:"#bd7c5e",checkpoint_write:"#c69546",checkpoint_verify:"#b78d3b",drain:"#d07267",xccl:"#e68c6a",actor_digest:"#598373",prepare:"#5797c1",prefix:"#5693ac",physics:"#1a909d",reuse:"#71bc64",lease:"#b0c4d1",setup:"#64a3ca",admit:"#9c80c4",snapshot:"#cb9949",recover:"#d25556",vla:"#c68339",vlm:"#8054c5",motion:"#628b77",cap:"#8583b8",render:"#1d969c",transfer:"#8a9db3"};
+const names={collate:"Collate",score:"Score",update_setup:"Update setup",forward_backward:"Forward + backward",optimizer:"Optimizer",train:"Train",actor_digest:"Model digest",group:"Rollout group",agent:"Agent",model:"Model call",tool:"Tool",physics:"Simulation",reuse:"State reuse",lease:"Slot acquisition",setup:"Setup",admit:"Agent launch",publish:"Publish",checkpoint:"Checkpoint",checkpoint_write:"Write weights",checkpoint_verify:"Verify weights",xccl:"Weight sync",drain:"Drain",prefix:"Reset prefix",prepare:"Prepare",snapshot:"Snapshot",recover:"Recovery"};
 const name=k=>Object.hasOwn(names,k)?names[k]:k, color=k=>Object.hasOwn(colors,k)?colors[k]:"#658499";
 const fmt=v=>v.toLocaleString("en-US"), time=ms=>ms<1?ms.toFixed(2)+" ms":ms<1000?ms.toFixed(1)+" ms":ms<60000?(ms/1000).toFixed(2)+" s":(ms/60000).toFixed(1)+" min";
 const spans=events.filter(e=>e.ph==="X").sort((a,b)=>a.ts-b.ts),counters=events.filter(e=>e.ph==="C");
@@ -102,8 +102,8 @@ for(const [key,value] of Object.entries(stats.overlap_with_train_s)){
 if(!el("overlap").children.length)add(el("overlap"),"p","No matching training intervals were recorded.");
 const retained=spans.reduce((n,x)=>n+(x.name==="agent"?x.args.calls||0:0),0);
 el("note").textContent=count("model")?fmt(count("model"))+" of "+fmt(retained)+" retained calls have timings. Model spans include service queueing. Tool and simulation times can be nested.":"This run has no retained model-call timings. Missing observations are not measured idle time.";
-const labels=["","Trainer","Groups","Simulator","GPU","Prepare","Agent","Model","Tool","World","Reset","Recovery","Launch"];
-const categories=[[1,"Trainer"],[2,"Groups"],[6,"Agents"],[7,"Model"],[8,"Tools"],[9,"Physics"],[4,"GPU"]];
+const labels=["","Trainer","Groups","Simulator","GPU","Prepare","Agent","Model","Tool","World","Reset","Recovery","Launch","Rank"];
+const categories=[[1,"Trainer"],[13,"Ranks"],[2,"Groups"],[6,"Agents"],[7,"Model"],[8,"Tools"],[9,"Physics"],[4,"GPU"]];
 const visible=new Set(events.map(x=>x.pid)),nav=el("group"),pan=el("pan");
 let lo=spans.length?spans[0].ts:0,hi=lo+1;
 const selected=new Map();
@@ -160,7 +160,7 @@ function pack(){
     if(!device.has(x.tid))device.set(x.tid,{title:"GPU "+x.tid,events:[],pid:4,index:x.tid});
     device.get(x.tid).events.push(x);
   }
-  const order=[1,2,12,10,6,7,8,9,11,3,5,4];
+  const order=[1,13,2,12,10,6,7,8,9,11,3,5,4];
   return [...Array.from(lanes.values()).flat(),...device.values()].sort((a,b)=>order.indexOf(a.pid)-order.indexOf(b.pid)||a.index-b.index);
 }
 function draw(){

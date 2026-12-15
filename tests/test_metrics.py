@@ -73,6 +73,23 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result["physical_transitions"]["logical_chunks"], 2)
         self.assertEqual(result["physical_transitions"]["executed_chunks"], 1)
 
+    def test_validate_per_rank_clocks_and_absent_events(self):
+        step = self.root / "checkpoints/v1/native-update.json"
+        record = json.loads(step.read_text())
+        phases = [dict(stage="collate", offset_ns=0, elapsed_ns=500000, cpu_ns=20000),
+                  dict(stage="score", offset_ns=500000, elapsed_ns=5000000, cpu_ns=300, stream_ms=4.2)]
+        record["ranks"] = [dict(rank=0, response_tokens=8, input_tokens=50, peak_mib=1234,
+                                microbatches=1, phases=phases)]
+        store_json(step, record)
+        summary = evidence(self.root)["rank_phases"]["0"]
+        self.assertNotIn("stream_ms", summary["collate"])
+        self.assertEqual(summary["collate"]["wall_ms"]["p50"], .5)
+        self.assertEqual(summary["score"]["stream_ms"]["p95"], 4.2)
+        phases[-1]["offset_ns"] = 4
+        store_json(step, record)
+        with self.assertRaisesRegex(ValueError, "Noncontiguous"):
+            evidence(self.root)
+
     def test_simulator_redo_excluded_from_committed_step_counts(self):
         self.row["metrics"]["continuations"] = [
             dict(kind="checkpoint", elapsed_ns=750000),

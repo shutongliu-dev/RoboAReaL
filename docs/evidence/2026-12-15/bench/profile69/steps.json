@@ -1,0 +1,239 @@
+[
+  {
+    "step": 1,
+    "training_started_ns": 1797346329781882727,
+    "optimizer_finished_ns": 1797346412092432741,
+    "group": 0,
+    "policy": "0f78feff2d944ffc8b0b2dbedf7e37fdae8c65843e940f4a9ead6d769c73448b",
+    "tokens": 1744,
+    "seconds": 82.31056762200024,
+    "original_match": false,
+    "masks": {
+      "turns": 18,
+      "vision_turns": 15,
+      "prompt_tokens": 140383,
+      "response_tokens": 1744,
+      "context_tokens_in_loss": 0,
+      "non_prefix_transitions": 15,
+      "images": 92,
+      "processor_hits": 80,
+      "provider_seconds": 106.11715911,
+      "trained_tokens": 1744,
+      "skipped_episodes": 0
+    },
+    "logp_p95": 0.28682151436805725,
+    "ranks": [
+      {
+        "rank": 0,
+        "seconds": 82.31056762200024,
+        "io_s": 0.25050542899407446,
+        "response_logits": true,
+        "input_tokens": 142127,
+        "tokens": 1744,
+        "microbatches": 18,
+        "phases": [
+          {
+            "stage": "collate",
+            "offset_ns": 0,
+            "elapsed_ns": 250420436,
+            "cpu_ns": 385189982,
+            "stream_ms": 249.78329467773438
+          },
+          {
+            "stage": "score",
+            "offset_ns": 250420436,
+            "elapsed_ns": 16889005200,
+            "cpu_ns": 16948928899,
+            "stream_ms": 16888.208984375
+          },
+          {
+            "stage": "update_setup",
+            "offset_ns": 17139425636,
+            "elapsed_ns": 320501551,
+            "cpu_ns": 429703022,
+            "stream_ms": 320.51007080078125
+          },
+          {
+            "stage": "forward_backward",
+            "offset_ns": 17459927187,
+            "elapsed_ns": 64594599057,
+            "cpu_ns": 64037388739,
+            "stream_ms": 64748.44140625
+          },
+          {
+            "stage": "optimizer",
+            "offset_ns": 82054526244,
+            "elapsed_ns": 255115568,
+            "cpu_ns": 255606265,
+            "stream_ms": 101.18617248535156
+          }
+        ],
+        "grad": 0.07470703125,
+        "digest": "95446da5caff10f93ac75e78915f60426ce0989a0591f64e1477270895c2802b",
+        "mae": 0.0522485077381134,
+        "peak_mib": 14341.05908203125
+      }
+    ],
+    "revision": 1,
+    "lag": 0,
+    "context_loss": 0
+  },
+  {
+    "step": 2,
+    "training_started_ns": 1797346412104268207,
+    "optimizer_finished_ns": 1797346483755872401,
+    "group": 2,
+    "policy": "0f78feff2d944ffc8b0b2dbedf7e37fdae8c65843e940f4a9ead6d769c73448b",
+    "tokens": 2461,
+    "seconds": 71.65162130299723,
+    "original_match": false,
+    "masks": {
+      "turns": 19,
+      "vision_turns": 16,
+      "prompt_tokens": 152654,
+      "response_tokens": 2461,
+      "context_tokens_in_loss": 0,
+      "non_prefix_transitions": 16,
+      "images": 110,
+      "processor_hits": 82,
+      "provider_seconds": 198.54337397599994,
+      "trained_tokens": 2461,
+      "skipped_episodes": 0
+    },
+    "logp_p95": 0.28693485260009766,
+    "ranks": [
+      {
+        "rank": 0,
+        "seconds": 71.65162130299723,
+        "io_s": 0.17642710800282657,
+        "response_logits": true,
+        "input_tokens": 155115,
+        "tokens": 2461,
+        "microbatches": 19,
+        "phases": [
+          {
+            "stage": "collate",
+            "offset_ns": 0,
+            "elapsed_ns": 175961370,
+            "cpu_ns": 308747984,
+            "stream_ms": 176.1261444091797
+          },
+          {
+            "stage": "score",
+            "offset_ns": 175961370,
+            "elapsed_ns": 7138595944,
+            "cpu_ns": 7225471017,
+            "stream_ms": 7138.408203125
+          },
+          {
+            "stage": "update_setup",
+            "offset_ns": 7314557314,
+            "elapsed_ns": 82218178,
+            "cpu_ns": 153481252,
+            "stream_ms": 82.22172546386719
+          },
+          {
+            "stage": "forward_backward",
+            "offset_ns": 7396775492,
+            "elapsed_ns": 63513427494,
+            "cpu_ns": 63134964583,
+            "stream_ms": 64233.64453125
+          },
+          {
+            "stage": "optimizer",
+            "offset_ns": 70910202986,
+            "elapsed_ns": 737755973,
+            "cpu_ns": 740219749,
+            "stream_ms": 17.35055923461914
+          }
+        ],
+        "grad": 0.0791015625,
+        "digest": "113973e46653bdce9a775890aac141b9a886eeb0c8026981e40bc15edcdb2595",
+        "mae": 0.05726441740989685,
+        "peak_mib": 14966.361328125
+      }
+    ],
+    "revision": 2,
+    "lag": 1,
+    "context_loss": 0
+  },
+  {
+    "step": 3,
+    "training_started_ns": 1797346483920255369,
+    "optimizer_finished_ns": 1797346545921368924,
+    "group": 3,
+    "policy": "4a30b0310fdff1ca8241a4352b2c95c96d4f47258700d8adc00e2d42033a30ad",
+    "tokens": 962,
+    "seconds": 62.00113150899415,
+    "original_match": false,
+    "masks": {
+      "turns": 14,
+      "vision_turns": 11,
+      "prompt_tokens": 160927,
+      "response_tokens": 962,
+      "context_tokens_in_loss": 0,
+      "non_prefix_transitions": 8,
+      "images": 38,
+      "processor_hits": 38,
+      "provider_seconds": 21.123721386999993,
+      "trained_tokens": 962,
+      "skipped_episodes": 0
+    },
+    "logp_p95": 0.22471684217453003,
+    "ranks": [
+      {
+        "rank": 0,
+        "seconds": 62.00113150899415,
+        "io_s": 0.15464507100114133,
+        "response_logits": true,
+        "input_tokens": 161889,
+        "tokens": 962,
+        "microbatches": 14,
+        "phases": [
+          {
+            "stage": "collate",
+            "offset_ns": 0,
+            "elapsed_ns": 154043053,
+            "cpu_ns": 212168379,
+            "stream_ms": 218.14895629882812
+          },
+          {
+            "stage": "score",
+            "offset_ns": 154043053,
+            "elapsed_ns": 30554951288,
+            "cpu_ns": 30544638647,
+            "stream_ms": 30490.75390625
+          },
+          {
+            "stage": "update_setup",
+            "offset_ns": 30708994341,
+            "elapsed_ns": 296138766,
+            "cpu_ns": 359332221,
+            "stream_ms": 296.1421813964844
+          },
+          {
+            "stage": "forward_backward",
+            "offset_ns": 31005133107,
+            "elapsed_ns": 30791491579,
+            "cpu_ns": 29959992911,
+            "stream_ms": 30977.138671875
+          },
+          {
+            "stage": "optimizer",
+            "offset_ns": 61796624686,
+            "elapsed_ns": 203423424,
+            "cpu_ns": 204085458,
+            "stream_ms": 17.681440353393555
+          }
+        ],
+        "grad": 0.07568359375,
+        "digest": "d9514724ba04458827bc6eb7f29de10019f9b6c729ca97c4a4642345264ad5cf",
+        "mae": 0.03893236070871353,
+        "peak_mib": 15527.48828125
+      }
+    ],
+    "revision": 3,
+    "lag": 1,
+    "context_loss": 0
+  }
+]

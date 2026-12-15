@@ -97,6 +97,9 @@ def job_args(job, *, resume=False):
     if "parameterization" in job:
         from .parameterization import TrainingSpec
         args.train_config = TrainingSpec.from_dict(job["parameterization"]).to_dict()
+    frozen = args.backend_options.get("frozen_inputs", False)
+    if type(frozen) is not bool or (frozen and (args.train_config or {}).get("method") == "full"):
+        raise ValueError("frozen_inputs is a boolean optimization for LoRA only")
     if ((args.train_config or {}).get("method") == "full"
             and (args.replica_gpus or args.backend_options.get("provider", "vllm") != "vllm")):
         raise ValueError("Full training requires a single vLLM serving replica for XCCL publication")

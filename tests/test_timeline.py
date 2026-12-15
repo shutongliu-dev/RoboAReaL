@@ -78,6 +78,17 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "another session"):
             timeline(self.run)
 
+    def test_offline_replay_phases_have_no_invented_publication(self):
+        update = json.loads((self.run / "result.json").read_text())["updates"][0]
+        update.pop("publication")
+        update["ranks"] = [dict(rank=1, input_tokens=7, phases=[
+            dict(stage="score", offset_ns=100000, elapsed_ns=500000, cpu_ns=20000)])]
+        store_json(self.run / "result.json", {"updates": [update]})
+        events = timeline(self.run)["traceEvents"]
+        phase, = [e for e in events if e["name"] == "score"]
+        self.assertEqual((phase["tid"], phase["ts"], phase["dur"]), (1, 5100, 500))
+        self.assertNotIn("publish", [e["name"] for e in events])
+
     def test_reject_mixed_or_negative_times(self):
         self.row["model_calls"][0]["ended_ns"] = 8000000
         store_json(self.folder / "rollouts.json", self.group)

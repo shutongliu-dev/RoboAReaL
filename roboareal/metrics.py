@@ -182,6 +182,7 @@ def evidence(root):
     lanes = {}
     world = training.get("actor_world_size", 1)
     stage_seconds = {}
+    rank_phases = {}
     rank_updates = 0
     for row in updates:
         for stage, (t0, t1) in stage_timings(row).items():
@@ -203,6 +204,17 @@ def evidence(root):
             lane["inputs"] += rank["input_tokens"]
             lane["microbatches"] += rank["microbatches"]
             lane["peak_mib"] = max(rank["peak_mib"], lane["peak_mib"])
+            last = 0
+            for phase in rank.get("phases", ()):
+                if phase["offset_ns"] != last or min(phase["elapsed_ns"], phase["cpu_ns"]) < 0:
+                    raise ValueError("Noncontiguous training phase timings")
+                last += phase["elapsed_ns"]
+                values = rank_phases.setdefault(str(rank["rank"]), {}).setdefault(
+                    phase["stage"], dict(wall_ms=[], cpu_ms=[], stream_ms=[]))
+                values["wall_ms"].append(phase["elapsed_ns"]/1e6)
+                values["cpu_ms"].append(phase["cpu_ns"]/1e6)
+                if "stream_ms" in phase:
+                    values["stream_ms"].append(phase["stream_ms"])
     if accumulated["context_tokens_in_loss"] or accumulated["turns"] != len(unique):
         raise ValueError("Mask or trace accounting failed")
     start = min(starts, default=0)
@@ -238,6 +250,12 @@ def evidence(root):
         "trace_bytes_including_eval": artifact_bytes(root / "policy-traces"),
         "gpu_whole_device": utilization(root.with_suffix(".gpu"), start/1e9, end/1e9),
     }
+    if rank_phases:
+        report["rank_phases"] = {
+            rank: {phase: {key: dict(n=len(values), **percentiles(values))
+                           for key, values in times.items() if values}
+                   for phase, times in phases.items()}
+            for rank, phases in rank_phases.items()}
     if reused_ms or executed_ms:
         report["physical_transitions"] = dict(
             logical_chunks=len(reused_ms) + len(executed_ms), executed_chunks=len(executed_ms),

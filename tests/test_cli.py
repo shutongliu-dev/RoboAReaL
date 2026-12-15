@@ -60,6 +60,14 @@ class JobTests(unittest.TestCase):
             job = load_job("configs/contact-full.json")
             self.assertEqual(job_args(job)[1].train_config, {"method": "full"})
 
+    def test_frozen_input_mode_requires_lora_and_a_boolean(self):
+        for setting in ("false", 1, None):
+            with self.assertRaisesRegex(ValueError, "frozen_inputs"):
+                job_args(dict(self.job, options={"frozen_inputs": setting}))
+        with self.assertRaisesRegex(ValueError, "LoRA"):
+            job_args(dict(load_job("configs/contact-full.json"), options={"frozen_inputs": True}))
+        self.assertTrue(job_args(dict(self.job, options={"frozen_inputs": True}))[1].backend_options["frozen_inputs"])
+
     def test_restarts_are_bounded_and_keep_the_launch_identity(self):
         with patch("os.execve") as execute:
             main(["train", "--config", self.path, "--max-restarts", "2"])

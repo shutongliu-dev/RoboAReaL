@@ -86,7 +86,7 @@ class LiveGroups:
             self.rollout.set_version(self.initial["revision"])
         if hasattr(self.backend, "close"):
             self.stack.callback(self.backend.close)
-        workers = self.stack.enter_context(ThreadPoolExecutor(max_workers=cfg.workers))
+        workers = self.stack.enter_context(ThreadPoolExecutor(max_workers=getattr(self.backend, "workers", cfg.workers)))
         self.workflow = RolloutGroups(cfg, self.registry, workers, backend=self.backend)
         self.producer = self.stack.enter_context(ThreadPoolExecutor(max_workers=1))
         self.stack.callback(self.workflow.stopping.set)
@@ -116,6 +116,8 @@ class LiveGroups:
         async def run():
             while not self.workflow.stopping.is_set():
                 result = await self.workflow.arun_episode(None, None)
+                if result and result.get("exhausted"):
+                    raise RuntimeError("Sampling budget exhausted before the requested updates")
                 if result and (canary or self.workflow.accept(result)):
                     return result
             raise RuntimeError("Rollout producer stopped")

@@ -5,7 +5,6 @@ import math
 import subprocess
 import time
 from collections import deque
-from itertools import count
 from queue import Queue
 from threading import Event, Lock
 
@@ -38,7 +37,8 @@ class RolloutGroups(RolloutWorkflow):
         self.pool = pool
         pending, next_id = backlog
         self.pending = deque(pending)
-        self.ids = count(next_id)
+        self.next_id = next_id
+        self.consumed = set()
         self.backend = backend
         self.budget = budget
         self.reserved = set()
@@ -50,7 +50,8 @@ class RolloutGroups(RolloutWorkflow):
 
     def has_capacity(self):
         with self.lock:
-            return not self.stopping.is_set() and (self.budget is None or len(self.reserved) < self.budget)
+            return (not self.stopping.is_set() and (self.budget is None or len(self.reserved) < self.budget)
+                    and (bool(self.pending) or self.next_id < self.args.max_groups))
 
     async def arun_episode(self, engine, data):
         # AReaL may ask for another group while the last optimizer step is
@@ -59,14 +60,19 @@ class RolloutGroups(RolloutWorkflow):
             with self.lock:
                 if self.budget is None or len(self.reserved) < self.budget:
                     resuming = bool(self.pending)
-                    group_id = self.pending.popleft() if resuming else next(self.ids)
-                    self.reserved.add(group_id)
-                    break
+                    if resuming or self.next_id < self.args.max_groups:
+                        group_id = self.pending.popleft() if resuming else self.next_id
+                        if not resuming:
+                            self.next_id += 1
+                        self.reserved.add(group_id)
+                        break
+                    if not self.reserved - self.consumed:
+                        # AReaL prefetches beyond the final admissible group.
+                        # Drain pending decisions before reporting end of input.
+                        return {"exhausted": True}
             await asyncio.sleep(.05)
         else:
             return None
-        if group_id >= self.args.max_groups:
-            raise WorkflowContractError("Rollout group budget exhausted before training completed")
         output = self.args.output / "groups" / f"{group_id:04d}"
         finished = output / "rollouts.json"
         if resuming:
@@ -120,10 +126,12 @@ class RolloutGroups(RolloutWorkflow):
                   "behavior_revision": result["policy"]["revision"], "lag": age,
                   "accepted": reason is None, "reason": reason, "checked_ns": time.time_ns()}
         store_json(self.args.output / "groups" / f"{result['group']:04d}" / f"{phase}.json", record)
-        if reason:
-            with self.lock:
+        with self.lock:
+            if reason:
                 self.reserved.discard(result["group"])
+            elif phase == "consumption":
+                self.consumed.add(result["group"])
         return record
 
     def accept(self, result):
-        return self.check(result, "completion")["accepted"]
+        return result.get("exhausted") is True or self.check(result, "completion")["accepted"]

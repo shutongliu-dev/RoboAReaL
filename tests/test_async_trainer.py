@@ -12,6 +12,28 @@ from roboareal.backends.publication import store_json
 
 @unittest.skipUnless(importlib.util.find_spec("areal"), "requires AReaL v2.1.1")
 class AsyncTrainerTests(unittest.TestCase):
+    def test_budget_drains_last_group_before_sending_end_of_input(self):
+        from roboareal.rollout.groups import RolloutGroups
+
+        async def exercise(root):
+            async def backend(*args):
+                return [dict(identity=str(i), policy_version="a" * 16, reward=i) for i in range(2)]
+            args = SimpleNamespace(output=root, render_gpus=[1], max_groups=1, max_lag=2, group_size=2)
+            with patch("roboareal.rollout.groups.active_binding",
+                       return_value={"revision": 0, "weight_sha256": "a" * 64}):
+                flow = RolloutGroups(args, root, None, backend=backend, budget=2)
+                first = await flow.arun_episode(None, {})
+                self.assertTrue(flow.accept(first))
+                waiting = asyncio.create_task(flow.arun_episode(None, {}))
+                await asyncio.sleep(.08)
+                self.assertFalse(waiting.done())
+                self.assertFalse(flow.has_capacity())
+                flow.check(first, "consumption")
+                self.assertEqual(await asyncio.wait_for(waiting, 1), {"exhausted": True})
+
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(exercise(Path(directory)))
+
     def test_rollout_budget_replaces_equal_rewards_and_stops_after_final_acceptance(self):
         from roboareal.rollout.groups import RolloutGroups
 

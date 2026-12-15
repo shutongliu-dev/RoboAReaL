@@ -35,6 +35,10 @@ from roboareal.inference.launch import distributed_launch_keys, serve_policy
 from .randomness import restore_rng, save_rng
 
 
+class SamplingBudgetReached(Exception):
+    """The workflow drained all admissible inputs before reaching the update target."""
+
+
 class AgentActor(FSDPPPOActor):
     train_spec = None
 
@@ -50,6 +54,8 @@ class AgentActor(FSDPPPOActor):
         if not ready:
             return []
         group, = ready
+        if group.get("exhausted"):
+            raise SamplingBudgetReached
         decision = workflow.check(group, "consumption")
         if not decision["accepted"]:
             reject_ready_group(executor.staleness_manager)
@@ -346,7 +352,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             if optimizer_state:
                 actor._load_optimizer_state(str(weights))
                 actor._load_lr_scheduler_state(str(weights))
-            with (ThreadPoolExecutor(max_workers=args.workers) as pool,
+            with (ThreadPoolExecutor(max_workers=getattr(backend, "workers", args.workers)) as pool,
                   native_rollout(endpoint, registry, inference_cfg, keep_requests=True) as rollout):
                 rollout.set_version(revision)
                 manager = rollout.workflow_executor.staleness_manager
@@ -362,18 +368,25 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                 trainer.router = args.router
                 if previous.get("rng_sha256"):
                     restore_rng(weights, previous["rng_sha256"])
+                status = "completed"
                 try:
                     trainer.train(workflow=workflow, dynamic_filter_fn=workflow.accept)
+                except SamplingBudgetReached:
+                    status = "budget_exhausted"
+                    print(f"Sampling budget exhausted after {len(trainer.updates)}/{args.steps} updates",
+                          flush=True)
                 finally:
                     workflow.stopping.set()
                 final = active_binding(registry)
-                if len(trainer.updates) != args.steps or final["revision"] != revision + steps:
+                if ((status == "completed" and len(trainer.updates) != args.steps)
+                        or final["revision"] != initial["revision"] + len(trainer.updates)):
                     raise RuntimeError("PPOTrainer exited without committing all updates")
-                if getattr(backend, "evaluate_versions", None):
+                if trainer.updates and getattr(backend, "evaluate_versions", None):
                     backend.evaluate_versions(initial, trainer.updates)
         finally:
             actor.destroy()
     store_json(args.output / "routing.json", args.router.services)
     store_json(args.output / "result.json", {"updates": trainer.updates, "initial": initial, "final": final,
+                                             "status": status, "target_updates": args.steps,
                                              "optimizer_restored": bool(optimizer_state),
                                              "rng_restored": bool(previous.get("rng_sha256"))})

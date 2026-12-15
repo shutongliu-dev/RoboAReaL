@@ -104,6 +104,8 @@ roboareal evaluate "$OUT" --output "$OUT-eval" --steps 0 4 \
 roboareal compare "$OUT-eval"
 ```
 
+For a paired sampling schedule, add `--sampling-seed 731` to each vLLM evaluation. Run again with a new output folder and compare the two with `roboareal compare runs/repeat --against runs/first`. [Paired evaluation](evaluation.md) describes what a matched request controls and how to inspect differences.
+
 On interruption, reuse the original configuration and directory with `train --resume`. Use `evaluate --resume` only with the same panel. In Python call `job.train(max_restarts=2)`, `job.status(summary=True)` and `job.verify(all_versions=True)`. The blocking training call returns the absolute output directory and raises `subprocess.CalledProcessError` when the launcher fails.
 
 Open `timeline.html` in the profile directory to inspect groups, tool calls, model time and overlap with training. The [report guide](profiling.md) explains the measurements.

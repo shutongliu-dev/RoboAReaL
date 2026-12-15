@@ -146,10 +146,14 @@ def main(argv=None):
                           help="Reuse training server memory fraction when recorded, otherwise 0.38")
     evaluate.add_argument("--steps", type=int, nargs="+")
     evaluate.add_argument("--seeds", type=int, nargs="+", required=True)
+    evaluate.add_argument("--sampling-seed", type=int,
+                          help="Pair vLLM draws by task and request ordinal across checkpoints")
     evaluate.add_argument("--resume", action="store_true")
     compare = commands.add_parser("compare", help="Pair saved cases across complete evaluation panels")
     compare.add_argument("panels", nargs="+", type=Path)
     compare.add_argument("--baseline", type=int, default=0)
+    compare.add_argument("--against", type=Path, nargs="+",
+                         help="Compare a second set of panels with the same task-level draw schedule")
     compare.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     cli = parser.parse_args(argv)
     if cli.command == "report":
@@ -159,7 +163,7 @@ def main(argv=None):
         return
     if cli.command == "compare":
         from .rollout.compare import compare as compare_panels
-        print(json.dumps(compare_panels(cli.panels, cli.baseline, cli.draws), indent=2))
+        print(json.dumps(compare_panels(cli.panels, cli.baseline, cli.draws, against=cli.against), indent=2))
         return
     if cli.command == "verify":
         from .backends.journal import RunJournal

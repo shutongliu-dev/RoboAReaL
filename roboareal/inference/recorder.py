@@ -159,6 +159,9 @@ def install(chat, registry, traces):
                 admission = traces / "sessions" / trace["session_digest"] / "alias"
                 if not admission.is_file() or admission.read_text() != entry["alias"]:
                     raise ValueError("Unknown session or mismatched policy alias")
+                if os.getenv("ROBOAREAL_PAIRED_DRAWS") == "1":
+                    from .draws import reserve
+                    trace.update(reserve(admission.parent, request))
             if request.stream:
                 trace.update(_binding=entry, _requested=(request.logprobs, request.top_logprobs))
             else:

@@ -13,6 +13,7 @@ from roboareal.backends.publication import (
     active_binding, binding_path, native_rollout, restore_served_binding, store_json, verify_weight, weight_kind, weight_path,
 )
 from roboareal.inference.launch import engine_config, serve_policy
+from roboareal.inference.draws import schedule, validate as validate_draws
 from roboareal.inference.router import ReplicaPool
 from .external import ExternalRollouts
 
@@ -25,6 +26,7 @@ def case_record(task, binding, row):
     if success is not None and type(success) is not bool:
         raise ValueError("Expose simulator success as a boolean or omit it")
     return dict(task=task, digest=binding["weight_sha256"], agent=row["agent"],
+                **({"sampling": row["metrics"]["sampling"]} if "sampling" in row["metrics"] else {}),
                 reward=row["reward"], success=success, truncated=row["metrics"].get("truncated"),
                 calls=len(row["turns"]), images=sum(row["image_counts"]), tools=row["tool_calls"],
                 seconds=row["wall_seconds"], episode=row["identity"])
@@ -45,7 +47,7 @@ def summarize(rows):
     return dict(**stats(rows), agents={a: stats([r for r in rows if r["agent"] == a]) for a in agents})
 
 
-def panel(backend, binding, tasks, directory, workers):
+def panel(backend, binding, tasks, directory, workers, *, sampling=None):
     """Resume complete cases verbatim. Never filter by score or resample a task on failure."""
     directory.mkdir(exist_ok=True)
     cases = [directory / f"case-{i:05}.json" for i in range(len(tasks))]
@@ -58,6 +60,7 @@ def panel(backend, binding, tasks, directory, workers):
             try:
                 row = future.result()
                 record = case_record(tasks[i], binding, row)
+                validate_draws(record.get("sampling"), sampling, tasks[i])
             except Exception as error:
                 failed.append((i, error))
                 store_json(directory / f"attempt-failed-{i:05}.json",
@@ -71,6 +74,8 @@ def panel(backend, binding, tasks, directory, workers):
     if (any(r["task"] != task or r["digest"] != binding["weight_sha256"]
             for task, r in zip(tasks, rows, strict=True)) or len({r["episode"] for r in rows}) != len(rows)):
         raise ValueError("A duplicate or unexpected episode was found")
+    for row in rows:
+        validate_draws(row.get("sampling"), sampling, row["task"])
     return dict(**summarize(rows), recovered_cases=len(list(directory.glob("attempt-failed-*.json"))))
 
 
@@ -112,6 +117,11 @@ def evaluate(cli):
     provider = opts.get("provider", "vllm")
     proxy = provider == "areal-sglang"
     full = weight_kind(first) == "full"
+    args.evaluation_sampling = None
+    if getattr(cli, "sampling_seed", None) is not None:
+        if provider != "vllm":
+            raise ValueError("Per-request paired sampling currently requires vLLM")
+        args.evaluation_sampling = schedule(cli.sampling_seed)
     if (args.environment != "roboareal.rollout.external:ExternalRollouts"
             or provider not in {"vllm", "areal-sglang"} or (proxy and full)):
         raise ValueError("Expected an external agent with vLLM or an AReaL SGLang LoRA proxy")
@@ -134,6 +144,8 @@ def evaluate(cli):
         if not tasks or len(set(json.dumps(t, sort_keys=True, allow_nan=False) for t in tasks)) != len(tasks):
             raise ValueError("Provide a nonempty list of distinct evaluation tasks")
         plan = dict(source=str(journal.root), steps=steps, digests=[b["weight_sha256"] for b in bindings], tasks=tasks)
+        if args.evaluation_sampling is not None:
+            plan["sampling"] = args.evaluation_sampling
         receipt = args.output / "evaluation-plan.json"
         if receipt.exists():
             if read_json(receipt) != plan:
@@ -177,7 +189,8 @@ def evaluate(cli):
                 if engine is not None:
                     engine.set_version(binding["revision"])
                 args.router.admit(args.port, binding["alias"], binding["weight_sha256"])
-                stats = panel(backend, binding, tasks, args.output / f"step-{step}", backend.workers)
+                stats = panel(backend, binding, tasks, args.output / f"step-{step}", backend.workers,
+                              sampling=args.evaluation_sampling)
                 args.router.retire(binding["alias"], binding["weight_sha256"])
                 results.append(dict(step=step, digest=binding["weight_sha256"], **stats))
                 print(results[-1], flush=True)

@@ -1,6 +1,6 @@
 """Compare complete external policy panels across disjoint shards, without resampling."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 import hashlib
 import json
 import random
@@ -8,6 +8,7 @@ from statistics import mean
 
 from roboareal.backends.journal import read_json
 from .evaluate import summarize
+from roboareal.inference.draws import validate as validate_draws
 
 
 def _canonical(value):
@@ -16,13 +17,15 @@ def _canonical(value):
 
 def _panels(paths):
     """Validate all saved rows against the plan and summaries before aggregation."""
-    source = None
+    source, sampling = None, None
     versions, results = {}, defaultdict(dict)
     episodes = set()
     for path in paths:
         plan = read_json(path / "evaluation-plan.json")
         if source is None:
-            source = plan["source"]
+            source, sampling = plan["source"], plan.get("sampling")
+        if plan.get("sampling") != sampling:
+            raise ValueError("Cannot combine different evaluation sampling plans")
         entries = read_json(path / "evaluation.json")
         if (not entries or not plan["tasks"] or plan["source"] != source
                 or [entry["step"] for entry in entries] != plan["steps"]
@@ -39,6 +42,7 @@ def _panels(paths):
             for i, task in enumerate(plan["tasks"]):
                 row = read_json(directory / f"case-{i:05}.json")
                 key = _canonical(task)
+                validate_draws(row.get("sampling"), sampling, task)
                 if (row["episode"] in episodes or versions[step] != row["digest"] or key in results[step]
                         or _canonical(row["task"]) != key):
                     raise ValueError("Duplicate, misaligned or mixed-policy evaluation case")
@@ -49,7 +53,7 @@ def _panels(paths):
                 raise ValueError("Evaluation summary disagrees with saved outcomes")
     if not versions:
         raise ValueError("No checkpoints found")
-    return versions, results
+    return versions, results, sampling
 
 
 def _paired(rows, reference, draws):
@@ -80,10 +84,50 @@ def _paired(rows, reference, draws):
     return result
 
 
-def compare(paths, baseline=0, draws=5000):
+def _first_difference(row, ref):
+    """Compare calls in admission order, without exposing any images or text."""
+    a, b = row["sampling"]["draws"], ref["sampling"]["draws"]
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x["seed"] != y["seed"]:
+            raise ValueError("Unexpected difference in matched sampling seeds")
+        if x.get("prompt") is None or y.get("prompt") is None:
+            return "unknown_input", i
+        if x["prompt"] != y["prompt"]:
+            return "prompt", i
+        if x["reply"] != y["reply"]:
+            return "reply", i
+    return ("identical" if len(a) == len(b) else "call_count"), min(len(a), len(b))
+
+
+def _agreement(samples, reference):
+    first = Counter()
+    matched = common = reward = outcome = n = 0
+    for row, other in zip(samples, reference, strict=True):
+        kind, prefix = _first_difference(row, other)
+        first[kind] += 1
+        matched += prefix
+        common += min(len(row["sampling"]["draws"]), len(other["sampling"]["draws"]))
+        reward += row["reward"] == other["reward"]
+        if type(row["success"]) is bool and type(other["success"]) is bool:
+            n += 1
+            outcome += row["success"] == other["success"]
+    return dict(first_difference=dict(first), identical_prefix_calls=matched, shared_draws=common,
+                equal_rewards=reward, equal_success=outcome if n == len(samples) else None)
+
+
+def compare(paths, baseline=0, draws=5000, *, against=None):
     if type(draws) is not int or draws < 0:
         raise ValueError("Specify a non-negative number of bootstrap draws")
-    versions, panels = _panels(paths)
+    versions, panels, sampling = _panels(paths)
+    if against:
+        other_versions, other_panels, other_sampling = _panels(against)
+        if other_versions.keys() != versions.keys():
+            raise ValueError("Reference and evaluated panels require the same steps")
+        if sampling is None or other_sampling != sampling:
+            raise ValueError("Cross-run pairing requires the same explicit evaluation sampling plan")
+        seen = {row["episode"] for panel in panels.values() for row in panel.values()}
+        if any(row["episode"] in seen for panel in other_panels.values() for row in panel.values()):
+            raise ValueError("Cannot compare a panel with its own episodes")
     if baseline not in versions:
         raise ValueError("No baseline in evaluation plans")
     keys = sorted(panels[baseline])
@@ -97,7 +141,15 @@ def compare(paths, baseline=0, draws=5000):
         samples = [panel[k] for k in keys]
         per_agent = {a: _paired([r for r in samples if r["agent"] == a],
                                 [r for r in reference if r["agent"] == a], draws) for a in agents}
-        rows.append(dict(step=step, digest=versions[step], agents=per_agent,
-                         **_paired(samples, reference, draws)))
+        stats = dict(step=step, digest=versions[step], agents=per_agent, **_paired(samples, reference, draws))
+        if against:
+            other = other_panels[step]
+            if panel.keys() != other.keys() or any(panel[k]["agent"] != other[k]["agent"] for k in keys):
+                raise ValueError("Require the same cases and agents across runs")
+            controls = [other[k] for k in keys]
+            stats["against"] = dict(digest=other_versions[step], same_policy=versions[step] == other_versions[step],
+                                    **_paired(samples, controls, draws), **_agreement(samples, controls))
+        rows.append(stats)
     return dict(baseline=baseline, bootstrap_draws=draws, steps=rows,
+                **({"sampling": sampling} if sampling is not None else {}),
                 panel_sha256=hashlib.sha256(_canonical(keys).encode()).hexdigest())

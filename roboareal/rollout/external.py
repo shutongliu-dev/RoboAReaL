@@ -260,9 +260,18 @@ class ExternalRollouts:
                 if self.proxy is not None:
                     outcome, digest, calls = self.proxy.collect(invoke, binding, sid, self.traces, self.image_token_id)
                 else:
-                    with scoped_capture(self.traces, binding["alias"]) as (secret, digest):
+                    plan = getattr(self.args, "evaluation_sampling", None)
+                    key_for_case = None
+                    if plan is not None:
+                        from roboareal.inference.draws import case_key
+                        key_for_case = case_key(plan, task)
+                    with scoped_capture(self.traces, binding["alias"], draw_key=key_for_case) as (secret, digest):
                         outcome = invoke(f"http://127.0.0.1:{port}/v1", secret)
                     calls = trace_index(self.traces, {digest})
+                    if key_for_case is not None:
+                        from roboareal.inference.draws import audit
+                        calls = list(calls)
+                        episode.metrics["sampling"] = audit(calls, key_for_case, self.traces / "sessions" / digest)
             process, level = outcome["process"], outcome["level"]
             events, tools = outcome["events"], outcome["tools"]
             row = episode_from_calls(

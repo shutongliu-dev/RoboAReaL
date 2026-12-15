@@ -153,6 +153,7 @@ def serve_policy(args, logs, traces, registry, binding):
     if weight_kind(binding) == "full":
         env["ROBOAREAL_AREAL_SERVER"] = "1"
     env["ROBOAREAL_FEATURES"] = "1" if getattr(args,"processor_cache",0) else "0"
+    env["ROBOAREAL_PAIRED_DRAWS"] = "1" if getattr(args, "evaluation_sampling", None) is not None else "0"
     command = server_command(args, binding)
     if (getattr(args, "backend_options", None) or {}).get("provider") == "areal-sglang":
         # A serving environment can have a different Torch and CUDA build.

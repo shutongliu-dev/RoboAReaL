@@ -62,12 +62,15 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
 
 
 @contextmanager
-def scoped_capture(folder, alias):
+def scoped_capture(folder, alias, *, draw_key=None):
     """Authorize exactly one random credential for a single immutable alias."""
     client_key = "roboareal-" + secrets.token_hex(24)
     digest = hashlib.sha256(("Bearer " + client_key).encode()).hexdigest()
     directory = Path(folder) / "sessions" / digest
     directory.mkdir(parents=True, mode=0o700)
+    if draw_key is not None:
+        from .draws import prepare
+        prepare(directory, draw_key)
     admission = directory / "alias"
     admission.write_text(alias, encoding="utf-8")
     try:

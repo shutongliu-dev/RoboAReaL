@@ -75,7 +75,16 @@ def main():
         raise OSError(ctypes.get_errno(), "Could not adopt orphaned service workers")
     if stopping or os.getppid() != parent:
         return 1
-    process = subprocess.Popen(sys.argv[2:])
+    guard_pid = os.getpid()
+
+    def tie_child_to_guard():
+        # This entry point owns exactly one thread. If a job manager kills
+        # the guard itself, the direct child (including nvidia-smi) must stop.
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        if libc.prctl(1, signal.SIGTERM, 0, 0, 0) or os.getppid() != guard_pid:
+            os._exit(125)
+
+    process = subprocess.Popen(sys.argv[2:], preexec_fn=tie_child_to_guard)
     try:
         while not stopping:
             status = process.poll()

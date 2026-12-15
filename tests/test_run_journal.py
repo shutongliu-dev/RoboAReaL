@@ -185,6 +185,35 @@ sys.exit(7)
         self.assertFalse((Path("/proc") / pidfile.read_text()).exists())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux parent-death signaling")
+    def test_guard_itself_can_be_killed_without_leaking_its_direct_child(self):
+        from roboareal.backends.child_guard import guarded_command
+        ready, stopped = self.root / "ready", self.root / "stopped"
+        worker = """
+from pathlib import Path
+import signal, sys, time
+def terminate(*_):
+    Path(sys.argv[2]).touch()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, terminate)
+Path(sys.argv[1]).touch()
+time.sleep(12)
+"""
+        guard = subprocess.Popen(guarded_command([sys.executable, "-c", worker, str(ready), str(stopped)]),
+                                 start_new_session=True)
+        try:
+            end = time.monotonic() + 5
+            while not ready.exists() and time.monotonic() < end:
+                time.sleep(.02)
+            self.assertTrue(ready.exists())
+        finally:
+            guard.kill()
+            guard.wait(timeout=3)
+        end = time.monotonic() + 5
+        while not stopped.exists() and time.monotonic() < end:
+            time.sleep(.02)
+        self.assertTrue(stopped.exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux parent-death signaling")
     def test_owned_worker_stops_when_launcher_is_killed(self):
         ready, stopped = self.root / "ready", self.root / "stopped"
         worker = """

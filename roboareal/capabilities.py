@@ -54,6 +54,15 @@ class CapabilityOffer:
         object.__setattr__(self, "features", frozenset(self.features))
 
     @property
+    def portable_simulator(self):
+        required = {"snapshot", "restore", "migrate", "controller_state", "rng", "pending_ops"}
+        return self.level >= 2 and required <= self.features
+
+    @property
+    def replay_safe(self):
+        return self.portable_simulator and self.metadata.get("isolated_replay") is True
+
+    @property
     def as_dict(self):
         return self.to_dict()
 

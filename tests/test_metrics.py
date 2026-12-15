@@ -61,6 +61,18 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result["calls"]["successes"], 1)
         self.assertNotIn("/private", json.dumps(result))
 
+    def test_step_cache_reports_delivered_and_executed_chunks_separately(self):
+        self.row["metrics"]["transitions"] = [
+            dict(reused=True, source="coalesced", terminal=False, elapsed_ns=250000),
+            dict(reused=False, source="miss", terminal=True, elapsed_ns=500000)]
+        store_json(self.folder / "rollouts.json", self.group)
+        result = evidence(self.root)
+        self.assertNotIn("physics_steps_s", result)
+        self.assertEqual(result["logical_physics_steps_s"], 20)
+        self.assertEqual(result["physical_transitions"]["shared_inflight"], 1)
+        self.assertEqual(result["physical_transitions"]["logical_chunks"], 2)
+        self.assertEqual(result["physical_transitions"]["executed_chunks"], 1)
+
     def test_simulator_redo_excluded_from_committed_step_counts(self):
         self.row["metrics"]["continuations"] = [
             dict(kind="checkpoint", elapsed_ns=750000),

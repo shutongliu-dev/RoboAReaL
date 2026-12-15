@@ -139,6 +139,7 @@ class EnvironmentProxy:
         self.factories = {}
         self.adapters = {}
         self.borrowed = set()
+        self.transition_caches = {}
         self.locks = defaultdict(threading.Lock)
 
     def register(self, profile, factory, *, descriptor=None, borrowed=False):
@@ -217,13 +218,24 @@ class EnvironmentProxy:
             result = adapter.observe()
         return result
 
+    def share_transitions(self, session_id, cache):
+        _, adapter, lock = self._adapter(session_id, lock=True)
+        with self.sessions.operation(session_id), lock:
+            cache.check(self.capabilities(adapter))
+            self.transition_caches[session_id] = cache
+
     def step(self, session_id, action):
         session, adapter, lock = self._adapter(session_id, lock=True)
         started = time.time_ns()
+        transition = None
         with self.sessions.operation(session_id), lock:
-            result = adapter.step(action)
+            cache = self.transition_caches.get(session_id)
+            if cache is None:
+                result = adapter.step(action)
+            else:
+                result, transition = cache.step(adapter, action)
         self.trace.append("environment.step", session_id=session_id, started_ns=started,
-                          ended_ns=time.time_ns(), action=action,
+                          ended_ns=time.time_ns(), action=action, transition=transition,
                           terminal=bool(result.get("terminated")) if isinstance(result, dict) else None,
                           reward=result.get("reward") if isinstance(result, dict) else None)
         return result
@@ -258,6 +270,7 @@ class EnvironmentProxy:
             finally:
                 self.adapters.pop(session_id, None)
                 self.locks.pop(session_id, None)
+                self.transition_caches.pop(session_id, None)
                 self.sessions.close(session_id)
                 self.trace.append("environment.close", session_id=session_id)
 

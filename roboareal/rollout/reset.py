@@ -37,13 +37,6 @@ class ResetPlan:
         return digest(dict(namespace=self.namespace, seed=self.seed, options=self.options, actions=self.actions))
 
 
-_REQUIRED = {"snapshot", "restore", "migrate", "controller_state", "rng", "pending_ops"}
-
-
-def shareable(offer):
-    return offer.level >= 2 and _REQUIRED.issubset(offer.features)
-
-
 def replay_plan(plan, reset, step, observe):
     # A simulator may consume or normalize mutable arguments in place. Never
     # hand it the adapter's shared plan, including on the uncached path.
@@ -112,7 +105,7 @@ class ResetPrefetch:
                 offer = offer()
             if isinstance(offer, dict):
                 offer = CapabilityOffer.from_dict(offer)
-            if not shareable(offer):
+            if not offer.portable_simulator:
                 raise ValueError("The preparation worker cannot share its state")
             obs = replay_plan(plan, worker.reset, worker.step, worker.observe)
             return encode(worker.snapshot(), obs)
@@ -149,7 +142,7 @@ def prepare_environment(episode, plan, cache, *, timeout):
     env = gateway.environments
     sid = episode.environment_id
     offer = CapabilityOffer.from_dict(gateway.sessions.get(sid).capabilities)
-    can_share = shareable(offer)
+    can_share = offer.portable_simulator
     record = dict(plan=key, actions=len(plan.actions))
 
     def replay():

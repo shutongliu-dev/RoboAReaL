@@ -24,6 +24,7 @@ from roboareal.inference.episodes import episode_from_calls, scoped_capture, tra
 from roboareal.resource_http import serve_gateway
 from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
+from roboareal.transitions import TransitionCache
 from .reset import ResetPrefetch, prepare_environment
 
 
@@ -118,6 +119,13 @@ class ExternalRollouts:
         self.workers = len(args.render_gpus) * replicas
         self.reuse = opts.get("persistent", True)
         self.reset_cache = PrefixCache(opts.get("reset_cache_bytes", 0))
+        self.transition_cache = None
+        if "transition_cache_bytes" in opts:
+            cache = TransitionCache(opts["transition_cache_bytes"], timeout=args.episode_timeout)
+            if cache.entries.budget:
+                if not callable(getattr(self.adapter, "environment", None)):
+                    raise ValueError("Transition reuse requires a managed environment")
+                self.transition_cache = cache
         self.reset_plan = getattr(self.adapter, "reset_plan", None)
         if self.reset_cache.budget and (not self.reset_plan or not hasattr(self.adapter, "environment")):
             raise ValueError("reset_cache_bytes requires an adapter with environment() and reset_plan()")
@@ -171,6 +179,8 @@ class ExternalRollouts:
             profile["services"] = {key: service.profile() for key, service in self.resources.services.items()}
         if prep is not None:
             profile["reset_prefetch"] = prep
+        if self.transition_cache:
+            profile["transition_cache"] = self.transition_cache.entries.stats()
         if self.reset_plan:
             profile["reset_cache"] = self.reset_cache.stats()
         store_json(self.args.output / "resource-profile.json", profile)
@@ -223,6 +233,8 @@ class ExternalRollouts:
                 if self.reset_plan:
                     prepare_environment(episode, self.reset_plan(task), self.reset_cache,
                                         timeout=self.args.episode_timeout)
+                if self.transition_cache:
+                    gateway.environments.share_transitions(episode.environment_id, self.transition_cache)
             self.adapter.setup(episode)
             ready = time.time_ns()
             key = secrets.token_urlsafe(24)
@@ -258,6 +270,9 @@ class ExternalRollouts:
                 reward=outcome["reward"], start_ns=process.started_ns, end_ns=process.ended_ns,
                 terminal_ns=episode.terminal_ns,
             )
+            if self.transition_cache:
+                episode.metrics["transitions"] = [e["transition"] for e in events
+                                                  if e["kind"] == "environment.step" and e.get("transition")]
             row.update(agent=process.name, level=level, metrics=episode.metrics, slot=slot.index,
                        worker_reused=slot.uses > 0, tool_calls=[e["tool"] for e in tools],
                        wall_seconds=(time.time_ns() - started) / 1e9, setup_seconds=(ready - started) / 1e9,

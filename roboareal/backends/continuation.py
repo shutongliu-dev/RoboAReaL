@@ -25,9 +25,7 @@ def _isolated(worker):
         offer = offer()
     if isinstance(offer, dict):
         offer = CapabilityOffer.from_dict(offer)
-    required = {"snapshot", "restore", "migrate", "controller_state", "rng", "pending_ops"}
-    if (offer.level < 2 or not required <= offer.features
-            or offer.metadata.get("isolated_replay") is not True):
+    if not offer.replay_safe:
         raise CapabilityError("Recovery requires a replay-safe, isolated simulator with complete snapshots")
     return offer
 
@@ -94,7 +92,11 @@ class SimulatorContinuation:
         return self.worker.snapshot()
 
     def restore(self, state):
+        # A reused transition can advance the world in the middle of a session.
+        # Only a reset or an episode boundary replenishes its failure budget.
+        restarts = self.restarts
         self._clear()
+        self.restarts = restarts
         base = deepcopy(state)
         receipt = self.worker.restore(state)
         if not isinstance(receipt, dict) or receipt.get("verified") is not True:

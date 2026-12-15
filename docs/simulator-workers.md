@@ -48,6 +48,8 @@ python -m recipes.libero.transport_bench "$LIBERO_DATA" runs/rpc \
 
 The test pairs eight demonstrations on one renderer, compares returned observations and state hashes, then resumes a live contact state on a second renderer. The report stores only digests and counters.
 
+See [reusing physics during a rollout](transition-reuse.md) to share exact simulator transitions across different sessions.
+
 ## Inspect worker activity
 
 `simulators/slot-<index>-<generation>.log` contains the command adapter's simulator output. The framework keeps the protocol on a separate descriptor. The `simulator_rpc` field of `resource-profile.json` records calls, failures, transferred bytes, round-trip time and time spent in the factory or environment method. The difference includes scheduling, serialization and transport. The first `open` also includes interpreter startup. These are cumulative service times that may overlap across workers. A transport error can leave the compute time of the failed request unknown.

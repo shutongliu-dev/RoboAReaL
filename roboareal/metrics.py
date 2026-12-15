@@ -95,6 +95,8 @@ def evidence(root):
     counters, reasons, agents, used_agents, tools = (Counter() for _ in range(5))
     starts, ends, episode_s, group_s = [], [], [], []
     recoveries, checkpoints, replayed = [], [], 0
+    transitions = Counter()
+    reused_ms, executed_ms = [], []
     unique, seen = set(), set()
     components = {k: [] for k in ("setup_seconds", "simulator_seconds", "agent_seconds")}
     for path in sorted(journal.groups.glob("*/admission.json")):
@@ -150,6 +152,12 @@ def evidence(root):
                 elif event["kind"] == "recovered":
                     recoveries.append(event["elapsed_ns"] / 1e6)
                     replayed += event["replayed"]
+            for transition in metrics.get("transitions", ()):
+                reused = transition["reused"]
+                bucket = reused_ms if reused else executed_ms
+                bucket.append(transition["elapsed_ns"] / 1e6)
+                transitions["shared_inflight"] += int(reused and transition["source"] == "coalesced")
+                transitions["terminal"] += int(transition["terminal"])
             for name, samples in components.items():
                 if name in ep:
                     samples.append(ep[name])
@@ -230,6 +238,13 @@ def evidence(root):
         "trace_bytes_including_eval": artifact_bytes(root / "policy-traces"),
         "gpu_whole_device": utilization(root.with_suffix(".gpu"), start/1e9, end/1e9),
     }
+    if reused_ms or executed_ms:
+        report["physical_transitions"] = dict(
+            logical_chunks=len(reused_ms) + len(executed_ms), executed_chunks=len(executed_ms),
+            reused_chunks=len(reused_ms), reused_ms=percentiles(reused_ms),
+            executed_ms=percentiles(executed_ms), **transitions)
+        # Per-task physics_steps can include controls served from the cache.
+        report["logical_physics_steps_s"] = report.pop("physics_steps_s")
     if checkpoints or recoveries:
         report["simulator_continuations"] = dict(
             checkpoints=len(checkpoints), checkpoint_ms=percentiles(checkpoints),

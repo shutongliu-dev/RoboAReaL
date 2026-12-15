@@ -169,7 +169,7 @@ def environment(slot, gpu, *, task=SPATIAL[0], size=224):
     class LiberoEnvironment:
         capabilities = CapabilityOffer(2, frozenset({
             "snapshot", "restore", "fork", "rng", "controller_state", "pending_ops", "migrate", "serialize",
-        }), metadata={"strategy": "integration", "isolated_replay": True})
+        }), metadata={"strategy": "integration", "isolated_replay": True, "deterministic_transitions": True})
 
         @property
         def contract(self):

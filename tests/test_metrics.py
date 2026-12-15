@@ -9,6 +9,17 @@ from roboareal.metrics import evidence, percentiles, utilization
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_checkpoint_validation_and_transfer_can_overlap(self):
+        from roboareal.metrics import stage_timings
+        row = dict(checkpoint_written_ns=11, checkpoint_verified_ns=19,
+                   publication=dict(sync_started_ns=14, sync_finished_ns=21))
+        self.assertEqual(stage_timings(row)["verification_xccl_overlap"], (14, 19))
+        row["checkpoint_verified_ns"] = 12
+        self.assertEqual(stage_timings(row)["verification_xccl_overlap"], (14, 14))
+        row["checkpoint_verified_ns"] = 10
+        with self.assertRaisesRegex(ValueError, "Invalid timing"):
+            stage_timings(row)
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

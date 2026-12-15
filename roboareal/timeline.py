@@ -3,6 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
+from .metrics import stage_timings
+
 
 def merged(intervals):
     out = []
@@ -51,8 +53,15 @@ def timeline(run):
         p = row["publication"]
         span(1, 1, "train", row["training_started_ns"], row["optimizer_finished_ns"],
              group=row["group"], lag=row["lag"], tokens=row["masks"]["response_tokens"])
-        span(1, 1, "checkpoint", row["optimizer_finished_ns"], p["publish_started_ns"])
-        span(1, 1, "publish", p["publish_started_ns"], p["routing_committed_ns"],
+        stages = stage_timings(row)
+        if "checkpoint_write" not in stages:
+            end = p.get("sync_started_ns", p["publish_started_ns"])
+            if end > row["optimizer_finished_ns"]:
+                span(1, 1, "checkpoint", row["optimizer_finished_ns"], end)
+        for lane, key in enumerate(("actor_digest", "checkpoint_write", "checkpoint_verify", "drain", "xccl"), 2):
+            if key in stages:
+                span(1, lane, key, *stages[key], revision=p["active"]["revision"])
+        span(1, 1, "publish", p.get("sync_started_ns", p["publish_started_ns"]), p["routing_committed_ns"],
              revision=p["active"]["revision"])
     for path in run.glob("groups/*/rollouts.json"):
         data = load(path)

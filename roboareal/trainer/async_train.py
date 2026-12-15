@@ -142,6 +142,7 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
         if self.step_stats is not None:
             raise RuntimeError("Expected one optimizer update per PPOTrainer step")
         self.step_stats = stats
+        self.training_record["optimizer_finished_ns"] = time.time_ns()
         return stats
 
 
@@ -149,7 +150,7 @@ class AgentTrainer(PPOTrainer):
     """Assemble the local SPMD actor and external environment for PPOTrainer.train."""
 
     def __init__(self, config, actor, rollout, endpoint, registry, output, steps, initial_revision, history=(),
-                 ranks=ActorGroup(), *, workflow=None, transfer=None, processor=None):
+                 ranks=ActorGroup(), *, workflow=None, transfer=None, processor=None, overlap_checkpoint=False):
         self.config = config
         self.actor = actor
         self.ranks = ranks
@@ -157,6 +158,7 @@ class AgentTrainer(PPOTrainer):
         self.full = actor.train_spec.method == "full"
         self.rollout = RolloutGate(ranks, rollout, drain=workflow if self.full else None)
         self.processor = processor
+        self.overlap_checkpoint = overlap_checkpoint
         self.endpoint = endpoint
         self.registry = registry
         self.output = output
@@ -186,6 +188,7 @@ class AgentTrainer(PPOTrainer):
         if new_version != meta.version or revision != previous["revision"] + 1:
             raise ValueError("PPOTrainer step does not match the next policy revision")
         stats = self.actor.step_stats
+        started_ns = time.time_ns()
         after = digest_trainable(self.actor.model)
         if (not stats or not stats["update_successful"] or not math.isfinite(stats["grad_norm"])
                 or stats["grad_norm"] <= 0 or after == self.actor.loaded_digest):
@@ -193,7 +196,8 @@ class AgentTrainer(PPOTrainer):
         training = self.actor.training_record
         if training["lag"] != policy_lag(previous["revision"], training["behavior_revision"]):
             raise ValueError("Behavior revision changed between consumption and update")
-        training["optimizer_finished_ns"] = time.time_ns()
+        training["actor_digest_started_ns"] = started_ns
+        training["actor_digest_finished_ns"] = time.time_ns()
         directory = self.output / "checkpoints" / f"v{revision}"
         rank_info = self.ranks.gather(dict(
             rank=self.ranks.rank, microbatches=training["microbatches"],
@@ -205,28 +209,48 @@ class AgentTrainer(PPOTrainer):
         training["ranks"] = rank_info
         self.ranks.primary(lambda: directory.mkdir(parents=True))
         checkpoint = directory / ("model" if self.full else "adapter")
+        training["checkpoint_started_ns"] = time.time_ns()
         self.actor.save(SaveLoadMeta(str(checkpoint), "hf", with_optim=True, processor=self.processor))
         rng = self.ranks.gather(save_rng(checkpoint, self.ranks.rank))
         rng_digest = rng[0] if self.ranks.world == 1 else rng
+        training["checkpoint_written_ns"] = time.time_ns()
 
         def checkpoint_receipt():
             sync_checkpoint(checkpoint)
-            fingerprints = optimizer_fingerprints(checkpoint)
+            if self.full and self.overlap_checkpoint:
+                with ThreadPoolExecutor(max_workers=1) as reader:
+                    future = reader.submit(full_model_digest, checkpoint)
+                    fingerprints = optimizer_fingerprints(checkpoint, parallel=True)
+                    hf_digest = future.result()
+            else:
+                fingerprints = optimizer_fingerprints(checkpoint)
+                if self.full:
+                    hf_digest = full_model_digest(checkpoint)
             if len(fingerprints) != self.ranks.world + 1:
                 raise RuntimeError("Expected optimizer state on each rank and one shared scheduler")
             record = {**training, "optimizer": stats, "parameter_sha256_before": previous["weight_sha256"],
                       "parameter_sha256_after": after, "source_revision": revision - 1,
+                      "checkpoint_verified_ns": time.time_ns(),
                       "exported_optimizer_sha256": fingerprints, "rng_sha256": rng_digest, "update_steps": 1}
             if self.full:
                 record.update(actor_sha256_before=self.actor.loaded_digest, actor_sha256_after=after,
-                              parameter_sha256_after=full_model_digest(checkpoint), digest_scheme="hf-safetensors-v1")
+                              parameter_sha256_after=hf_digest, digest_scheme="hf-safetensors-v1")
             return record
 
+        if self.full:
+            # Only immutable CPU files are read concurrently with the GPU
+            # broadcast. Failure leaves the previous active pointer untouched.
+            if self.overlap_checkpoint:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending = pool.submit(checkpoint_receipt) if self.ranks.leader else None
+                    self._publish_in_place(meta, revision, lambda: pending.result(), checkpoint)
+            else:
+                record = self.ranks.primary(checkpoint_receipt)
+                self._publish_in_place(meta, revision, lambda: record, checkpoint)
+            self.actor.loaded_digest = after
+            return
         record = self.ranks.primary(checkpoint_receipt)
         self.actor.loaded_digest = after
-        if self.full:
-            self._publish_in_place(meta, revision, record, checkpoint)
-            return
         if not self.ranks.leader:
             # AReaL's disk exporter gathers FSDP tensors on every rank. Only
             # rank zero sends the HTTP request and advances the registry.
@@ -251,7 +275,7 @@ class AgentTrainer(PPOTrainer):
                                      prepare_commit=prepare_commit)
         self.updates.append(self.ranks.broadcast({**record, "publication": publication}))
 
-    def _publish_in_place(self, meta, revision, record, checkpoint):
+    def _publish_in_place(self, meta, revision, receipt, checkpoint):
         """Keep a failed transfer fenced until recovery launches fresh serving processes."""
         marker = self.registry / "updating.json"
 
@@ -270,8 +294,9 @@ class AgentTrainer(PPOTrainer):
         self.actor.set_version(revision)
 
         def commit():
+            record = receipt()
             self.engine.set_version(revision)
-            timing = dict(self.rollout.timings, publish_started_ns=self.rollout.timings["quiesce_started_ns"],
+            timing = dict(self.rollout.timings, publish_started_ns=started, overlap_checkpoint=self.overlap_checkpoint,
                           sync_started_ns=started, sync_finished_ns=finished)
 
             def stage(publication):
@@ -282,10 +307,9 @@ class AgentTrainer(PPOTrainer):
                 self.registry, revision, record["parameter_sha256_after"], old=previous, timing=timing,
                 router=self.router, ports=self.router.services, checkpoint=checkpoint, prepare_commit=stage)
             marker.unlink()
-            return publication
+            return {**record, "publication": publication}
 
-        publication = self.ranks.primary(commit)
-        self.updates.append({**record, "publication": publication})
+        self.updates.append(self.ranks.primary(commit))
 
     def _save_training_state(self, **kwargs):
         if self.ranks.leader and self.updates:
@@ -529,7 +553,8 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                 if hasattr(backend, "bind_capacity"):
                     backend.bind_capacity(workflow.has_capacity)
                 trainer = AgentTrainer(config, actor, rollout, endpoint, registry, args.output, steps, revision,
-                                       history, ranks=ranks, workflow=workflow, transfer=transfer, processor=processor)
+                                       history, ranks=ranks, workflow=workflow, transfer=transfer, processor=processor,
+                                       overlap_checkpoint=opts.get("overlap_checkpoint", False))
                 trainer.replicas = endpoints[1:]
                 trainer.router = args.router
                 if previous.get("rng_sha256"):

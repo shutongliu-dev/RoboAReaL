@@ -35,6 +35,28 @@ def percentiles(values):
             for p in (50, 95, 99)}
 
 
+def stage_timings(row):
+    """Nanosecond intervals on the controller clock. Overlap is deliberate."""
+    p = row["publication"]
+    spans = {}
+    for name, src, begin, end in (
+        ("actor_digest", row, "actor_digest_started_ns", "actor_digest_finished_ns"),
+        ("checkpoint_write", row, "checkpoint_started_ns", "checkpoint_written_ns"),
+        ("checkpoint_verify", row, "checkpoint_written_ns", "checkpoint_verified_ns"),
+        ("drain", p, "quiesce_started_ns", "quiesce_finished_ns"),
+        ("xccl", p, "sync_started_ns", "sync_finished_ns"),
+    ):
+        if begin in src and end in src:
+            if src[end] < src[begin]:
+                raise ValueError(f"Invalid timing for {name}")
+            spans[name] = (src[begin], src[end])
+    if "checkpoint_verify" in spans and "xccl" in spans:
+        a, b = spans["checkpoint_verify"]
+        c, d = spans["xccl"]
+        spans["verification_xccl_overlap"] = (max(a, c), max(max(a, c), min(b, d)))
+    return spans
+
+
 def evidence(root):
     """Summarize the recorded interval, including rejections, failures and restarts.
 
@@ -120,7 +142,10 @@ def evidence(root):
     accumulated = Counter()
     lanes = {}
     world = training.get("actor_world_size", 1)
+    stage_seconds = {}
     for row in updates:
+        for stage, (t0, t1) in stage_timings(row).items():
+            stage_seconds.setdefault(stage, []).append((t1-t0)/1e9)
         ends.append(row["publication"]["routing_committed_ns"])
         accumulated.update(row["masks"])
         ranks = row.get("ranks", [])
@@ -149,6 +174,9 @@ def evidence(root):
         "startup_count": len(list(root.glob("startup-*.json"))),
         "target_updates": training["steps"], "updates": len(updates),
         "actor_world_size": world, "ranks": lanes,
+        "parameterization": config["initial"].get("kind", "lora"),
+        "checkpoint_bytes": artifact_bytes(journal.checkpoints),
+        "stage_s": {key: dict(n=len(values), **percentiles(values)) for key, values in stage_seconds.items()},
         "initial_sha256": config["initial"]["weight_sha256"], "final_sha256": current["weight_sha256"],
         "optimizer_restored": result.get("optimizer_restored"), "rng_restored": result.get("rng_restored"),
         "admissions": len(starts), "completed_groups": len(group_s), "rejections": dict(reasons),

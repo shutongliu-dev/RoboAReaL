@@ -9,18 +9,21 @@ from torch.distributed.tensor import DTensor
 
 from roboareal.trajectory import Turn, group_advantages
 
-def optimizer_fingerprints(path):
+def optimizer_fingerprints(path, *, parallel=False):
     """Fingerprint the scheduler and every FSDP optimizer shard in a checkpoint."""
     path = Path(path)
     files = sorted(path.glob("optim_world_size_*_rank_*.pt"))
     scheduler = path / "lr_scheduler.pt"
     if not files or not scheduler.is_file():
         raise FileNotFoundError(f"Incomplete optimizer/scheduler checkpoint in {path}")
-    fingerprints = {}
-    for file in [scheduler, *files]:
+    def fingerprint(file):
         with file.open("rb") as stream:
-            fingerprints[file.name] = hashlib.file_digest(stream, "sha256").hexdigest()
-    return fingerprints
+            return file.name, hashlib.file_digest(stream, "sha256").hexdigest()
+    if parallel and len(files) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, len(files))) as pool:
+            return dict(pool.map(fingerprint, [scheduler, *files]))
+    return dict(map(fingerprint, [scheduler, *files]))
 
 
 def encode_turn(raw, image_token_id, policy_version):

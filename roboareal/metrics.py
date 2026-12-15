@@ -94,6 +94,7 @@ def evidence(root):
     consumed = {row["group"]: row for row in updates}
     counters, reasons, agents, used_agents, tools = (Counter() for _ in range(5))
     starts, ends, episode_s, group_s = [], [], [], []
+    recoveries, checkpoints, replayed = [], [], 0
     unique, seen = set(), set()
     components = {k: [] for k in ("setup_seconds", "simulator_seconds", "agent_seconds")}
     for path in sorted(journal.groups.glob("*/admission.json")):
@@ -143,6 +144,12 @@ def evidence(root):
                     counters[field] += int(ep[field])
             counters["warm_slots"] += int(ep.get("worker_reused", False))
             metrics = ep.get("metrics", {})
+            for event in metrics.get("continuations", ()):
+                if event["kind"] == "checkpoint":
+                    checkpoints.append(event["elapsed_ns"] / 1e6)
+                elif event["kind"] == "recovered":
+                    recoveries.append(event["elapsed_ns"] / 1e6)
+                    replayed += event["replayed"]
             for name, samples in components.items():
                 if name in ep:
                     samples.append(ep[name])
@@ -223,6 +230,12 @@ def evidence(root):
         "trace_bytes_including_eval": artifact_bytes(root / "policy-traces"),
         "gpu_whole_device": utilization(root.with_suffix(".gpu"), start/1e9, end/1e9),
     }
+    if checkpoints or recoveries:
+        report["simulator_continuations"] = dict(
+            checkpoints=len(checkpoints), checkpoint_ms=percentiles(checkpoints),
+            replacements=len(recoveries), recovery_ms=percentiles(recoveries),
+            replayed_chunks=replayed,
+        )
     if (root / "accuracy.json").is_file():
         report["evaluation"] = read_json(root / "accuracy.json")
     return report

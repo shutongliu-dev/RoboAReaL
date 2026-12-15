@@ -17,6 +17,7 @@ import time
 from typing import Any
 
 from roboareal.backends.publication import store_json
+from roboareal.backends.continuation import Recovery, SimulatorContinuation
 from roboareal.backends.scene_pool import ScenePool
 from roboareal.blackbox import run_external_agent
 from roboareal.inference.episodes import episode_from_calls, scoped_capture, trace_index
@@ -81,7 +82,13 @@ class _Slot:
 
     def prepare(self):
         if self.env is None and hasattr(self.backend.adapter, "environment"):
-            self.env = self.backend.adapter.environment(self.index, self.gpu)
+            project = self.backend.adapter
+            def launch(generation):
+                if generation and hasattr(project, "replacement_environment"):
+                    return project.replacement_environment(self.index, self.gpu, generation)
+                return project.environment(self.index, self.gpu)
+            config = self.backend.recovery
+            self.env = SimulatorContinuation(launch, config) if config else launch(0)
 
     def stop(self):
         if self.env is not None:
@@ -98,6 +105,12 @@ class ExternalRollouts:
         opts = args.backend_options
         module, name = opts["adapter"].split(":")
         self.adapter = getattr(import_module(module), name)(args, opts.get("adapter_options", {}))
+        self.recovery = None
+        if "simulator_recovery" in opts:
+            settings = opts["simulator_recovery"]
+            if not isinstance(settings, dict) or not callable(getattr(self.adapter, "environment", None)):
+                raise ValueError("Provide simulator_recovery settings and an isolated simulator factory")
+            self.recovery = Recovery(**settings)
         self.concurrency = int(opts.get("concurrent_groups", 1))
         replicas = int(opts.get("workers_per_gpu", 1))
         if min(replicas, self.concurrency) < 1:
@@ -150,6 +163,7 @@ class ExternalRollouts:
         finally:
             self.resources.close()
         profile = self.scheduler.profile()
+        profile["scene_pool"] = self.slots.profile()
         if self.resources.services:
             profile["services"] = {key: service.profile() for key, service in self.resources.services.items()}
         if prep is not None:
@@ -195,6 +209,11 @@ class ExternalRollouts:
             episode = Episode(folder, sid, task, gateway)
             stack.enter_context(episode._cleanup)
             if slot.env is not None:
+                if isinstance(slot.env, SimulatorContinuation):
+                    def receipt(record):
+                        episode.metrics.setdefault("continuations", []).append(record)
+                        gateway.trace.append("environment.continuation", session_id=sid, event=record)
+                    stack.enter_context(slot.env.events(receipt))
                 gateway.environments.register("env", lambda: slot.env, borrowed=True)
                 episode.environment_id, episode.observation = gateway.open_environment(
                     "env", "external", seed=None if self.reset_plan else task["seed"], options=task, parent_agent=sid)

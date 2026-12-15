@@ -54,7 +54,7 @@ class SimulatorWorker:
                 line = await self.process.stdout.readline()
             self.received += len(line)+(4 if self.binary else 0)
         if not line:
-            raise OSError(f"Simulator worker returned EOF. See {self.log}")
+            raise ConnectionError(f"Simulator worker returned EOF. See {self.log}")
         response = unpack(line) if self.binary else json.loads(line)
         if "error" in response:
             raise RuntimeError(f"Simulator rejected a request: {response['error']}")

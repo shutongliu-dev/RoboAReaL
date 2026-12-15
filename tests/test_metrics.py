@@ -61,6 +61,18 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result["calls"]["successes"], 1)
         self.assertNotIn("/private", json.dumps(result))
 
+    def test_simulator_redo_excluded_from_committed_step_counts(self):
+        self.row["metrics"]["continuations"] = [
+            dict(kind="checkpoint", elapsed_ns=750000),
+            dict(kind="recovered", elapsed_ns=22500000, replayed=2)]
+        store_json(self.folder / "rollouts.json", self.group)
+        result = evidence(self.root)
+        self.assertEqual(result["calls"]["physics_steps"], 40)
+        summary = result["simulator_continuations"]
+        self.assertEqual(summary["checkpoint_ms"]["p50"], .75)
+        self.assertEqual(summary["recovery_ms"]["p95"], 22.5)
+        self.assertEqual(summary["replayed_chunks"], 2)
+
     def test_rejects_duplicate_and_cross_version_calls(self):
         self.group["episodes"].append(self.row)
         store_json(self.folder / "rollouts.json", self.group)

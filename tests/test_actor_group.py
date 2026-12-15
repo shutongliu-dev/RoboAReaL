@@ -46,6 +46,29 @@ def exercise_peer(rank, rendezvous):
 
 
 class ControllerTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_elastic_attempt_scopes_collective_keys(self):
+        from datetime import timedelta
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import os
+        from torch import distributed as dist
+        from roboareal.trainer.distributed import init_actor_collectives
+
+        shared = dist.HashStore()
+        observed = []
+
+        def initialize(backend, *, timeout, store, rank, world_size):
+            self.assertEqual((backend, rank, world_size), ("nccl", 1, 2))
+            observed.append(store.add("rendezvous", 1))
+
+        context = SimpleNamespace(rendezvous=lambda *a, **kw: iter([(shared, 1, 2)]),
+                                  PrefixStore=dist.PrefixStore, init_process_group=initialize)
+        for launch, attempt in [("a", 0), ("a", 0), ("a", 1), ("b", 1)]:
+            with patch.dict(os.environ, ROBOAREAL_LAUNCH_ID=launch, TORCHELASTIC_RESTART_COUNT=str(attempt)):
+                init_actor_collectives(context, timedelta(seconds=1))
+        self.assertEqual(observed, [1, 2, 1, 1])
+
     def test_standalone_has_no_distributed_dependency(self):
         group = ActorGroup()
         self.assertTrue(group.leader)

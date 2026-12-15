@@ -85,6 +85,23 @@ class RolloutGate:
         self.ranks.primary(resume)
 
 
+def init_actor_collectives(dist, timeout):
+    """Keep old peer addresses out of a restarted process group.
+
+    A torchrun agent may retain its rendezvous store across worker restarts.
+    Gloo and NCCL must never read keys published by the previous attempt.
+    """
+    launch = os.getenv("ROBOAREAL_LAUNCH_ID")
+    if not launch:
+        dist.init_process_group("nccl", timeout=timeout)
+        return
+    attempt = int(os.environ["TORCHELASTIC_RESTART_COUNT"])
+    store, rank, world = next(dist.rendezvous("env://", timeout=timeout))
+    store = dist.PrefixStore(f"roboareal/{launch}/{attempt}/", store)
+    store.set_timeout(timeout)
+    dist.init_process_group("nccl", timeout=timeout, store=store, rank=rank, world_size=world)
+
+
 @contextmanager
 def actor_group(args):
     import torch
@@ -108,7 +125,7 @@ def actor_group(args):
         return
     timeout = timedelta(seconds=max(1800, args.startup_timeout * (1 + len(args.replica_gpus)),
                                     args.episode_timeout * 4))
-    dist.init_process_group("nccl", timeout=timeout)
+    init_actor_collectives(dist, timeout)
     try:
         group = dist.new_group(backend="gloo", timeout=timeout)
         yield ActorGroup(dist.get_rank(), world, group)

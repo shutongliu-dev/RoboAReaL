@@ -8,17 +8,17 @@ requirements and session/state handles; it never inspects tool semantics.
 from __future__ import annotations
 
 from collections import defaultdict
-from contextlib import contextmanager
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field, replace
 import json
+import math
 from pathlib import Path
 import threading
 import time
 from urllib.request import Request, urlopen
 
-from .capabilities import CapabilityError, CapabilityLevel, CapabilityOffer, negotiate_capabilities
+from .capabilities import CapabilityError, CapabilityOffer, negotiate_capabilities
 from .physical_state import PhysicalStateVirtualizer, StateBundle
-from .sessions import SessionManager, SessionError
+from .sessions import SessionManager
 from .states import StateStore
 
 
@@ -98,7 +98,7 @@ class TraceLog:
 class ToolSpec:
     def __init__(self, name, handler, *, kind="generic", resources=None, description="",
                  stateful=False, transport="local", endpoint=None, input_schema=None,
-                 capabilities=None):
+                 capabilities=None, snapshot_state=None, restore_state=None):
         if not name or not callable(handler):
             raise ResourceError("A tool needs a name and callable handler")
         self.name = name
@@ -106,13 +106,22 @@ class ToolSpec:
         self.kind = kind
         self.resources = dict(resources or {kind: 1})
         self.description = description
-        self.stateful = stateful
+        if (snapshot_state is None) != (restore_state is None):
+            raise ResourceError("Stateful tools need both checkpoint callbacks")
+        if snapshot_state is not None and not all(callable(fn) for fn in (snapshot_state, restore_state)):
+            raise ResourceError("Invalid tool checkpoint callbacks")
+        self.snapshot_state = snapshot_state
+        self.restore_state = restore_state
+        self.stateful = stateful or snapshot_state is not None
         self.transport = transport
         self.endpoint = endpoint
         self.input_schema = input_schema or {"type": "object"}
-        self.capabilities = capabilities or CapabilityOffer(
-            level=2 if stateful else 1,
-            features=frozenset({"tool_state"} if stateful else set()))
+        if self.stateful and self.snapshot_state is None:
+            self.capabilities = CapabilityOffer(level=1)
+        else:
+            self.capabilities = capabilities or CapabilityOffer(
+                level=2 if self.stateful else 1,
+                features=frozenset({"tool_state"} if self.stateful else set()))
 
     def descriptor(self):
         return ResourceDescriptor(self.name, self.kind, self.transport, self.endpoint,
@@ -167,13 +176,9 @@ class EnvironmentProxy:
             raise ResourceError(f"Unknown environment profile: {profile}")
         adapter = self.factories[profile]()
         offer = self.capabilities(adapter)
-        contract = getattr(adapter, "contract", None)
-        if callable(contract):
-            contract = contract()
-        contract = contract or {"profile": profile, "transport": "adapter"}
         session = self.sessions.create("environment", owner,
                                        capabilities=offer.to_dict(),
-                                       metadata={"profile": profile, **(metadata or {})})
+                                       metadata={**(metadata or {}), "profile": profile})
         self.adapters[session.session_id] = adapter
         try:
             if seed is not None:
@@ -196,21 +201,21 @@ class EnvironmentProxy:
 
     def reset(self, session_id, seed, options=None):
         _, adapter, lock = self._adapter(session_id, lock=True)
-        with lock:
+        with self.sessions.operation(session_id), lock:
             result = adapter.reset(seed, options or {})
         self.trace.append("environment.reset", session_id=session_id, seed=seed)
         return result
 
     def observe(self, session_id):
         session, adapter, lock = self._adapter(session_id, lock=True)
-        with lock:
+        with self.sessions.operation(session_id), lock:
             result = adapter.observe()
         return result
 
     def step(self, session_id, action):
         session, adapter, lock = self._adapter(session_id, lock=True)
         started = time.time_ns()
-        with lock:
+        with self.sessions.operation(session_id), lock:
             result = adapter.step(action)
         self.trace.append("environment.step", session_id=session_id, started_ns=started,
                           ended_ns=time.time_ns(), action=action,
@@ -222,7 +227,7 @@ class EnvironmentProxy:
         session, adapter = self._adapter(session_id)
         if not hasattr(adapter, "snapshot"):
             raise CapabilityError("Environment adapter does not support snapshot")
-        with self.locks[session_id]:
+        with self.sessions.operation(session_id), self.locks[session_id]:
             state = adapter.snapshot()
         self.trace.append("environment.snapshot", session_id=session_id)
         return state
@@ -231,21 +236,25 @@ class EnvironmentProxy:
         session, adapter = self._adapter(session_id)
         if not hasattr(adapter, "restore"):
             raise CapabilityError("Environment adapter does not support restore")
-        with self.locks[session_id]:
+        with self.sessions.operation(session_id), self.locks[session_id]:
             result = adapter.restore(state)
+            if isinstance(result, dict) and result.get("verified") is False:
+                raise ResourceError("Environment refused to verify restore")
         self.sessions.bind_state(session_id, None)
         self.trace.append("environment.restore", session_id=session_id)
         return result
 
     def close(self, session_id):
         session, adapter = self._adapter(session_id)
-        with self.locks[session_id]:
-            if session.metadata["profile"] not in self.borrowed:
-                adapter.close()
-        self.adapters.pop(session_id, None)
-        self.locks.pop(session_id, None)
-        self.sessions.close(session_id)
-        self.trace.append("environment.close", session_id=session_id)
+        with self.sessions.boundary(session_id), self.locks[session_id]:
+            try:
+                if session.metadata["profile"] not in self.borrowed:
+                    adapter.close()
+            finally:
+                self.adapters.pop(session_id, None)
+                self.locks.pop(session_id, None)
+                self.sessions.close(session_id)
+                self.trace.append("environment.close", session_id=session_id)
 
 
 class ToolProxy:
@@ -263,13 +272,34 @@ class ToolProxy:
     def register_local(self, name, handler, **kwargs):
         return self.register(ToolSpec(name, handler, **kwargs))
 
-    def register_http(self, name, url, *, method="POST", headers=None, **kwargs):
+    def stateful(self):
+        return {name: spec for name, spec in self.tools.items() if spec.stateful}
+
+    def snapshot(self, session_id):
+        state = {}
+        for name, spec in self.stateful().items():
+            if spec.snapshot_state is None:
+                raise CapabilityError(f"Tool {name} has no checkpoint callbacks")
+            state[name] = spec.snapshot_state(session_id)
+        return state
+
+    def check_restore(self, state):
+        tools = self.stateful()
+        if tools.keys() != state.keys() or any(tool.restore_state is None for tool in tools.values()):
+            raise CapabilityError("Destination stateful tools do not match checkpoint")
+
+    def restore(self, session_id, state):
+        self.check_restore(state)
+        for name, value in state.items():
+            self.tools[name].restore_state(session_id, value)
+
+    def register_http(self, name, url, *, method="POST", headers=None, timeout=120, **kwargs):
         def call(args, *, context=None):
             body = json.dumps(args).encode("utf-8")
             request = Request(url, data=body if method == "POST" else None,
                               headers={"Content-Type": "application/json", **(headers or {})},
                               method=method)
-            with urlopen(request, timeout=kwargs.pop("timeout", 120)) as response:
+            with urlopen(request, timeout=timeout) as response:
                 return json.load(response)
         return self.register(ToolSpec(name, call, transport="http", endpoint=url, **kwargs))
 
@@ -285,8 +315,10 @@ class ToolProxy:
     def call(self, name, args, *, session_id=None, deadline_s=None, metadata=None):
         if name not in self.tools:
             raise ResourceError(f"Unknown tool: {name}")
-        if session_id is not None:
-            self.sessions.require_open(session_id)
+        with self.sessions.operation(session_id):
+            return self._invoke(name, args, session_id, metadata)
+
+    def _invoke(self, name, args, session_id, metadata):
         tool = self.tools[name]
         started = time.time_ns()
         try:
@@ -364,6 +396,7 @@ class ResourceGateway:
         self._direct_tool_call = self.tools.call
 
     def close(self):
+        self.sessions.drain(timeout=120)
         for session_id in list(self.environments.adapters):
             self.environments.close(session_id)
         if self._scheduler_thread is not None and self._scheduler_loop is not None:
@@ -380,27 +413,42 @@ class ResourceGateway:
 
     def open_environment(self, profile, owner, *, seed=None, options=None, metadata=None,
                          parent_agent=None):
+        if parent_agent is not None:
+            parent = self.sessions.require_open(parent_agent)
+            if parent.kind != "agent" or parent.owner != owner:
+                raise ResourceError("An environment must belong to its agent")
         session, observation = self.environments.open(profile, owner, seed=seed, options=options,
                                                       metadata=metadata)
         if parent_agent is not None:
-            parent = self.sessions.require_open(parent_agent)
-            self.sessions.update(session.session_id, metadata={**session.metadata,
-                                                               "agent_session": parent_agent})
-            parent.children.append(session.session_id)
-            self.sessions.update(parent_agent, metadata={**parent.metadata,
-                                                         "environment_session": session.session_id})
+            try:
+                self.assign_environment(parent_agent, session.session_id)
+            except BaseException:
+                self.environments.close(session.session_id)
+                raise
         return session.session_id, observation
 
     def assign_environment(self, agent_session_id, environment_session_id):
-        self.sessions.require_open(agent_session_id)
-        self.sessions.require_open(environment_session_id)
-        self.sessions.update(agent_session_id, metadata={**self.sessions.get(agent_session_id).metadata,
-                                                        "environment_session": environment_session_id})
+        with self.sessions.lock:
+            agent = self.sessions.require_open(agent_session_id)
+            env = self.sessions.require_open(environment_session_id)
+            if agent.kind != "agent" or env.kind != "environment" or env.owner != agent.owner:
+                raise ResourceError("Invalid environment binding")
+            existing = agent.metadata.get("environment_session")
+            if existing and existing != environment_session_id and existing in self.environments.adapters:
+                raise ResourceError("Agent already has an environment")
+            if env.metadata.get("agent_session") not in (None, agent_session_id):
+                raise ResourceError("Environment already belongs to another agent")
+            if environment_session_id not in agent.children:
+                agent.children.append(environment_session_id)
+            self.sessions.update(environment_session_id, metadata={**env.metadata, "agent_session": agent_session_id})
+            self.sessions.update(agent_session_id, metadata={**agent.metadata,
+                                                           "environment_session": environment_session_id})
         self.trace.append("session.bind", session_id=agent_session_id,
                           environment_session=environment_session_id)
         return agent_session_id
 
     def call_tool(self, name, args, *, session_id=None, state_key=None, **kwargs):
+        timeout = kwargs.pop("timeout", kwargs.get("deadline_s") or 120)
         if self._scheduler is None:
             return self.tools.call(name, args, session_id=session_id, **kwargs)
         if name not in self.tools.tools:
@@ -423,12 +471,31 @@ class ResourceGateway:
                 # dependency. Retain timings, release the result (often RGB).
                 self._scheduler.tasks.pop(task.get_name(), None)
                 self._scheduler.done.pop(task.get_name(), None)
-        return asyncio.run_coroutine_threadsafe(job(), self._scheduler_loop).result(timeout=kwargs.get("timeout", 120))
+        # Keep the lease until the job actually finishes, even if the client
+        # stops waiting. A timeout cannot revoke an already issued robot action.
+        lease = self.sessions.operation(session_id)
+        lease.__enter__()
+        async def release_after_execution():
+            try:
+                return await job()
+            finally:
+                lease.__exit__(None, None, None)
+        pending = release_after_execution()
+        try:
+            future = asyncio.run_coroutine_threadsafe(pending, self._scheduler_loop)
+        except BaseException:
+            pending.close()
+            lease.__exit__(None, None, None)
+            raise
+        return future.result(timeout=timeout)
 
     def reward(self, session_id, value, *, interaction_id=None, breakdown=None):
-        session = self.sessions.require_open(session_id)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ResourceError("Reward must be numeric")
+        with self.sessions.operation(session_id), self.sessions.lock:
+            return self._reward(session_id, value, interaction_id, breakdown)
+
+    def _reward(self, session_id, value, interaction_id, breakdown):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ResourceError("Reward must be finite and numeric")
         record = {"session_id": session_id, "value": float(value), "interaction_id": interaction_id,
                   "breakdown": dict(breakdown or {}), "seq": len(self.rewards[session_id]),
                   "time_ns": self._clock()}
@@ -439,7 +506,11 @@ class ResourceGateway:
 
     def finalize_session(self, session_id):
         """Quiesce, return reward summary and close the agent session."""
-        session = self.sessions.require_open(session_id)
+        with self.sessions.boundary(session_id) as session:
+            return self._finalize(session)
+
+    def _finalize(self, session):
+        session_id = session.session_id
         rewards = list(self.rewards.get(session_id, []))
         total = sum(row["value"] for row in rewards)
         # Close dependent environment sessions that were bound to this agent.
@@ -449,7 +520,12 @@ class ResourceGateway:
         for child in list(session.children):
             child_session = self.sessions.sessions.get(child)
             if child_session and child_session.status not in ("closed", "failed"):
-                self.environments.close(child) if child in self.environments.adapters else self.sessions.close(child)
+                if child_session.kind == "agent":
+                    self.finalize_session(child)
+                elif child in self.environments.adapters:
+                    self.environments.close(child)
+                else:
+                    self.sessions.close(child)
         self.sessions.close(session_id)
         self.trace.append("session.finalize", session_id=session_id, reward=total)
         return {"session_id": session_id, "reward": total, "rewards": rewards}
@@ -471,76 +547,136 @@ class ResourceGateway:
             env = CapabilityOffer.from_dict(self.sessions.get(environment_session).capabilities)
         tools = {name: spec.capabilities for name, spec in self.tools.tools.items()}
         return negotiate_capabilities(offer, env, tools, requested_level=requested_level,
-                                      stateful_tools=stateful_tools)
+                                      stateful_tools=set(stateful_tools) | set(self.tools.stateful()))
+
+    @staticmethod
+    def _check_environment(env):
+        offer = CapabilityOffer.from_dict(env.capabilities)
+        if offer.level < 2 or not {"snapshot", "restore"} <= offer.features:
+            raise CapabilityError("Environment does not offer verified checkpoints")
 
     def snapshot(self, session_id, *, agent_context=None, controller_state=None,
-                 rng=None, tool_state=None, observations=None, complete=False):
-        session = self.sessions.require_open(session_id)
+                 rng=None, tool_state=None, observations=None, complete=False, pending_ops=None):
+        with self.sessions.boundary(session_id) as session:
+            env_id = session.metadata.get("environment_session")
+            if not env_id:
+                raise ResourceError("Agent session has no bound environment to snapshot")
+            env = self.sessions.require_open(env_id)
+            profile = env.metadata["profile"]
+            if complete:
+                self._check_environment(env)
+            policy = session.policy or {}
+            contract = getattr(self.environments.adapters[env_id], "contract", None)
+            if callable(contract):
+                contract = contract()
+            metadata = dict(complete_requested=bool(complete), profile=profile, owner=session.owner,
+                            weight_sha256=policy.get("weight_sha256"),
+                            tool_snapshots=self.tools.snapshot(session_id) if complete else {},
+                            rewards=list(self.rewards.get(session_id, [])))
+            bundle = StateBundle(session_id=session_id, contract=contract or {"profile": profile},
+                                 environment=self.environments.snapshot(env_id), agent_context=agent_context,
+                                 tool_state=tool_state or {}, controller_state=controller_state,
+                                 rng=rng or {}, observations=list(observations or []),
+                                 pending_ops=list(pending_ops or []), policy_revision=policy.get("revision"),
+                                 trajectory_ref=session_id, metadata=metadata, parent=session.state_key)
+            handle = self.virtualizer.save(bundle, complete=complete)
+            self.sessions.bind_state(session_id, handle.key)
+            self.trace.append("state.snapshot", session_id=session_id, state_key=handle.key,
+                              parent=bundle.parent, complete=bool(complete))
+            return handle
+
+    def _admit(self, session, key, complete):
+        if not self.virtualizer.store.allowed(key):
+            raise CapabilityError("Checkpoint was quarantined")
+        bundle = self.virtualizer.load(key)
+        meta = bundle.metadata
+        if bundle.session_id != session.session_id or meta.get("owner") != session.owner:
+            raise CapabilityError("Checkpoint belongs to another session or owner")
+        policy = session.policy or {}
+        if (policy.get("revision"), policy.get("weight_sha256")) != (bundle.policy_revision, meta.get("weight_sha256")):
+            raise CapabilityError("Checkpoint behavior policy differs from the admitted policy")
+        if complete and not meta.get("complete_requested"):
+            raise CapabilityError("Cannot restore an incomplete agent checkpoint")
+        bundle.validate(complete=complete)
+        self.tools.check_restore(meta.get("tool_snapshots", {}))
+        return bundle
+
+    def _materialize(self, session, bundle, complete):
+        profile = bundle.metadata["profile"]
         env_id = session.metadata.get("environment_session")
-        if not env_id:
-            raise ResourceError("Agent session has no bound environment to snapshot")
-        env_session = self.sessions.get(env_id)
-        environment_state = self.environments.snapshot(env_id)
-        offer = CapabilityOffer.from_dict(env_session.capabilities)
-        bundle = StateBundle(session_id=session_id,
-                             contract=getattr(self.environments.adapters[env_id], "contract", {"session": env_id}),
-                             environment=environment_state, agent_context=agent_context,
-                             tool_state=tool_state or {}, controller_state=controller_state,
-                             rng=rng or {}, observations=list(observations or []),
-                             pending_ops=[],
-                             policy_revision=(session.policy or {}).get("revision"),
-                             trajectory_ref=str(self.trace.path) if self.trace.path else None,
-                             metadata={"complete_requested": bool(complete)})
-        handle = self.virtualizer.save(bundle, complete=complete)
-        self.sessions.bind_state(session_id, handle.key)
-        self.trace.append("state.snapshot", session_id=session_id, state_key=handle.key,
-                          complete=bool(complete))
-        return handle
+        allocated = env_id not in self.environments.adapters
+        if allocated:
+            env_id, _ = self.open_environment(profile, session.owner, parent_agent=session.session_id)
+        env = self.sessions.require_open(env_id)
+        try:
+            if profile != env.metadata["profile"]:
+                raise CapabilityError("Destination environment profile does not match checkpoint")
+            if complete:
+                self._check_environment(env)
+        except BaseException:
+            if allocated:
+                self.environments.close(env_id)
+            raise
+        try:
+            self.environments.restore(env_id, bundle.environment)
+            adapter = self.environments.adapters[env_id]
+            contract = getattr(adapter, "contract", None)
+            if callable(contract):
+                contract = contract()
+            if contract and contract != bundle.contract:
+                raise CapabilityError("Restored environment contract changed")
+            self.tools.restore(session.session_id, bundle.metadata.get("tool_snapshots", {}))
+        except BaseException:
+            # Do not let a half-restored controller or tool issue another command.
+            self.environments.close(env_id)
+            self.sessions.fail(session.session_id)
+            raise
+        return env_id
 
     def restore(self, session_id, key, *, require_complete=True):
-        bundle = self.virtualizer.load(key)
-        session = self.sessions.require_open(session_id)
-        if session.metadata.get("environment_session") is None:
-            existing = list(self.environments.adapters)
-            profile = next((p for p in self.environments.factories), None)
-            if profile is None:
-                raise ResourceError("No environment factory registered for restore")
-            env_session, _ = self.environments.open(profile, session.owner, seed=None,
-                                                    metadata={"agent_session": session_id})
-            self.sessions.update(session_id, metadata={**session.metadata,
-                                                       "environment_session": env_session.session_id})
-            env_id = env_session.session_id
-        else:
-            env_id = session.metadata["environment_session"]
-        if require_complete and (not bundle.controller_state or not bundle.agent_context):
-            raise CapabilityError("Cannot restore a Level 2 session without complete agent state")
-        self.environments.restore(env_id, bundle.environment)
-        self.sessions.bind_state(session_id, key)
-        self.trace.append("state.restore", session_id=session_id, state_key=key)
-        return bundle
+        """Return the agent-owned layers for the caller to rehydrate before continuing."""
+        with self.sessions.boundary(session_id) as session:
+            bundle = self._admit(session, key, require_complete)
+            self._materialize(session, bundle, require_complete)
+            self.rewards[session_id] = list(bundle.metadata.get("rewards", []))
+            self.sessions.bind_state(session_id, key)
+            self.trace.append("state.restore", session_id=session_id, state_key=key)
+            return bundle
 
     def fork(self, parent_session_id, new_session_id, *, owner=None, agent_context=None,
              controller_state=None, rng=None, tool_state=None, complete=False):
-        parent = self.sessions.require_open(parent_session_id)
-        env_id = parent.metadata.get("environment_session")
-        if not env_id:
-            raise ResourceError("Parent session has no bound environment")
-        profile = self.sessions.get(env_id).metadata.get("profile")
-        parent_bundle = self.virtualizer.load(parent.state_key) if parent.state_key else None
-        if parent_bundle is None:
-            raise CapabilityError("Parent session has no checkpointable state")
-        new_env_id, _ = self.open_environment(profile, owner or parent.owner, seed=None)
-        self.environments.restore(new_env_id, parent_bundle.environment)
-        obs = self.environments.observe(new_env_id)
-        child = self.open_agent_session(owner or parent.owner, session_id=new_session_id,
-                                        policy=parent.policy, parent=parent_session_id,
-                                        capabilities=dict(parent.capabilities))
-        self.assign_environment(child.session_id, new_env_id)
-        self.sessions.bind_state(child.session_id, parent.state_key)
-        self.trace.append("state.fork", session_id=child.session_id, parent_session=parent_session_id)
-        if complete:
-            self.snapshot(child.session_id, agent_context=agent_context or parent_bundle.agent_context,
-                          controller_state=controller_state or parent_bundle.controller_state,
-                          rng=rng or parent_bundle.rng, tool_state=tool_state or parent_bundle.tool_state,
-                          complete=True)
-        return child, obs
+        with self.sessions.boundary(parent_session_id) as parent:
+            if not parent.state_key:
+                raise CapabilityError("Parent session has no checkpointable state")
+            if not new_session_id:
+                raise ResourceError("A fork requires a unique destination session")
+            if owner is not None and owner != parent.owner:
+                raise CapabilityError("A fork cannot change the session owner")
+            with self.virtualizer.store.pin(parent.state_key):
+                source = self._admit(parent, parent.state_key, complete)
+                # Start a separate credit interval. Never charge the inherited
+                # prefix a second time, and preserve its observation history.
+                bundle = replace(source, session_id=new_session_id, parent=parent.state_key,
+                                 trajectory_ref=new_session_id, metadata={**source.metadata, "rewards": []})
+                for field_name, value in (("rng", rng), ("agent_context", agent_context),
+                                          ("controller_state", controller_state), ("tool_state", tool_state)):
+                    if value is not None:
+                        setattr(bundle, field_name, value)
+                bundle.validate(complete=complete)
+                child = self.open_agent_session(parent.owner, session_id=new_session_id, policy=parent.policy,
+                                                parent=parent_session_id, capabilities=parent.capabilities)
+                try:
+                    with self.sessions.boundary(new_session_id):
+                        env_id = self._materialize(child, bundle, complete)
+                        observation = self.environments.observe(env_id)
+                        handle = self.virtualizer.save(bundle, complete=complete)
+                        self.sessions.bind_state(new_session_id, handle.key)
+                except BaseException:
+                    env_id = child.metadata.get("environment_session")
+                    if env_id in self.environments.adapters:
+                        self.environments.close(env_id)
+                    self.sessions.fail(child.session_id)
+                    raise
+                self.trace.append("state.fork", session_id=new_session_id, parent_session=parent_session_id,
+                                  state_key=handle.key, parent=parent.state_key)
+                return child, observation

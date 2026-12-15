@@ -6,6 +6,8 @@ do not contain prompt, planning or tool semantics.
 """
 from __future__ import annotations
 
+from collections import Counter
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 import json
 import os
@@ -50,7 +52,10 @@ class SessionManager:
     def __init__(self, root=None):
         self.root = Path(root) if root is not None else None
         self.lock = threading.RLock()
+        self._idle = threading.Condition(self.lock)
         self.sessions: dict[str, Session] = {}
+        self._active = Counter()
+        self._exclusive = {}
         self.recovered = False
         if self.root is not None and (self.root / "sessions.json").exists():
             self._load()
@@ -87,7 +92,8 @@ class SessionManager:
             session_id = session_id or self._new_id(kind)
             if session_id in self.sessions:
                 raise SessionError(f"Duplicate session: {session_id}")
-            session = Session(session_id=session_id, kind=kind, owner=owner, policy=policy,
+            session = Session(session_id=session_id, kind=kind, owner=owner,
+                              policy=dict(policy) if policy is not None else None,
                               state_key=state_key, capabilities=dict(capabilities or {}),
                               parent=parent, metadata=dict(metadata or {}))
             self.sessions[session_id] = session
@@ -115,6 +121,52 @@ class SessionManager:
         with self.lock:
             return self._require_open(session_id)
 
+    @contextmanager
+    def operation(self, session_id):
+        """Keep a fence through queuing, execution and completion of side effects."""
+        if session_id is None:
+            yield
+            return
+        with self.lock:
+            session = self._require_open(session_id)
+            ids = {session_id}
+            if session.kind == "environment" and session.metadata.get("agent_session"):
+                ids.add(session.metadata["agent_session"])
+            for sid in ids:
+                current = self._require_open(sid)
+                if current.status != "open" or self._exclusive.get(sid, threading.get_ident()) != threading.get_ident():
+                    raise SessionError(f"Session {sid} is at a decision boundary")
+            self._active.update(ids)
+        try:
+            yield
+        finally:
+            with self.lock:
+                for sid in ids:
+                    self._active[sid] -= 1
+                    if not self._active[sid]:
+                        del self._active[sid]
+                self._idle.notify_all()
+
+    def drain(self, timeout):
+        with self._idle:
+            if not self._idle.wait_for(lambda: not self._active and not self._exclusive, timeout):
+                raise TimeoutError("Timed out waiting for active session operations to finish")
+
+    @contextmanager
+    def boundary(self, session_id):
+        """Take an exclusive, fail-fast decision boundary without blocking other agents."""
+        with self.lock:
+            session = self._require_open(session_id)
+            if self._active[session_id] or session_id in self._exclusive:
+                raise SessionError(f"Session {session_id} has pending operations")
+            self._exclusive[session_id] = threading.get_ident()
+        try:
+            yield session
+        finally:
+            with self.lock:
+                del self._exclusive[session_id]
+                self._idle.notify_all()
+
     def update(self, session_id, **fields):
         allowed = {"status", "policy", "state_key", "capabilities", "metadata", "heartbeat_ns",
                    "generation", "closed_ns"}
@@ -123,6 +175,8 @@ class SessionManager:
             raise SessionError(f"Unsupported session fields: {sorted(unknown)}")
         with self.lock:
             session = self.get(session_id)
+            if "policy" in fields and session.policy is not None and session.policy != fields["policy"]:
+                raise SessionError("A session cannot switch behavior policy")
             if "status" in fields and fields["status"] not in STATUSES:
                 raise SessionError(f"Unknown session status: {fields['status']}")
             for key, value in fields.items():
@@ -150,6 +204,8 @@ class SessionManager:
             session = self.get(session_id)
             if session.status == "closed":
                 return session
+            if self._active[session_id]:
+                raise SessionError(f"Session {session_id} has pending operations")
             for child in session.children:
                 child_session = self.sessions.get(child)
                 if child_session is not None and child_session.status not in ("closed", "failed"):

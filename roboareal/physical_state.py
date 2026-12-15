@@ -35,8 +35,13 @@ class StateBundle:
             raise ValueError("StateBundle needs a session and environment contract")
         if not isinstance(self.environment, dict):
             raise ValueError("environment state must be a mapping")
-        if self.environment.get("terminal"):
+        physical = self.environment.get("physical")
+        if self.environment.get("terminal") or (isinstance(physical, dict) and physical.get("terminal")):
             raise ValueError("Cannot virtualize after a terminal physical transition")
+        if self.policy_revision is not None and (type(self.policy_revision) is not int or self.policy_revision < 0):
+            raise ValueError("A policy revision must be a nonnegative integer")
+        if self.environment.get("contract", self.contract) != self.contract:
+            raise ValueError("Physical environment contract differs from the bundle")
         if self.pending_ops:
             raise ValueError("StateBundle requires a quiescent boundary without pending operations")
         if self.tool_state.get("pending"):

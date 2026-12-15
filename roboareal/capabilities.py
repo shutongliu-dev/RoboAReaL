@@ -165,12 +165,9 @@ def negotiate_capabilities(agent=None, environment=None, tools=None, *,
         if not ({"rng"} <= (agent.features | environment.features)):
             level2 = False
             reasons.append("RNG state is not included")
-        if not ({"tool_state"} <= (agent.features | environment.features)
-                or not (set(stateful_tools) - {"stateless"})):
-            level2 = False
-            reasons.append("stateful tool state is not serializable")
-        for name, offer in tool_map.items():
-            if name in set(stateful_tools) and (offer.level < 2 or "tool_state" not in offer.features):
+        for name in sorted(set(stateful_tools) - {"stateless"}):
+            offer = tool_map.get(name)
+            if offer is None or offer.level < 2 or "tool_state" not in offer.features:
                 level2 = False
                 reasons.append(f"tool {name} is not checkpointable")
         if not ({"pending_ops"} <= (agent.features | environment.features)):
@@ -186,6 +183,8 @@ def negotiate_capabilities(agent=None, environment=None, tools=None, *,
         ):
             if feature in (agent.features | environment.features):
                 optimizations.append(optimization)
+    if level == 2 and "fork" in optimizations and environment.metadata.get("strategy") != "verified_replay":
+        optimizations.append("prefix-reuse")
     # Deduplicate while preserving readability.
     optimizations = tuple(dict.fromkeys(optimizations))
     if requested_level >= 2 and level < 2:

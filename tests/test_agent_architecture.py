@@ -14,7 +14,7 @@ from roboareal.capabilities import (CapabilityLevel, CapabilityOffer,
 from roboareal.inference.router import ReplicaPool, StalePolicyError
 from roboareal.physical_state import PhysicalStateVirtualizer, StateBundle
 from roboareal.resource_http import serve_gateway
-from roboareal.resource_plane import ResourceGateway, ToolSpec
+from roboareal.resource_plane import ResourceGateway
 from roboareal.scheduling import (BackpressureError, DynamicBatcher,
                                   PhysicalAwareScheduler)
 from roboareal.sessions import SessionError, SessionManager
@@ -92,7 +92,7 @@ class SessionTests(unittest.TestCase):
     def test_ownership_lineage_persistence_and_recovery(self):
         with TemporaryDirectory() as tmp:
             manager = SessionManager(Path(tmp) / "sessions")
-            agent = manager.create("agent", "alice", session_id="ag-1",
+            manager.create("agent", "alice", session_id="ag-1",
                                    policy={"weight_sha256": "a" * 64, "revision": 1})
             env = manager.create("environment", "alice", parent="ag-1")
             manager.bind_state("ag-1", "state-key")
@@ -105,7 +105,7 @@ class SessionTests(unittest.TestCase):
             reloaded = SessionManager(Path(tmp) / "sessions")
             self.assertTrue(reloaded.recovered)
             self.assertEqual(reloaded.get("ag-1").status, "closed")
-            bare = reloaded.create("agent", "bob", session_id="ag-2")
+            reloaded.create("agent", "bob", session_id="ag-2")
             reloaded.update("ag-2", heartbeat_ns=1)
             self.assertEqual(reloaded.recover_stale(timeout_s=0.001), ["ag-2"])
             self.assertEqual(reloaded.get("ag-2").status, "recovering")
@@ -150,6 +150,115 @@ class ResourceGatewayTests(unittest.TestCase):
         gw.tools.register_local("echo", lambda args, context: {"echo": args["x"]},
                                 kind="motion", resources={"motion": 1})
         return gw
+
+    def test_inflight_robot_command_blocks_snapshot_even_after_a_client_timeout(self):
+        with TemporaryDirectory() as tmp:
+            gw = self._gateway(Path(tmp))
+            gw.open_agent_session("alice", session_id="job")
+            gw.open_environment("fake", "alice", seed=5, parent_agent="job")
+            entered, release = threading.Event(), threading.Event()
+
+            def slow(args, context):
+                entered.set()
+                self.assertTrue(release.wait(5))
+
+            gw.attach_scheduler({"motion": 1})
+            gw.tools.register_local("slow", slow, kind="motion")
+            try:
+                with self.assertRaises(TimeoutError):
+                    gw.call_tool("slow", {}, session_id="job", timeout=.05)
+                self.assertTrue(entered.wait(2))
+                for run in (gw.snapshot, gw.finalize_session):
+                    with self.assertRaisesRegex(SessionError, "pending operations"):
+                        run("job")
+                release.set()
+                gw.sessions.drain(2)
+                self.assertIsNotNone(gw.snapshot("job").key)
+                with self.assertRaisesRegex(ValueError, "pending operations"):
+                    gw.snapshot("job", pending_ops=["remote-planner"])
+            finally:
+                release.set()
+                gw.close()
+
+    def test_recursive_fork_restores_tool_history_and_does_not_duplicate_prefix_rewards(self):
+        with TemporaryDirectory() as tmp:
+            gw = self._gateway(Path(tmp))
+            policy = {"revision": 2, "weight_sha256": "a"*64}
+            gw.open_agent_session("alice", session_id="root", policy=policy)
+            env, _ = gw.open_environment("fake", "alice", seed=3, parent_agent="root")
+            tools = {"root": 1}
+            gw.tools.register_local("cursor", lambda args, context: None, snapshot_state=tools.__getitem__,
+                                    restore_state=tools.__setitem__)
+            gw.reward("root", .5)
+            args = dict(agent_context={"memory": [2]}, controller_state={"step": 3},
+                        tool_state={"pending": []}, observations=["rgb"], rng={"seed": 3}, complete=True)
+            k = gw.snapshot("root", **args).key
+            tools["root"] = 9
+            gw.reward("root", 4)
+            gw.environments.step(env, {"delta": 7})
+            gw.restore("root", k)
+            self.assertEqual(tools["root"], 1)
+            self.assertEqual(gw.environments.observe(env)["value"], 3)
+            c, obs = gw.fork("root", "new", rng={"seed": 10}, complete=True)
+            self.assertEqual(obs["value"], 3)
+            saved = gw.virtualizer.load(c.state_key)
+            self.assertEqual((saved.parent, saved.observations, saved.rng), (k, ["rgb"], {"seed": 10}))
+            self.assertEqual(gw.trajectory("new")["rewards"], [])
+            with self.assertRaisesRegex(ValueError, "another session"):
+                gw.restore("new", k)
+            old = c.state_key
+            tools["new"] = 3
+            gw.snapshot("new", **args)
+            grandchild, _ = gw.fork("new", "leaf", complete=True)
+            self.assertEqual(tools, {"root": 1, "new": 3, "leaf": 3})
+            self.assertEqual(gw.virtualizer.load(c.state_key).parent, old)
+            self.assertEqual(gw.virtualizer.load(grandchild.state_key).parent, c.state_key)
+            self.assertEqual(gw.finalize_session("root")["reward"], .5)
+            self.assertEqual(gw.environments.adapters, {})
+            gw.close()
+
+    def test_migration_requires_same_owner_policy_and_environment_profile(self):
+        with TemporaryDirectory() as tmp:
+            source = self._gateway(Path(tmp)/"a")
+            policy = {"revision": 9, "weight_sha256": "a"*64}
+            source.open_agent_session("owner", session_id="sid", policy=policy)
+            source.open_environment("fake", "owner", seed=12, parent_agent="sid")
+            key = source.snapshot("sid", agent_context=[1], controller_state={"step": 1},
+                                  rng={"seed": 12}, tool_state={"pending": []}, complete=True).key
+            transfer = source.virtualizer.migrate_export(key)
+            for attempt, (user, weight) in enumerate([("another", "a"), ("owner", "b"), ("owner", "a")]):
+                other = ResourceGateway(Path(tmp)/f"b-{attempt}")
+                other.environments.register("unrelated", lambda: self.fail("wrong profile"))
+                other.environments.register("fake", FakeEnv)
+                other.virtualizer.migrate_ingest(key, transfer)
+                other.open_agent_session(user, session_id="sid", policy=dict(policy, weight_sha256=weight*64))
+                if attempt != 2:
+                    with self.assertRaisesRegex(ValueError, "owner|behavior policy"):
+                        other.restore("sid", key)
+                    self.assertFalse(other.environments.adapters)
+                else:
+                    self.assertEqual(other.restore("sid", key).environment, {"value": 12})
+                    with self.assertRaisesRegex(SessionError, "switch"):
+                        other.sessions.bind_policy("sid", dict(policy, revision=10))
+                    other.virtualizer.store.quarantine(key, "invalid solver state")
+                    with self.assertRaisesRegex(ValueError, "quarantined"):
+                        other.fork("sid", "second")
+                other.close()
+            source.close()
+
+    def test_unknown_tool_state_is_not_checkpointable(self):
+        with TemporaryDirectory() as tmp:
+            gw = self._gateway(Path(tmp))
+            gw.open_agent_session("owner", session_id="ag")
+            env, _ = gw.open_environment("fake", "owner", seed=1, parent_agent="ag")
+            gw.tools.register_local("plan", lambda args, context: None, stateful=True)
+            agent = CapabilityOffer(2, frozenset({"agent_context"}))
+            self.assertEqual(gw.negotiate(agent, environment_session=env).level, 1)
+            with self.assertRaisesRegex(ValueError, "no checkpoint callbacks"):
+                gw.snapshot("ag", complete=True)
+            with self.assertRaisesRegex(ValueError, "finite"):
+                gw.reward("ag", float("nan"))
+            gw.close()
 
     def test_proxy_lifecycle_tool_reward_snapshot_restore_fork(self):
         with TemporaryDirectory() as tmp:
@@ -200,6 +309,13 @@ class ResourceGatewayTests(unittest.TestCase):
                 env = call("POST", "/v1/sessions/ag-http/environment/open",
                            {"profile": "fake", "seed": 4})
                 self.assertEqual(env["observation"]["value"], 4)
+                endpoint = "/v1/sessions/ag-http/state/"
+                payload = dict(agent_context={"x": 4}, controller_state={"turn": 2}, tool_state={"pending": []},
+                               rng={"seed": 3}, observations=["img"], complete=True)
+                saved = call("POST", endpoint + "snapshot", payload)["handle"]
+                self.assertEqual(call("POST", endpoint + "restore", saved)["observations"], ["img"])
+                forked = call("POST", endpoint + "fork", {"session_id": "child"})
+                self.assertEqual(forked["observation"]["value"], 4)
                 call("POST", "/v1/sessions/ag-http/reward", {"value": 0.5})
                 imported = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
                 self.assertEqual(imported["result"]["tools"][0]["name"], "echo")
@@ -343,7 +459,6 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
 @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
 class RecorderFenceTests(unittest.TestCase):
     def test_stale_full_alias_and_updating_marker_are_rejected(self):
-        import torch
         from types import SimpleNamespace as NS
         from roboareal.inference.recorder import install
 

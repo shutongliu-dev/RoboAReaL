@@ -89,9 +89,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 if op == "open":
                     env_id, observation = gateway.open_environment(
                         body["profile"], body.get("owner", gateway.sessions.get(sid).owner),
-                        seed=body.get("seed"), metadata=body.get("metadata"), parent_agent=sid)
-                    gateway.sessions.update(sid, metadata={**gateway.sessions.get(sid).metadata,
-                                                           "environment_session": env_id})
+                        seed=body.get("seed"), options=body.get("options"),
+                        metadata=body.get("metadata"), parent_agent=sid)
                     return {"environment_session": env_id, "observation": observation}
                 if op == "reset":
                     return gateway.environments.reset(env_id, body["seed"], body.get("options"))
@@ -110,11 +109,19 @@ class GatewayHandler(BaseHTTPRequestHandler):
                                           controller_state=body.get("controller_state"),
                                           rng=body.get("rng"), tool_state=body.get("tool_state"),
                                           observations=body.get("observations"),
+                                          pending_ops=body.get("pending_ops"),
                                           complete=bool(body.get("complete", False)))
                 return {"handle": handle.to_dict()}
-            if method == "POST" and action[:2] == ["state", "restore"]:
+            if method == "POST" and action == ["state", "restore"]:
                 bundle = gateway.restore(sid, body["key"], require_complete=bool(body.get("require_complete", True)))
-                return {"restored": bundle.session_id}
+                return {"restored": bundle.session_id, "agent_context": bundle.agent_context,
+                        "tool_state": bundle.tool_state, "controller_state": bundle.controller_state,
+                        "observations": bundle.observations, "rng": bundle.rng,
+                        "policy_revision": bundle.policy_revision}
+            if method == "POST" and action == ["state", "fork"]:
+                child, obs = gateway.fork(sid, body["session_id"], rng=body.get("rng"),
+                                          complete=bool(body.get("complete", True)))
+                return {"session": child.to_dict(), "observation": obs}
         if method == "POST" and parts[:2] == ["v1", "tools"]:
             if parts[2:] == ["call"]:
                 name = body["name"]

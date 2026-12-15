@@ -80,6 +80,19 @@ class JournalTests(unittest.TestCase):
             store_json(self.journal.groups / f"{group:04d}" / f"{file}.json", {"accepted": False})
         self.assertEqual(self.journal.backlog(set(), 5, 1), ([3], 4))
 
+    def test_retired_model_can_only_supply_finished_groups(self):
+        self.admit(0, self.initial)
+        self.admit(1, self.initial, ready=True)
+        v6 = self.stage(6, self.initial, 2)
+        self.commit(v6)
+        self.admit(3, v6)
+        marker = self.journal.registry / "updating.json"
+        store_json(marker, {"target_revision": 7})
+        self.journal.recover(self.config)
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.journal.backlog(set(), 6, 1, resident_only=True), ([1, 3], 4))
+        self.assertTrue((self.journal.groups / "0000/discard.json").exists())
+
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_training_rng_restores_all_streams_and_detects_corruption(self):
         import random

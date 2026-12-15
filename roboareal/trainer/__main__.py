@@ -103,7 +103,6 @@ def start(args, *, launch_id=None, attempt=0):
                     else:
                         from .initialize import full_model_receipt
                         full_model_receipt(args.model, args.initial)
-                        (args.initial / "weights").symlink_to(args.model, target_is_directory=True)
             ranks.barrier()
             run_training(args, journal, ranks=ranks)
 

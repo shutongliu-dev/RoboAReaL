@@ -99,7 +99,7 @@ class RunJournal:
         # exports before starting a fresh inference process from the committed head.
         successor = active["revision"] + 1
         staging = [self.checkpoint(successor), self.registry / "weights" / f"weight_update_v{successor}",
-                   binding_path(self.registry, f"roboareal-v{successor}")]
+                   binding_path(self.registry, f"roboareal-v{successor}"), self.registry / "updating.json"]
         leftover = [path for path in staging if path.exists()]
         if leftover:
             archive = self.root / "interrupted" / f"v{successor}-{time.time_ns()}"
@@ -108,7 +108,7 @@ class RunJournal:
                 path.rename(archive / path.name)
         return run["initial"], active, history
 
-    def backlog(self, committed, revision, max_lag):
+    def backlog(self, committed, revision, max_lag, *, resident_only=False):
         groups = sorted(path for path in self.groups.glob("*") if path.is_dir() and path.name.isdecimal())
         pending = []
         for directory in groups:
@@ -123,6 +123,10 @@ class RunJournal:
                 continue
             if revision - admission["policy"]["revision"] > max_lag:
                 store_json(directory / "discard.json", {"reason": "stale_on_resume", "active_revision": revision})
+                continue
+            if (resident_only and admission["policy"]["revision"] != revision
+                    and not (directory / "rollouts.json").exists()):
+                store_json(directory / "discard.json", {"reason": "retired_on_resume", "active_revision": revision})
                 continue
             pending.append(group)
         return pending, max((int(path.name) for path in groups), default=-1) + 1

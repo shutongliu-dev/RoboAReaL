@@ -48,8 +48,9 @@ def server_command(args, binding, names=None):
                 "--lora-paths", binding["alias"] + "=" + binding["adapter"],
                 "--max-loras-per-batch", str(max(2, args.max_lag + 1)),
                 *options.get("sglang_options", [])]
+    model = weight_path(binding) if weight_kind(binding) == "full" and binding.get("path") else args.model
     common = [sys.executable, "-m", "roboareal.inference.recorder",
-              "--host", "127.0.0.1", "--port", str(args.port), "--model", str(args.model),
+              "--host", "127.0.0.1", "--port", str(args.port), "--model", str(model),
               "--max-num-seqs", str(max(4, len(args.render_gpus), getattr(args, "max_sequences", 0))),
               "--gpu-memory-utilization", str(args.memory_fraction),
               "--max-model-len", str(args.max_model_len), "--mm-processor-cache-gb", str(getattr(args, "processor_cache", 0)),

@@ -137,8 +137,9 @@ def main(argv=None):
         job = load_job(cli.config)
         actors, args = job_args(job, resume=cli.resume)
         signature = hashlib.sha256(json.dumps(job, sort_keys=True, allow_nan=False).encode()).hexdigest()
-        if (args.train_config or {}).get("method") == "full":
-            raise ValueError("For full training use roboareal.trainer.scaling")
+        if ((args.train_config or {}).get("method") == "full"
+                and (args.replica_gpus or args.backend_options.get("provider", "vllm") != "vllm")):
+            raise ValueError("Full training requires a single vLLM serving replica for XCCL publication")
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if cli.dry_run:

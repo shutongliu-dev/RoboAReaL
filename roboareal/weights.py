@@ -10,7 +10,7 @@ def tensor_identity(digest, name, tensor):
     digest.update(name.encode("utf-8"))
     digest.update(repr(tuple(tensor.shape)).encode("ascii"))
     digest.update(str(tensor.dtype).encode("ascii"))
-    digest.update(tensor.contiguous().view(-1).view(__import__("torch").uint8).cpu().numpy().tobytes())
+    digest.update(memoryview(tensor.contiguous().view(-1).view(__import__("torch").uint8).cpu().numpy()))
     return digest
 
 

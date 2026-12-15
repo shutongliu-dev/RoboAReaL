@@ -53,6 +53,13 @@ class JobTests(unittest.TestCase):
             self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "2,6")
             self.assertNotIn("--resume", command)
 
+    def test_full_model_uses_the_standard_launcher(self):
+        with patch("os.execve") as execute:
+            main(["train", "--config", "configs/contact-full.json"])
+            self.assertIn("roboareal.cli", execute.call_args.args[1])
+            job = load_job("configs/contact-full.json")
+            self.assertEqual(job_args(job)[1].train_config, {"method": "full"})
+
     def test_restarts_are_bounded_and_keep_the_launch_identity(self):
         with patch("os.execve") as execute:
             main(["train", "--config", self.path, "--max-restarts", "2"])

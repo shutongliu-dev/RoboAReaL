@@ -9,6 +9,36 @@ from roboareal.backends.publication import make_binding, weight_kind, weight_pat
 
 
 class SpecTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("fcntl"), "requires POSIX file locks")
+    def test_inplace_publication_requires_a_durable_receipt(self):
+        from roboareal.backends.journal import RunJournal
+        from roboareal.backends.publication import active_binding, store_json
+        from roboareal.synchronization import commit_full_publication
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = RunJournal(root)
+            old = make_binding("roboareal-v0", 0, "a"*64, root, kind="full")
+            journal.initialize(old, {})
+            checkpoint = journal.checkpoint(1) / "model"
+            checkpoint.mkdir(parents=True)
+
+            def fail(pub):
+                self.assertEqual(active_binding(journal.registry), old)
+                raise OSError("disk full")
+
+            with self.assertRaises(OSError):
+                commit_full_publication(journal.registry, 1, "b"*64, checkpoint=checkpoint, prepare_commit=fail)
+            self.assertEqual(active_binding(journal.registry), old)
+            journal.recover({})
+            checkpoint.mkdir(parents=True)
+            def stage(pub):
+                store_json(checkpoint.parent / "native-update.json",
+                           {"group": 0, "publication": pub, "parameter_sha256_after": "b"*64})
+            commit_full_publication(journal.registry, 1, "b"*64, checkpoint=checkpoint, prepare_commit=stage)
+            _, active, rows = journal.recover({})
+            self.assertEqual(weight_path(active), checkpoint)
+            self.assertEqual(len(rows), 1)
+
     def test_full_and_custom_lora_are_explicit_configurations(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

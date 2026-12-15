@@ -34,12 +34,12 @@ def validate_full_publication(registry, revision, actor_version):
 
 
 def commit_full_publication(registry, revision, digest, *, old=None, timing=None,
-                            router=None, ports=()):
+                            router=None, ports=(), checkpoint=None, prepare_commit=None):
     """Commit a full-weight revision after all ranks finished the XCCL broadcast.
 
-    Full weights are not copied per revision. The registry records only identity
-    and the routing pointer; old in-flight requests are quiesced before the
-    broadcast and never observe a mismatched weight version.
+    The streaming path does not copy checkpoint files for publication. A durable
+    trainer can supply its own HF export path and stage the recovery record
+    before advancing the only commit pointer.
     """
     import fcntl
     registry = Path(registry).resolve(strict=True)
@@ -50,7 +50,7 @@ def commit_full_publication(registry, revision, digest, *, old=None, timing=None
         current = active_binding(registry)
         if current != old:
             raise ValueError("Policy registry advanced during full-weight publication")
-        entry = make_binding(alias, revision, digest, None, kind="full")
+        entry = make_binding(alias, revision, digest, checkpoint, kind="full")
         if old.get("model_path"):
             entry["model_path"] = old["model_path"]
         if digest == old["weight_sha256"]:
@@ -64,5 +64,7 @@ def commit_full_publication(registry, revision, digest, *, old=None, timing=None
             for port in ports:
                 router.admit(port, alias, digest)
         report["routing_committed_ns"] = time.time_ns()
+        if prepare_commit:
+            prepare_commit(report)
         store_json(registry / "active.json", {"alias": alias, "committed_ns": report["routing_committed_ns"]})
         return report

@@ -285,7 +285,11 @@ class DecisionGroups:
         devices = len(gpus)
         results = []
         interval = self.options.get("eval_every",max(1,len(updates)//2))
-        for step in sorted({*range(0,len(updates),interval), len(updates)}):
+        steps = sorted({*range(0,len(updates),interval), len(updates)})
+        if initial.get("kind") == "full":
+            # A single in-place engine can only evaluate the current policy.
+            steps = [len(updates)]
+        for step in steps:
             entry = updates[step-1]["publication"] if step else None
             binding = entry["active"] if entry else initial
             seconds = (entry["routing_committed_ns"] - min(begin, earliest))/1e9 if step else 0.

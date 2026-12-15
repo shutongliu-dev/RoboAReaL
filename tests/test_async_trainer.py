@@ -12,6 +12,62 @@ from roboareal.backends.publication import store_json
 
 @unittest.skipUnless(importlib.util.find_spec("areal"), "requires AReaL v2.1.1")
 class AsyncTrainerTests(unittest.TestCase):
+    def test_full_update_waits_for_an_agent_between_calls(self):
+        from roboareal.rollout.groups import RolloutGroups
+
+        async def exercise(root):
+            started, release = asyncio.Event(), asyncio.Event()
+            current = {"revision": 0, "weight_sha256": "a"*64}
+            versions = []
+
+            async def backend(group, binding, *args):
+                if group == 0:
+                    started.set()
+                    await release.wait()
+                versions.append(binding["revision"])
+                return [dict(identity=str(i), policy_version=binding["weight_sha256"][:16], reward=i)
+                        for i in range(2)]
+
+            args = SimpleNamespace(output=root, render_gpus=[1], max_groups=2, max_lag=1,
+                                   group_size=2, episode_timeout=1)
+            flow = RolloutGroups(args, root, None, backend=backend)
+            with patch("roboareal.rollout.groups.active_binding", side_effect=lambda _: dict(current)):
+                first = asyncio.create_task(flow.arun_episode(None, {}))
+                await started.wait()
+                barrier = asyncio.create_task(asyncio.to_thread(flow.quiesce))
+                while not flow.paused:
+                    await asyncio.sleep(.001)
+                self.assertFalse(barrier.done())
+                second = asyncio.create_task(flow.arun_episode(None, {}))
+                release.set()
+                await first
+                await barrier
+                self.assertEqual(flow.collecting, set())
+                self.assertFalse(second.done())
+                current.update(revision=1, weight_sha256="b"*64)
+                flow.reopen()
+                await asyncio.wait_for(second, 1)
+                self.assertEqual(versions, [0, 1])
+
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(exercise(Path(directory)))
+
+    def test_failed_agent_drains_before_publication(self):
+        from roboareal.rollout.groups import RolloutGroups
+
+        async def backend(*args):
+            raise OSError("worker lost")
+
+        with tempfile.TemporaryDirectory() as directory, patch("roboareal.rollout.groups.active_binding",
+                return_value={"revision": 0, "weight_sha256": "a" * 64}):
+            args = SimpleNamespace(output=Path(directory), render_gpus=[1], max_groups=1, max_lag=1,
+                                   group_size=2, episode_timeout=.1)
+            flow = RolloutGroups(args, None, None, backend=backend)
+            self.assertIsNone(asyncio.run(flow.arun_episode(None, {})))
+            flow.quiesce()
+            self.assertEqual(flow.collecting, set())
+            self.assertEqual(flow.reserved, set())
+
     def test_budget_drains_last_group_before_sending_end_of_input(self):
         from roboareal.rollout.groups import RolloutGroups
 

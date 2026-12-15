@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 import os
+import time
 
 
 @dataclass(frozen=True)
@@ -61,15 +62,27 @@ class ActorGroup:
 class RolloutGate:
     """Pause a single shared service at an all-rank publication boundary."""
 
-    def __init__(self, ranks, engine):
+    def __init__(self, ranks, engine, *, drain=None):
         self.ranks = ranks
         self.engine = engine
+        self.drain = drain
+        self.timings = {}
 
     def pause(self):
-        self.ranks.primary(lambda: self.engine.pause())
+        def pause():
+            if self.drain:
+                self.timings = {"quiesce_started_ns": time.time_ns()}
+                self.drain.quiesce()
+                self.timings["quiesce_finished_ns"] = time.time_ns()
+            self.engine.pause()
+        self.ranks.primary(pause)
 
     def resume(self):
-        self.ranks.primary(lambda: self.engine.resume())
+        def resume():
+            self.engine.resume()
+            if self.drain:
+                self.drain.reopen()
+        self.ranks.primary(resume)
 
 
 @contextmanager

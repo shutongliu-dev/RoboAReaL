@@ -6,7 +6,7 @@ import subprocess
 import time
 from collections import deque
 from queue import Queue
-from threading import Event, Lock
+from threading import Condition, Event
 
 from areal.api.workflow_api import RolloutWorkflow
 from areal.infra.workflow_executor import WorkflowContractError
@@ -43,7 +43,9 @@ class RolloutGroups(RolloutWorkflow):
         self.backend = backend
         self.budget = budget
         self.reserved = set()
-        self.lock = Lock()
+        self.lock = Condition()
+        self.paused = False
+        self.collecting = set()
         self.stopping = Event()
         self.slots = Queue()
         for gpu in args.render_gpus:
@@ -54,18 +56,30 @@ class RolloutGroups(RolloutWorkflow):
             return (not self.stopping.is_set() and (self.budget is None or len(self.reserved) < self.budget)
                     and (bool(self.pending) or self.next_id < self.args.max_groups))
 
+    def quiesce(self):
+        """Fence admissions, then drain entire episodes, including gaps between model calls."""
+        with self.lock:
+            self.paused = True
+            if not self.lock.wait_for(lambda: not self.collecting, timeout=self.args.episode_timeout * 2):
+                raise TimeoutError(f"Pending groups blocked in-place publication: {sorted(self.collecting)}")
+
+    def reopen(self):
+        with self.lock:
+            self.paused = False
+
     async def arun_episode(self, engine, data):
         # AReaL may ask for another group while the last optimizer step is
         # still running. Reserve only enough groups for the remaining steps.
         while not self.stopping.is_set():
             with self.lock:
-                if self.budget is None or len(self.reserved) < self.budget:
+                if not self.paused and (self.budget is None or len(self.reserved) < self.budget):
                     resuming = bool(self.pending)
                     if resuming or self.next_id < self.args.max_groups:
                         group_id = self.pending.popleft() if resuming else self.next_id
                         if not resuming:
                             self.next_id += 1
                         self.reserved.add(group_id)
+                        self.collecting.add(group_id)
                         break
                     if not self.reserved - self.consumed:
                         # AReaL prefetches beyond the final admissible group.
@@ -74,6 +88,14 @@ class RolloutGroups(RolloutWorkflow):
             await asyncio.sleep(.05)
         else:
             return None
+        try:
+            return await self._collect(group_id, resuming)
+        finally:
+            with self.lock:
+                self.collecting.remove(group_id)
+                self.lock.notify_all()
+
+    async def _collect(self, group_id, resuming):
         output = self.args.output / "groups" / f"{group_id:04d}"
         finished = output / "rollouts.json"
         if resuming:

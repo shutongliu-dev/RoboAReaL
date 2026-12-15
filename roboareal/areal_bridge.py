@@ -105,15 +105,16 @@ def _safe_id(value):
 
 
 def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_version,
-                         image_token_id=None, request_id=None):
+                         image_token_id=None, request_id=None, capture=None, session_digest=None):
     """Convert one upstream token+logp interaction to a portable multimodal trace.
 
     Returns the trace dict and writes <trace_dir>/<request_id>.pt.  The
     conversion preserves actual prompt/output token IDs, old log probabilities,
     image tensor payloads, image span layout and policy identity.
     """
-    import torch
     from pathlib import Path
+    from .inference.features import archive_images, write_trace
+    from .trajectory import Turn
 
     trace_dir = Path(trace_dir)
     trace_dir.mkdir(parents=True, exist_ok=True)
@@ -128,10 +129,23 @@ def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_vers
     old_logps = logps[split:]
     if len(old_logps) != len(response_ids) or any(flag == 0 for flag in mask[split:]):
         raise ValueError("Interaction loss mask is not a pure response suffix")
+    Turn(tuple(prompt_ids), tuple(response_ids), tuple(old_logps), policy_version)
+    versions = tensor.get("versions")
+    if versions is not None:
+        values = versions.flatten().tolist()
+        if len(values) != len(ids) or any(v != revision for v in values[split:]):
+            raise ValueError("Proxy export contains unpinned response tokens")
+    elif capture is not None:
+        raise ValueError("Missing token versions in proxy export")
     mm_types = tensor.get("mm_token_type_ids")
     spans = []
-    if mm_types is not None:
-        values = mm_types.squeeze(0).tolist()[:split]
+    if mm_types is not None or image_token_id is not None:
+        if mm_types is not None and mm_types.numel() != len(ids):
+            raise ValueError("Invalid multimodal token mask length")
+        values = (mm_types.flatten().tolist()[:split] if mm_types is not None
+                  else [int(token == image_token_id) for token in prompt_ids])
+        if any(x not in (0, 1) for x in values):
+            raise ValueError("Only image payloads are supported by this trace format")
         start = None
         for i, flag in enumerate(values + [0]):
             if flag and start is None:
@@ -157,6 +171,8 @@ def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_vers
             raise ValueError("Image spans need pixel_values and image_grid_thw")
         if len(mm["image_grid_thw"]) != len(spans):
             raise ValueError("Image grid count does not match spans")
+    elif mm:
+        raise ValueError("Proxy exported image tensors without image tokens")
     else:
         mm = {}
     request_id = _safe_id(request_id or interaction.interaction_id)
@@ -171,8 +187,16 @@ def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_vers
                  finish_reason=getattr(getattr(interaction, "completion", None), "choices", [None])[0].finish_reason
                  if getattr(interaction, "completion", None) is not None
                  and getattr(interaction.completion, "choices", None) else "stop")
+    if capture is not None:
+        trace["captured_at_ns"], trace["completed_at_ns"] = capture.consume(prompt_ids, response_ids, old_logps)
+    if session_digest is not None:
+        if trace_dir.parent.name != "sessions" or trace_dir.name != session_digest:
+            raise ValueError("Trace directory does not match its scoped session")
+        trace["session_digest"] = session_digest
+        if mm:
+            trace["vision_refs"] = archive_images(trace_dir.parents[1], trace.pop("vision"))
     destination = trace_dir / (request_id + ".pt")
-    torch.save(trace, destination)
+    write_trace(destination, trace)
     return trace, destination
 
 

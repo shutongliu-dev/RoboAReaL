@@ -95,8 +95,15 @@ class ExternalRollouts:
         self.slots = ScenePool(args.render_gpus * replicas, lambda i, gpu: _Slot(i, gpu, self))
         args.external_capture = args.scoped_capture = True
         args.chat_options = list(opts.get("chat_options", []))
+        self.proxy = None
         self.resources = ResourceGateway(args.output / "resource-pool")
         self.scheduler = self.resources.attach_scheduler(opts.get("resources", {"env": self.workers}))
+
+    def connect_engine(self, engine, stack, image_token_id):
+        if engine.config.backend.startswith("sglang:"):
+            from roboareal.inference.areal_proxy import serve_proxy
+            self.proxy = stack.enter_context(serve_proxy(engine))
+            self.image_token_id = image_token_id
 
     def close(self):
         try:
@@ -147,24 +154,34 @@ class ExternalRollouts:
             self.adapter.setup(episode)
             ready = time.time_ns()
             key = secrets.token_urlsafe(24)
-            with (serve_gateway(gateway, api_key=key, default_session_id=sid, tools_only=True) as (_, url),
-                  self.args.router.lease(binding["alias"], binding["weight_sha256"]) as port,
-                  scoped_capture(self.traces, binding["alias"]) as (secret, digest)):
-                endpoints = Endpoints(f"http://127.0.0.1:{port}/v1", binding["alias"], url, secret, key)
+            def invoke(model_url, client_key):
+                endpoints = Endpoints(model_url, binding["alias"], url, client_key, key)
                 process, level = self._run(episode, endpoints)
-            episode.finish()
-            events = gateway.trajectory(sid)["events"]
-            tools = [e for e in events if e["kind"] == "tool.call"]
-            if any(not e["ok"] for e in tools):
-                raise OSError(f"Tool execution error, see {folder}")
-            score = self.adapter.reward(episode, process)
-            if score is not None:
-                gateway.reward(sid, score)
-            outcome = gateway.finalize_session(sid)
-            if not outcome["rewards"]:
-                raise ValueError("The adapter did not provide a reward")
+                episode.finish()
+                events = gateway.trajectory(sid)["events"]
+                tools = [e for e in events if e["kind"] == "tool.call"]
+                if any(not e["ok"] for e in tools):
+                    raise OSError(f"Tool execution error, see {folder}")
+                score = self.adapter.reward(episode, process)
+                if score is not None:
+                    gateway.reward(sid, score)
+                outcome = gateway.finalize_session(sid)
+                if not outcome["rewards"]:
+                    raise ValueError("The adapter did not provide a reward")
+                return dict(process=process, level=level, events=events, tools=tools, reward=outcome["reward"])
+
+            with (serve_gateway(gateway, api_key=key, default_session_id=sid, tools_only=True) as (_, url),
+                  self.args.router.lease(binding["alias"], binding["weight_sha256"]) as port):
+                if self.proxy is not None:
+                    outcome, digest, calls = self.proxy.collect(invoke, binding, sid, self.traces, self.image_token_id)
+                else:
+                    with scoped_capture(self.traces, binding["alias"]) as (secret, digest):
+                        outcome = invoke(f"http://127.0.0.1:{port}/v1", secret)
+                    calls = trace_index(self.traces, {digest})
+            process, level = outcome["process"], outcome["level"]
+            events, tools = outcome["events"], outcome["tools"]
             row = episode_from_calls(
-                trace_index(self.traces, {digest}), binding=binding, session_digest=digest,
+                calls, binding=binding, session_digest=digest,
                 identity=sid, case=json.dumps(task, sort_keys=True, allow_nan=False),
                 reward=outcome["reward"], start_ns=process.started_ns, end_ns=process.ended_ns,
                 terminal_ns=episode.terminal_ns,

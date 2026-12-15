@@ -33,6 +33,26 @@ def archive(root, processor_key, payload):
     return key
 
 
+def archive_images(root, images):
+    """Address pre-encoder images by tensor contents, including layout and dtype."""
+    import torch
+
+    pixels = images["pixel_values"].detach().cpu()
+    grids = images["image_grid_thw"].detach().cpu()
+    if pixels.ndim != 2 or grids.ndim != 2 or grids.size(1) != 3 or (grids <= 0).any():
+        raise ValueError("Expected flattened image patches and positive THW grids")
+    split = grids.prod(1).tolist()
+    if sum(split) != pixels.size(0):
+        raise ValueError("Grid lengths must cover all pixels")
+    refs = []
+    for grid, image in zip(grids, pixels.split(split), strict=True):
+        digest = hashlib.sha256(image.contiguous().view(torch.uint8).numpy()).hexdigest()
+        metadata = ["processed-v1", grid.tolist(), str(grid.dtype), list(image.shape), str(image.dtype), digest]
+        refs.append(archive(root, metadata, {"pixel_values": image.clone(),
+                                           "image_grid_thw": grid[None].clone()}))
+    return refs
+
+
 def _read_feature(folder, key):
     import torch
 
@@ -61,3 +81,19 @@ def load_trace(path):
         row["vision"] = {k: torch.cat([images[key][k] for key in refs], dim=0)
                          for k in ("pixel_values", "image_grid_thw")}
     return row
+
+
+def write_trace(destination, trace):
+    """Commit one call atomically. Reused request identifiers are errors."""
+    import torch
+
+    with NamedTemporaryFile(dir=destination.parent, delete=False) as output:
+        tmp = Path(output.name)
+        try:
+            torch.save(trace, output)
+            output.flush()
+            os.fsync(output.fileno())
+            output.close()
+            destination.hardlink_to(tmp)
+        finally:
+            tmp.unlink(missing_ok=True)

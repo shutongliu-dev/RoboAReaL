@@ -146,14 +146,15 @@ def verify_model_path(endpoint, alias, adapter):
         raise ValueError(f"vLLM did not register {alias} with the exported weights")
 
 
-def restore_served_binding(endpoint, entry):
+def restore_served_binding(endpoint, entry, *, sglang=False):
     loopback_address(endpoint)
     if weight_kind(entry) != "lora":
         raise ValueError("Full-weight bindings are published through the weight synchronizer, not by adapter reload")
     adapter = Path(entry["adapter"])
     if adapter_digest(adapter) != entry["weight_sha256"]:
         raise ValueError(f"Archived weights changed for {entry['alias']}")
-    request = Request(f"{endpoint}/v1/load_lora_adapter",
+    route = "/load_lora_adapter" if sglang else "/v1/load_lora_adapter"
+    request = Request(endpoint + route,
                       data=json.dumps({"lora_name": entry["alias"], "lora_path": str(adapter)}).encode(),
                       headers={"Content-Type": "application/json"}, method="POST")
     with urlopen(request, timeout=30) as response:
@@ -182,8 +183,17 @@ def native_rollout(endpoint, registry, config, *, keep_requests=False, full_weig
         def get_resume_request(self):
             return HttpRequest(endpoint="/resume", payload={})
 
-    backend = VLLMBackend() if full_weight else StockVLLMBackend()
-    rollout = RemoteInfEngine(config, backend)
+    if config.backend.startswith("sglang:"):
+        from areal.engine.sglang_remote import SGLangBackend
+        from roboareal.inference.areal_proxy import PinnedEngine
+
+        class SessionEngine(PinnedEngine, RemoteInfEngine):
+            pass
+
+        rollout = SessionEngine(config, SGLangBackend())
+    else:
+        backend = VLLMBackend() if full_weight else StockVLLMBackend()
+        rollout = RemoteInfEngine(config, backend)
     try:
         rollout.initialize(addr=address, train_data_parallel_size=1)
         yield rollout

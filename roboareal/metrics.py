@@ -152,5 +152,3 @@ def evidence(root):
     if (root / "accuracy.json").is_file():
         report["evaluation"] = read_json(root / "accuracy.json")
     return report
-
-

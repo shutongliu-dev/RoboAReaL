@@ -1,4 +1,4 @@
-"""Launch one loopback-only vLLM service for a training run."""
+"""Launch one loopback-only policy service for a training run."""
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -34,6 +34,19 @@ def served_aliases(args, binding):
 
 def server_command(args, binding, names=None):
     """Build the recorder command. Full-weight runs swap weights in place via XCCL."""
+    options = getattr(args, "backend_options", None) or {}
+    if options.get("provider") == "areal-sglang":
+        if weight_kind(binding) != "lora":
+            raise ValueError("The SGLang proxy currently requires LoRA bindings")
+        python = options.get("sglang_python") or sys.executable
+        return [python, "-m", "sglang.launch_server", "--host", "127.0.0.1",
+                "--port", str(args.port), "--model-path", str(args.model),
+                "--dtype", "bfloat16", "--context-length", str(args.max_model_len),
+                "--mem-fraction-static", str(args.memory_fraction), "--disable-cuda-graph",
+                "--max-running-requests", str(max(4, getattr(args, "max_sequences", 0))),
+                "--lora-paths", binding["alias"] + "=" + binding["adapter"],
+                "--max-loras-per-batch", str(max(2, args.max_lag + 1)),
+                *options.get("sglang_options", [])]
     common = [sys.executable, "-m", "roboareal.inference.recorder",
               "--host", "127.0.0.1", "--port", str(args.port), "--model", str(args.model),
               "--max-num-seqs", str(max(4, len(args.render_gpus), getattr(args, "max_sequences", 0))),
@@ -63,7 +76,12 @@ def serve_policy(args, logs, traces, registry, binding):
         env["ROBOAREAL_AREAL_SERVER"] = "1"
     env["ROBOAREAL_FEATURES"] = "1" if getattr(args,"processor_cache",0) else "0"
     command = server_command(args, binding)
-    if getattr(args, "external_capture", False):
+    if (getattr(args, "backend_options", None) or {}).get("provider") == "areal-sglang":
+        # A serving environment can have a different Torch and CUDA build.
+        env.pop("PYTHONPATH", None)
+        env.pop("VIRTUAL_ENV", None)
+        env["PATH"] = str(Path(command[0]).parent) + os.pathsep + env["PATH"]
+    elif getattr(args, "external_capture", False):
         env["ROBOAREAL_EXTERNAL_CAPTURE"] = "1"
         if getattr(args, "scoped_capture", False):
             env["ROBOAREAL_SCOPED_CAPTURE"] = "1"

@@ -273,8 +273,26 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                              rejection_sampling=RejectionSamplingConfig(action="clamp", lower=0.25, upper=4.0))
     if (args.backend_options or {}).get("skip_zero",False):
         train_cfg.kl_ctl = 0.
+    opts = args.backend_options or {}
+    provider = opts.get("provider", "vllm")
+    if provider not in ("vllm", "areal-sglang"):
+        raise ValueError(f"Unsupported model provider {provider}")
+    proxy = provider == "areal-sglang"
+    extra = {}
+    if proxy:
+        from areal.api.cli_args import AgentConfig
+        import secrets
+
+        if replicas or not hasattr(backend, "connect_engine"):
+            raise ValueError("The AReaL proxy requires a single server and a compatible external agent")
+        agent = AgentConfig(
+            agent_cls_path="roboareal.inference.areal_proxy._Agent",
+            admin_api_key=secrets.token_urlsafe(32), engine_max_tokens=args.max_model_len,
+            **opts.get("proxy", {}))
+        extra = {"agent": agent, "tokenizer_path": str(args.model)}
     inference_cfg = InferenceEngineConfig(
-        backend="vllm:d1", experiment_name=train_cfg.experiment_name, trial_name=train_cfg.trial_name,
+        backend="sglang:d1" if proxy else "vllm:d1", **extra,
+        experiment_name=train_cfg.experiment_name, trial_name=train_cfg.trial_name,
         use_lora=True, lora_name="roboareal", request_timeout=60, request_retries=1,
         consumer_batch_size=1, max_head_offpolicyness=args.max_lag,
         max_concurrent_rollouts=getattr(backend, "concurrency", max(1, args.workers // args.group_size)),
@@ -328,7 +346,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                 bindings[entry["alias"]] = entry
         for entry in bindings.values():
             for service in endpoints:
-                restore_served_binding(service, entry)
+                restore_served_binding(service, entry, sglang=proxy)
         for entry in [old,*bindings.values()]:
             for port in ports:
                 args.router.admit(port,entry["alias"],entry["weight_sha256"])
@@ -355,8 +373,11 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                 actor._load_optimizer_state(str(weights))
                 actor._load_lr_scheduler_state(str(weights))
             with (ThreadPoolExecutor(max_workers=getattr(backend, "workers", args.workers)) as pool,
-                  native_rollout(endpoint, registry, inference_cfg, keep_requests=True) as rollout):
+                  native_rollout(endpoint, registry, inference_cfg, keep_requests=True) as rollout,
+                  ExitStack() as resources):
                 rollout.set_version(revision)
+                if hasattr(backend, "connect_engine"):
+                    backend.connect_engine(rollout, resources, actor.model_config.image_token_id)
                 manager = rollout.workflow_executor.staleness_manager
                 manager.on_version_recovered(revision)
                 # prepare_batch runs before PPOTrainer's first weight update.

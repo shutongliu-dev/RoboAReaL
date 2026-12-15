@@ -5,7 +5,6 @@ import math
 import os
 from pathlib import Path
 import re
-from tempfile import NamedTemporaryFile
 import time
 
 from roboareal.backends.publication import active_binding, read_binding, weight_kind
@@ -66,7 +65,7 @@ def record_response(root, entry, trace, response):
 
 
 def save_tokens(root, entry, trace, ids, logps, reason):
-    import torch
+    from .features import write_trace
 
     if not ids or len(logps) != len(ids) or not all(map(math.isfinite, logps)):
         raise ValueError("Expected one finite log probability per generated token")
@@ -77,16 +76,7 @@ def save_tokens(root, entry, trace, ids, logps, reason):
     if trace.get("session_digest") and os.getenv("ROBOAREAL_SCOPED_CAPTURE") == "1":
         directory = root / "sessions" / trace["session_digest"]
     destination = directory / (trace["request_id"] + ".pt")
-    with NamedTemporaryFile(dir=root, delete=False) as output:
-        tmp = Path(output.name)
-        try:
-            torch.save(trace, output)
-            output.flush()
-            os.fsync(output.fileno())
-            output.close()
-            destination.hardlink_to(tmp)
-        finally:
-            tmp.unlink(missing_ok=True)
+    write_trace(destination, trace)
 
 
 async def capture_deltas(source, trace, commit):

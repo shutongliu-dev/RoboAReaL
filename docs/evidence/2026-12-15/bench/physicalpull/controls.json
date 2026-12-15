@@ -1,0 +1,578 @@
+[
+  {
+    "seed": 17,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 17,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 17,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 17,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 17,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 17,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 17,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 17,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 18,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 18,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 18,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 18,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 18,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 18,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 18,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 18,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 19,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": true,
+    "end": 32,
+    "moves": 2
+  },
+  {
+    "seed": 19,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 19,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": true,
+    "end": 41,
+    "moves": 2
+  },
+  {
+    "seed": 19,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 19,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 19,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 19,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 19,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 20,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 20,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 20,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 20,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 20,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 20,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 20,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 20,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 201,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 201,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 201,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 201,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 201,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 201,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 201,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 201,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 202,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 202,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 202,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 202,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 202,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 202,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 202,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 202,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 203,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 203,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 203,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 203,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 203,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 203,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 203,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 203,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 204,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 204,
+    "task": "PushCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 204,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  },
+  {
+    "seed": 204,
+    "task": "PushCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 204,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 6
+  },
+  {
+    "seed": 204,
+    "task": "PullCube-v1",
+    "stage": "hover",
+    "sign": -1,
+    "success": true,
+    "end": 33,
+    "moves": 3
+  },
+  {
+    "seed": 204,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": 1,
+    "success": false,
+    "end": 50,
+    "moves": 4
+  },
+  {
+    "seed": 204,
+    "task": "PullCube-v1",
+    "stage": "contact_ready",
+    "sign": -1,
+    "success": true,
+    "end": 43,
+    "moves": 3
+  }
+]

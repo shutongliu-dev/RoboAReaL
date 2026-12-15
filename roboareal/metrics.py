@@ -143,6 +143,7 @@ def evidence(root):
     lanes = {}
     world = training.get("actor_world_size", 1)
     stage_seconds = {}
+    rank_updates = 0
     for row in updates:
         for stage, (t0, t1) in stage_timings(row).items():
             stage_seconds.setdefault(stage, []).append((t1-t0)/1e9)
@@ -155,6 +156,7 @@ def evidence(root):
             raise ValueError("Missing or duplicate training rank receipt")
         if sum(r["response_tokens"] for r in ranks) != row["masks"]["trained_tokens"]:
             raise ValueError("Data parallel supervision does not match the committed token count")
+        rank_updates += 1
         for rank in ranks:
             lane = lanes.setdefault(str(rank["rank"]), {"responses": 0, "inputs": 0,
                                                         "peak_mib": 0, "microbatches": 0})
@@ -173,7 +175,7 @@ def evidence(root):
         "status": result.get("status", "completed" if result else "partial"),
         "startup_count": len(list(root.glob("startup-*.json"))),
         "target_updates": training["steps"], "updates": len(updates),
-        "actor_world_size": world, "ranks": lanes,
+        "actor_world_size": world, "ranks": lanes, "updates_with_rank_receipts": rank_updates,
         "parameterization": config["initial"].get("kind", "lora"),
         "checkpoint_bytes": artifact_bytes(journal.checkpoints),
         "stage_s": {key: dict(n=len(values), **percentiles(values)) for key, values in stage_seconds.items()},

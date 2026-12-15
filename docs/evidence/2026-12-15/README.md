@@ -1,5 +1,8 @@
 ### RoboAReaL experiment log · 15 December 2026
 
+- [100 continuous updates on two external agents, held-out results and the SGLang proxy](external.md)
+- [Serving simultaneous policy versions](mixed-version.md)
+
 - [Full-parameter training, paired publication costs and elastic failures](full-training.md)
 - [Physical state, continuation checks and two-level forks](physical.md)
 - [How to checkpoint an agent and its tools](../../physical-state.md)

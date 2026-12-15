@@ -1,0 +1,46 @@
+[
+  {
+    "step": 100,
+    "digest": "94f927b8142c832ac519c00747605dc47fc01e66c578c258aa824e6cd97932c8",
+    "n": 32,
+    "hits": 11,
+    "mean_reward": 0.36364062500000016,
+    "truncated": 12,
+    "calls": 171,
+    "images": 377,
+    "tools": {
+      "observe_robot": 39,
+      "run_program": 128,
+      "finish_task": 17
+    },
+    "agents": {
+      "qwen-code": {
+        "n": 16,
+        "hits": 5,
+        "mean_reward": 0.32996875,
+        "truncated": 12,
+        "calls": 84,
+        "images": 181,
+        "tools": {
+          "observe_robot": 17,
+          "run_program": 64,
+          "finish_task": 6
+        }
+      },
+      "ura-codex": {
+        "n": 16,
+        "hits": 6,
+        "mean_reward": 0.39731249999999996,
+        "truncated": 0,
+        "calls": 87,
+        "images": 196,
+        "tools": {
+          "observe_robot": 22,
+          "run_program": 64,
+          "finish_task": 11
+        }
+      }
+    },
+    "recovered_cases": 0
+  }
+]

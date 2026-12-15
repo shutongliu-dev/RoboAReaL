@@ -1,0 +1,131 @@
+{
+  "status": "completed",
+  "startup_count": 2,
+  "target_updates": 100,
+  "updates": 100,
+  "actor_world_size": 1,
+  "ranks": {
+    "0": {
+      "responses": 51682,
+      "inputs": 7306176,
+      "peak_mib": 27406.68115234375,
+      "microbatches": 796
+    }
+  },
+  "updates_with_rank_receipts": 71,
+  "parameterization": "lora",
+  "checkpoint_bytes": 227678699,
+  "stage_s": {},
+  "initial_sha256": "74afbe3a29314c00d5510f14ae8d34a0bae7c91ad70d5c8bf759f66b1c174b54",
+  "final_sha256": "94f927b8142c832ac519c00747605dc47fc01e66c578c258aa824e6cd97932c8",
+  "optimizer_restored": true,
+  "rng_restored": true,
+  "admissions": 190,
+  "completed_groups": 190,
+  "rejections": {
+    "equal_rewards": 84,
+    "stale": 6
+  },
+  "complete_episodes": {
+    "ura-codex": 190,
+    "qwen-code": 190
+  },
+  "consumed_episodes": {
+    "ura-codex": 110,
+    "qwen-code": 90
+  },
+  "calls": {
+    "sampled_calls": 2147,
+    "warm_slots": 372,
+    "truncated": 156,
+    "physics_steps": 9736,
+    "episodes_with_steps": 380,
+    "successes": 125,
+    "episodes_with_success": 380,
+    "post_terminal_calls": 382,
+    "undelivered_at_terminal": 2
+  },
+  "tools": {
+    "observe_robot": 450,
+    "run_program": 1707,
+    "finish_task": 217
+  },
+  "consumed_masks": {
+    "turns": 1127,
+    "vision_turns": 922,
+    "prompt_tokens": 10199022,
+    "response_tokens": 73999,
+    "context_tokens_in_loss": 0,
+    "non_prefix_transitions": 883,
+    "images": 2602,
+    "processor_hits": 2366,
+    "provider_seconds": 7998.981467147001,
+    "trained_tokens": 73999,
+    "skipped_episodes": 0
+  },
+  "lag": {
+    "0": 20,
+    "1": 49,
+    "2": 31
+  },
+  "behavior_mae_on_policy": {
+    "p50": 0.03396,
+    "p95": 0.04572,
+    "p99": 0.05444
+  },
+  "group_latency_s": {
+    "p50": 49.63281,
+    "p95": 145.27398,
+    "p99": 498.07899
+  },
+  "episode_latency_s": {
+    "p50": 43.14047,
+    "p95": 106.52256,
+    "p99": 188.90005
+  },
+  "components": {
+    "setup_seconds": {
+      "p50": 0.08867,
+      "p95": 0.28613,
+      "p99": 13.91039
+    },
+    "simulator_seconds": {
+      "p50": 0.18715,
+      "p95": 0.34355,
+      "p99": 0.49006
+    },
+    "agent_seconds": {
+      "p50": 42.9894,
+      "p95": 106.34387,
+      "p99": 188.72953
+    }
+  },
+  "update_s": {
+    "p50": 21.25926,
+    "p95": 29.18328,
+    "p99": 44.50609
+  },
+  "publish_s": {
+    "p50": 1.14239,
+    "p95": 1.3557,
+    "p99": 1.46329
+  },
+  "observation_s": 6398.649235009,
+  "completed_episodes_s": 0.059387534156568826,
+  "updates_per_hour": 56.26187446411784,
+  "trained_tokens_s": 11.564784579084044,
+  "physics_steps_s": 1.5215711382851425,
+  "trace_bytes_including_eval": 415382726,
+  "gpu_whole_device": {
+    "1": {
+      "mean_percent": 35.73,
+      "peak_mib": 44314.0,
+      "readings": 12415
+    },
+    "4": {
+      "mean_percent": 33.1,
+      "peak_mib": 44416.0,
+      "readings": 12415
+    }
+  }
+}

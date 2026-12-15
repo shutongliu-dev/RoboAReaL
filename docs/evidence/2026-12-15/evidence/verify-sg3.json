@@ -1,0 +1,13 @@
+{
+  "revision": 5,
+  "committed": 5,
+  "verified": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "weight_sha256": "b2d4f8d78e7fdbe783e9ebfacd59cca223bf9a96dd7598577cac526247abba85",
+  "parameterization": "lora"
+}

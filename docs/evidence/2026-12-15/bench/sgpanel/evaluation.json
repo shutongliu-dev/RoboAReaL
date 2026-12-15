@@ -1,0 +1,90 @@
+[
+  {
+    "step": 0,
+    "digest": "c2e30b0797dddaa55b399f7643edae04b0955c67d270018a17ebf1c273c73da7",
+    "n": 8,
+    "hits": 3,
+    "mean_reward": 0.39906249999999993,
+    "truncated": 3,
+    "calls": 41,
+    "images": 88,
+    "tools": {
+      "observe_robot": 10,
+      "run_program": 36,
+      "finish_task": 4
+    },
+    "agents": {
+      "qwen-code": {
+        "n": 4,
+        "hits": 1,
+        "mean_reward": 0.26975,
+        "truncated": 3,
+        "calls": 20,
+        "images": 43,
+        "tools": {
+          "observe_robot": 5,
+          "run_program": 17,
+          "finish_task": 1
+        }
+      },
+      "ura-codex": {
+        "n": 4,
+        "hits": 2,
+        "mean_reward": 0.5283749999999999,
+        "truncated": 0,
+        "calls": 21,
+        "images": 45,
+        "tools": {
+          "observe_robot": 5,
+          "run_program": 19,
+          "finish_task": 3
+        }
+      }
+    },
+    "recovered_cases": 0
+  },
+  {
+    "step": 5,
+    "digest": "b2d4f8d78e7fdbe783e9ebfacd59cca223bf9a96dd7598577cac526247abba85",
+    "n": 8,
+    "hits": 3,
+    "mean_reward": 0.39799999999999996,
+    "truncated": 4,
+    "calls": 46,
+    "images": 112,
+    "tools": {
+      "observe_robot": 10,
+      "run_program": 34,
+      "finish_task": 4
+    },
+    "agents": {
+      "qwen-code": {
+        "n": 4,
+        "hits": 2,
+        "mean_reward": 0.5277499999999999,
+        "truncated": 4,
+        "calls": 22,
+        "images": 50,
+        "tools": {
+          "observe_robot": 4,
+          "run_program": 18,
+          "finish_task": 2
+        }
+      },
+      "ura-codex": {
+        "n": 4,
+        "hits": 1,
+        "mean_reward": 0.26825,
+        "truncated": 0,
+        "calls": 24,
+        "images": 62,
+        "tools": {
+          "observe_robot": 6,
+          "run_program": 16,
+          "finish_task": 2
+        }
+      }
+    },
+    "recovered_cases": 0
+  }
+]

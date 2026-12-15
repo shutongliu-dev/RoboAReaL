@@ -1,5 +1,9 @@
 # Training on external agent calls
 
+For continuous training, start with the [external agent recipe](evidence/2026-12-15/external.md).
+It keeps the actor, optimizer and policy service resident and provides fixed-panel evaluation.
+The experiment below documents the earlier two-call integration for comparison.
+
 On 2026-12-15 we ran Qwen Code 0.29.4 and Uni-Robot-Agent 0.2.0 CodexAgent against Qwen3.5-9B on one shared H100 server. Both agents controlled a simulated Panda through the same resource gateway. We trained one LoRA update per harness and verified the final adapter in two fresh simulator sessions. [Recorded results](evidence/external-20261215/rounds.json) include token counts, image counts, per-rank timings, gradient norms, weight digests and final tool calls.
 
 ## What the robot did

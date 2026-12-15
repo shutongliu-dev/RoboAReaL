@@ -23,7 +23,7 @@ from roboareal.backends.journal import read_json
 from roboareal.backends.child_guard import guarded_command
 from roboareal.backends.publication import (
     active_binding, adapter_digest, make_binding, native_rollout, publish_native, restore_served_binding, store_json,
-    sync_checkpoint,
+    disk_update, sync_checkpoint,
 )
 
 from roboareal.rollout.groups import RolloutGroups, policy_lag, reject_ready_group
@@ -32,6 +32,8 @@ from .native import (
     resolve_lora_targets,
 )
 from roboareal.inference.launch import distributed_launch_keys, serve_policy
+from .distributed import ActorGroup, RolloutGate
+from .partition import partition
 from .randomness import restore_rng, save_rng
 from .response_logits import ResponseLogits
 
@@ -42,6 +44,7 @@ class SamplingBudgetReached(Exception):
 
 class AgentActor(ResponseLogits, FSDPPPOActor):
     train_spec = None
+    ranks = ActorGroup()
 
     def _apply_peft_wrapper(self):
         spec = getattr(self, "train_spec", None) or getattr(self.config, "roboareal_spec", None)
@@ -49,18 +52,32 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
             self.config.target_modules = resolve_lora_targets(self.model, spec)
         return super()._apply_peft_wrapper()
 
-    def prepare_batch(self, dataloader, *, workflow, should_accept_fn, dynamic_bs, **kwargs):
+    def _next_group(self, dataloader, workflow, should_accept_fn, dynamic_bs):
         executor = self.rollout_engine.workflow_executor
         ready = executor.prepare_batch(dataloader, workflow, should_accept_fn, dynamic_bs=dynamic_bs)
         if not ready:
-            return []
+            return None
         group, = ready
         if group.get("exhausted"):
-            raise SamplingBudgetReached
+            return {"exhausted": True}
         decision = workflow.check(group, "consumption")
         if not decision["accepted"]:
             reject_ready_group(executor.staleness_manager)
+            return None
+        return decision
+
+    def prepare_batch(self, dataloader, *, workflow, should_accept_fn, dynamic_bs, **kwargs):
+        decision = self.ranks.primary(lambda: self._next_group(dataloader, workflow, should_accept_fn, dynamic_bs))
+        if decision is None:
             return []
+        if decision.get("exhausted"):
+            raise SamplingBudgetReached
+        directory = workflow.args.output / "groups" / f"{decision['group']:04d}"
+        group = read_json(directory / "rollouts.json")
+        if (decision["group"] != group["group"] or decision["behavior_revision"] != group["policy"]["revision"]
+                or group["policy"] != read_json(directory / "admission.json")["policy"]):
+            raise ValueError("Group changed between admission and FSDP dispatch")
+        torch.cuda.reset_peak_memory_stats()
         binding = group["policy"]
         self.training_record = {
             "group": group["group"], "behavior_revision": binding["revision"],
@@ -72,6 +89,9 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
             group["episodes"], self.model_config.image_token_id, binding["revision"], alias=binding["alias"], skip_zero=self.skip_zero,
         )
         self.training_record.update(masks=masks, advantages=advantages)
+        batches = partition(batches, self.ranks.world)[self.ranks.rank]
+        self.rank_tokens = sum(int(batch["loss_mask"].sum()) for batch in batches)
+        self.rank_input_tokens = sum(batch["input_ids"].numel() for batch in batches)
         self.config.mb_spec.n_mbs = math.ceil(len(batches)/self.calls_per_microbatch)
         self.training_record["microbatches"] = self.config.mb_spec.n_mbs
         self.step_stats = None
@@ -87,6 +107,7 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
             reference = super().compute_logp(batches)
             error = torch.cat([(actual-ref.detach().cpu().reshape_as(actual))[b["loss_mask"].bool()]
                 for actual,ref,b in zip(scores,reference,batches,strict=True)]).abs()
+            error = torch.cat(self.ranks.gather(error))
             discrepancy = error.mean().item()
             self.training_record["packing_mae"] = discrepancy
             if not torch.isfinite(error).all() or discrepancy > .05 or error.quantile(.95) > .20:
@@ -99,6 +120,7 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
             self.packing_checked = True
         differences = torch.cat([(value - batch["logprobs"])[batch["loss_mask"].bool()]
                                  for value, batch in zip(scores, batches, strict=True)])
+        differences = torch.cat(self.ranks.gather(differences))
         if not torch.isfinite(differences).all():
             raise ValueError("Non-finite proximal/behavior log-probability difference")
         mae, p95 = differences.abs().mean().item(), differences.abs().quantile(0.95).item()
@@ -124,10 +146,12 @@ class AgentActor(ResponseLogits, FSDPPPOActor):
 class AgentTrainer(PPOTrainer):
     """Assemble the local SPMD actor and external environment for PPOTrainer.train."""
 
-    def __init__(self, config, actor, rollout, endpoint, registry, output, steps, initial_revision, history=()):
+    def __init__(self, config, actor, rollout, endpoint, registry, output, steps, initial_revision, history=(), ranks=ActorGroup()):
         self.config = config
         self.actor = actor
-        self.rollout = rollout
+        self.ranks = ranks
+        self.engine = rollout
+        self.rollout = RolloutGate(ranks, rollout) if ranks.world > 1 else rollout
         self.endpoint = endpoint
         self.registry = registry
         self.output = output
@@ -166,12 +190,34 @@ class AgentTrainer(PPOTrainer):
             raise ValueError("Behavior revision changed between consumption and update")
         training["optimizer_finished_ns"] = time.time_ns()
         directory = self.output / "checkpoints" / f"v{revision}"
-        directory.mkdir(parents=True)
+        rank_info = self.ranks.gather(dict(
+            rank=self.ranks.rank, microbatches=training["microbatches"],
+            response_tokens=self.actor.rank_tokens, input_tokens=self.actor.rank_input_tokens,
+            peak_mib=torch.cuda.max_memory_allocated() / 2**20,
+            seconds=(training["optimizer_finished_ns"] - training["training_started_ns"]) / 1e9))
+        if sum(lane["response_tokens"] for lane in rank_info) != training["masks"]["trained_tokens"]:
+            raise RuntimeError("Supervised tokens were duplicated or lost when splitting a group")
+        training["ranks"] = rank_info
+        if self.ranks.leader:
+            directory.mkdir(parents=True)
+        self.ranks.barrier()
         adapter = directory / "adapter"
         self.actor.save(SaveLoadMeta(str(adapter), "hf", with_optim=True))
-        rng_digest = save_rng(adapter)
+        rng = self.ranks.gather(save_rng(adapter, self.ranks.rank))
+        rng_digest = rng[0] if self.ranks.world == 1 else rng
+        if not self.ranks.leader:
+            # AReaL's disk exporter gathers FSDP tensors on every rank. Only
+            # rank zero sends the HTTP request and advances the registry.
+            transfer = disk_update(self.registry, revision)
+            self.actor.connect_engine(self.engine, transfer)
+            self.actor.update_weights(transfer)
+            self.actor.set_version(revision)
+            self.updates.append(self.ranks.broadcast())
+            return
         sync_checkpoint(adapter)
         fingerprints = optimizer_fingerprints(adapter)
+        if len(fingerprints) != self.ranks.world + 1:
+            raise RuntimeError("Expected optimizer state on each rank and one shared scheduler")
         record = {**training, "optimizer": stats, "parameter_sha256_before": previous["weight_sha256"],
                   "parameter_sha256_after": after, "source_revision": revision - 1,
                   "exported_optimizer_sha256": fingerprints, "rng_sha256": rng_digest, "update_steps": 1}
@@ -187,20 +233,24 @@ class AgentTrainer(PPOTrainer):
             store_json(directory / "native-update.json", {**record, "publication": publication})
 
         publication = publish_native(self.actor, endpoint=self.endpoint, registry=self.registry,
-                                     revision=revision, digest=after, rollout=self.rollout,
+                                     revision=revision, digest=after, rollout=self.engine,
                                      prepare_commit=prepare_commit)
-        self.updates.append({**record, "publication": publication})
+        self.updates.append(self.ranks.broadcast({**record, "publication": publication}))
 
     def _save_training_state(self, **kwargs):
-        store_json(self.output / "progress.json", {"updates": self.updates})
+        if self.ranks.leader and self.updates:
+            store_json(self.output / "progress.json", {"committed_steps": len(self.updates),
+                       "revision": self.updates[-1]["publication"]["active"]["revision"]})
 
     def _export_and_commit_stats(self, epoch, epoch_step, global_step, actor_stats_before_exchange=None):
         stats = self.actor.export_stats()
+        if not self.ranks.leader:
+            return
         result = {"epoch": epoch, "epoch_step": epoch_step, "global_step": global_step, "metrics": stats}
         store_json(self.output / "checkpoints" / f"v{self.initial_revision + global_step + 1}" / "stats.json", result)
 
 
-def run_training(args, journal, *, backend_factory=None, policy_context=serve_policy, runtime_keys=()):
+def run_training(args, journal, *, backend_factory=None, policy_context=serve_policy, runtime_keys=(), ranks=ActorGroup()):
     torch.manual_seed(812)
     args.workers = len(args.render_gpus)
     settings = read_json(args.config) if args.config else {}
@@ -217,13 +267,15 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     if not args.backend_options:
         configuration.pop("backend_options")
     configuration["deployment"] = settings
+    if ranks.world > 1:
+        configuration["actor_world_size"] = ranks.world
     model_config = AutoConfig.from_pretrained(args.model, local_files_only=True)
     from roboareal.parameterization import resolve_training_spec
     spec = resolve_training_spec(getattr(args, "train_config", None), model_config)
     if spec.method != "lora":
         raise NotImplementedError(
-            "Full-parameter ASYNC PPOTrainer orchestration is not enabled by the single-GPU entry; "
-            "use roboareal.trainer.scaling for full-parameter FSDP runs with XCCL weight sync")
+            "Full-parameter publication is not enabled by the async trainer yet. "
+            "Use roboareal.trainer.scaling for full-parameter FSDP runs with XCCL weight sync")
     registry, traces = journal.registry, args.output / "policy-traces"
     # The original input checkpoint can seed a run even if its active registry later advances.
     base = read_json(args.initial / "native-update.json")
@@ -232,18 +284,23 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         for name in ("lr","calls_per_microbatch"):
             if name in saved:
                 configuration[name] = getattr(args,name)
-        initial, old, history = journal.recover(configuration)
+        initial, old, history = ranks.primary(lambda: journal.recover(configuration))
     else:
         start = base["source_revision"] + 1
         old = initial = make_binding(f"roboareal-v{start}", start, base["parameter_sha256_after"], args.initial / "adapter")
         if adapter_digest(args.initial / "adapter") != initial["weight_sha256"]:
             raise ValueError("Initial LoRA checkpoint does not match its digest")
-        journal.initialize(initial, configuration)
+        if ranks.leader:
+            journal.initialize(initial, configuration)
+        ranks.barrier()
         history = []
-    if len(history) >= args.steps:
-        store_json(args.output / "result.json", {"updates": history, "initial": initial, "final": old,
-                                                 "optimizer_restored": bool(base.get("exported_optimizer_sha256"))})
+    if len(history) >= args.steps and (args.output / "result.json").exists():
+        result = read_json(args.output / "result.json")
+        if result["final"] != old or len(result["updates"]) != len(history):
+            raise ValueError("Result does not match the committed checkpoint chain")
         return
+    if len(history) > args.steps:
+        raise ValueError("Run has more committed updates than the requested training horizon")
     revision = old["revision"]
     weights = (journal.checkpoint(revision) if history else args.initial) / "adapter"
     previous = history[-1] if history else base
@@ -253,10 +310,11 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     if optimizer_state and optimizer_fingerprints(weights) != optimizer_state:
         raise ValueError("Initial optimizer checkpoint does not match its digest")
     traces.mkdir(exist_ok=True)
-    pending, next_group = journal.backlog({row["group"] for row in history}, revision, args.max_lag)
+    pending, next_group = ranks.primary(lambda: journal.backlog({row["group"] for row in history}, revision, args.max_lag))
     completed = [group for group in pending if (journal.groups / f"{group:04d}" / "rollouts.json").exists()]
-    store_json(args.output / f"startup-{time.time_ns()}.json", {"revision": revision, "committed_steps": len(history),
-               "pending_groups": pending, "ready_groups": completed, "workers": args.workers})
+    if ranks.leader:
+        store_json(args.output / f"startup-{time.time_ns()}.json", {"revision": revision, "committed_steps": len(history),
+               "pending_groups": pending, "ready_groups": completed, "workers": args.workers, "actor_world_size": ranks.world})
     if backend_factory is None:
         module, name = args.environment.split(":", 1)
         backend_factory = getattr(importlib.import_module(module), name)
@@ -265,11 +323,11 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
     ports = [args.port+j for j in range(len(replicas)+1)]
     endpoints = [f"http://127.0.0.1:{port}" for port in ports]
     args.router = ReplicaPool(ports, probe_after_s=(args.backend_options or {}).get("probe_after_s", 15.0))
-    backend = backend_factory(args, settings, traces)
+    backend = backend_factory(args, settings, traces) if ranks.leader else None
     args.processor_cache = (args.backend_options or {}).get("processor_cache_gb",0)
     args.max_sequences = (args.backend_options or {}).get("max_sequences",0)
     train_cfg = actor_config(args.model, model_config, args.output, args.group_size * args.turn_limit,
-                             lr=getattr(args, "lr", 2e-5), spec=spec, use_decoupled_loss=True,
+                             lr=getattr(args, "lr", 2e-5), spec=spec, world_size=ranks.world, use_decoupled_loss=True,
                              rejection_sampling=RejectionSamplingConfig(action="clamp", lower=0.25, upper=4.0))
     if (args.backend_options or {}).get("skip_zero",False):
         train_cfg.kl_ctl = 0.
@@ -283,7 +341,7 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         from areal.api.cli_args import AgentConfig
         import secrets
 
-        if replicas or not hasattr(backend, "connect_engine"):
+        if replicas or (ranks.leader and not hasattr(backend, "connect_engine")):
             raise ValueError("The AReaL proxy requires a single server and a compatible external agent")
         agent = AgentConfig(
             agent_cls_path="roboareal.inference.areal_proxy._Agent",
@@ -295,16 +353,16 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
         experiment_name=train_cfg.experiment_name, trial_name=train_cfg.trial_name,
         use_lora=True, lora_name="roboareal", request_timeout=60, request_retries=1,
         consumer_batch_size=1, max_head_offpolicyness=args.max_lag,
-        max_concurrent_rollouts=getattr(backend, "concurrency", max(1, args.workers // args.group_size)),
+        max_concurrent_rollouts=ranks.primary(lambda: getattr(backend, "concurrency", max(1, args.workers // args.group_size))),
         check_trajectory_format=False, queue_size=max(4, args.max_lag + 2),
     )
     steps = args.steps - len(history)
     config = PPOConfig(actor=train_cfg, rollout=inference_cfg, dynamic_bs=True,
-                       total_train_epochs=1, total_train_steps=steps)
+                       total_train_epochs=1, total_train_steps=steps) if steps else None
     endpoint = f"http://127.0.0.1:{args.port}"
     with ExitStack() as stack:
-        if getattr(args, "profile_gpu", False):
-            devices = {int(os.environ["CUDA_VISIBLE_DEVICES"]),args.policy_gpu,*replicas}
+        if ranks.leader and getattr(args, "profile_gpu", False):
+            devices = {*map(int, os.environ["CUDA_VISIBLE_DEVICES"].split(",")), args.policy_gpu, *replicas}
             if not args.worker_host:
                 devices.update(args.render_gpus)
             stream = stack.enter_context(args.output.with_suffix(".gpu").open("a"))
@@ -315,42 +373,54 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             stack.callback(monitor.terminate)
         if getattr(backend, "close", None):
             stack.callback(backend.close)
-        # vLLM owns a separate rank-0 group. Its launcher must not see torchrun's rendezvous.
-        rank_env = {key: os.environ.pop(key) for key in distributed_launch_keys(os.environ)}
-        try:
-            logs = args.output / "sessions" / str(time.time_ns())
-            logs.mkdir(parents=True)
-            contexts = [policy_context(args, logs, traces, registry, old)]
-            for gpu, port in zip(replicas, ports[1:], strict=True):
-                peer = copy(args)
-                peer.policy_gpu, peer.port = gpu, port
-                folder = logs / f"replica-{gpu}"
-                folder.mkdir()
-                contexts.append(policy_context(peer, folder, traces, registry, old))
-            if len(contexts)>1 and getattr(args,"parallel_replicas",False):
-                from roboareal.inference.services import start_together
-                stack.enter_context(start_together(contexts))
-            else:
-                for context in contexts:
-                    stack.enter_context(context)
-        finally:
-            os.environ.update(rank_env)
-        bindings = {}
-        for group in pending:
-            if group not in completed:
-                entry = read_json(journal.groups / f"{group:04d}" / "admission.json")["policy"]
-                if entry["revision"] != revision:
+        if ranks.leader:
+            # vLLM owns a separate rank-0 group. Its launcher must not see torchrun's rendezvous.
+            rank_env = {key: os.environ.pop(key) for key in distributed_launch_keys(os.environ)}
+            try:
+                logs = args.output / "sessions" / str(time.time_ns())
+                logs.mkdir(parents=True)
+                contexts = [policy_context(args, logs, traces, registry, old)]
+                for gpu, port in zip(replicas, ports[1:], strict=True):
+                    peer = copy(args)
+                    peer.policy_gpu, peer.port = gpu, port
+                    folder = logs / f"replica-{gpu}"
+                    folder.mkdir()
+                    contexts.append(policy_context(peer, folder, traces, registry, old))
+                if len(contexts)>1 and getattr(args,"parallel_replicas",False):
+                    from roboareal.inference.services import start_together
+                    stack.enter_context(start_together(contexts))
+                else:
+                    for context in contexts:
+                        stack.enter_context(context)
+            finally:
+                os.environ.update(rank_env)
+            bindings = {}
+            for group in pending:
+                if group not in completed:
+                    entry = read_json(journal.groups / f"{group:04d}" / "admission.json")["policy"]
+                    if entry["revision"] != revision:
+                        bindings[entry["alias"]] = entry
+            if history and hasattr(backend, "evaluate_versions"):
+                for entry in [initial] + [r["publication"]["active"] for r in history[:-1]]:
                     bindings[entry["alias"]] = entry
-        if history and hasattr(backend, "evaluate_versions"):
-            for entry in [initial] + [r["publication"]["active"] for r in history[:-1]]:
-                bindings[entry["alias"]] = entry
-        for entry in bindings.values():
-            for service in endpoints:
-                restore_served_binding(service, entry, sglang=proxy)
-        for entry in [old,*bindings.values()]:
-            for port in ports:
-                args.router.admit(port,entry["alias"],entry["weight_sha256"])
+            for entry in bindings.values():
+                for service in endpoints:
+                    restore_served_binding(service, entry, sglang=proxy)
+            for entry in [old,*bindings.values()]:
+                for port in ports:
+                    args.router.admit(port,entry["alias"],entry["weight_sha256"])
+        ranks.barrier()
+        if steps == 0:
+            def finish_evaluation():
+                if getattr(backend, "evaluate_versions", None):
+                    backend.evaluate_versions(initial, history)
+                store_json(args.output / "result.json", {"updates": history, "initial": initial, "final": old,
+                           "status": "completed", "target_updates": args.steps,
+                           "optimizer_restored": None, "rng_restored": None})
+            ranks.primary(finish_evaluation)
+            return
         actor = AgentActor(train_cfg)
+        actor.ranks = ranks
         actor.response_logits = bool((args.backend_options or {}).get("response_logits", False))
         actor.train_spec = spec
         actor.calls_per_microbatch = getattr(args, "calls_per_microbatch", 1)
@@ -372,25 +442,32 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
             if optimizer_state:
                 actor._load_optimizer_state(str(weights))
                 actor._load_lr_scheduler_state(str(weights))
-            with (ThreadPoolExecutor(max_workers=getattr(backend, "workers", args.workers)) as pool,
-                  native_rollout(endpoint, registry, inference_cfg, keep_requests=True) as rollout,
-                  ExitStack() as resources):
-                rollout.set_version(revision)
-                if hasattr(backend, "connect_engine"):
-                    backend.connect_engine(rollout, resources, actor.model_config.image_token_id)
-                manager = rollout.workflow_executor.staleness_manager
-                manager.on_version_recovered(revision)
+            with ExitStack() as resources:
+                rollout = pool = None
+                if ranks.leader:
+                    pool = resources.enter_context(ThreadPoolExecutor(max_workers=getattr(backend, "workers", args.workers)))
+                    rollout = resources.enter_context(native_rollout(endpoint, registry, inference_cfg, keep_requests=True))
+                    rollout.set_version(revision)
+                    if hasattr(backend, "connect_engine"):
+                        backend.connect_engine(rollout, resources, actor.model_config.image_token_id)
+                    manager = rollout.workflow_executor.staleness_manager
+                    manager.on_version_recovered(revision)
+                else:
+                    rollout = ranks
                 # prepare_batch runs before PPOTrainer's first weight update.
                 actor.connect_engine(rollout, WeightUpdateMeta(type="disk", path=str(registry / "weights")))
                 workflow = RolloutGroups(args, registry, pool, backend=backend, backlog=(pending, next_group),
                                           budget=steps)
                 if hasattr(backend, "bind_capacity"):
                     backend.bind_capacity(workflow.has_capacity)
-                trainer = AgentTrainer(config, actor, rollout, endpoint, registry, args.output, steps, revision, history)
+                trainer = AgentTrainer(config, actor, rollout, endpoint, registry, args.output, steps, revision, history, ranks=ranks)
                 trainer.replicas = endpoints[1:]
                 trainer.router = args.router
                 if previous.get("rng_sha256"):
-                    restore_rng(weights, previous["rng_sha256"])
+                    rng = previous["rng_sha256"]
+                    if (isinstance(rng, list) and len(rng) != ranks.world) or (not isinstance(rng, list) and ranks.world > 1):
+                        raise ValueError("Training RNG requires the same number of actor ranks")
+                    restore_rng(weights, rng[ranks.rank] if isinstance(rng, list) else rng, ranks.rank)
                 status = "completed"
                 try:
                     trainer.train(workflow=workflow, dynamic_filter_fn=workflow.accept)
@@ -404,10 +481,14 @@ def run_training(args, journal, *, backend_factory=None, policy_context=serve_po
                 if ((status == "completed" and len(trainer.updates) != args.steps)
                         or final["revision"] != initial["revision"] + len(trainer.updates)):
                     raise RuntimeError("PPOTrainer exited without committing all updates")
-                if trainer.updates and getattr(backend, "evaluate_versions", None):
-                    backend.evaluate_versions(initial, trainer.updates)
+                def evaluate():
+                    if trainer.updates and getattr(backend, "evaluate_versions", None):
+                        backend.evaluate_versions(initial, trainer.updates)
+                ranks.primary(evaluate)
         finally:
             actor.destroy()
+    if not ranks.leader:
+        return
     store_json(args.output / "routing.json", args.router.services)
     store_json(args.output / "result.json", {"updates": trainer.updates, "initial": initial, "final": final,
                                              "status": status, "target_updates": args.steps,

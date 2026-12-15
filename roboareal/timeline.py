@@ -24,7 +24,13 @@ def overlap(a, b):
 def timeline(run):
     def load(path):
         return json.loads(path.read_text())
-    updates = load(run / ("result.json" if (run / "result.json").exists() else "progress.json"))["updates"]
+    if (run / "run.json").exists():
+        from .backends.journal import RunJournal
+        from .backends.publication import active_binding
+        journal = RunJournal(run)
+        updates = journal.history(load(run / "run.json")["initial"], active_binding(journal.registry))
+    else:
+        updates = load(run / ("result.json" if (run / "result.json").exists() else "progress.json"))["updates"]
     events = []
     def span(pid, tid, name, start, end, **details):
         events.append(dict(ph="X", pid=pid, tid=tid, name=name,

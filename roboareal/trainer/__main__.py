@@ -1,6 +1,6 @@
-"""Run a standalone, single-actor AReaL training job with an external rollout factory."""
+"""Run a standalone AReaL training job with an external rollout factory."""
 import argparse
-import os
+from contextlib import nullcontext
 from pathlib import Path
 import sys
 
@@ -66,29 +66,30 @@ def parse_args(argv=None):
 
 
 def start(args):
-    device = os.environ.get("CUDA_VISIBLE_DEVICES", "")
-    if os.environ.get("WORLD_SIZE") != "1" or not device.isdigit() or int(device) in [args.policy_gpu, *args.replica_gpus]:
-        raise SystemExit("Use torchrun with one visible actor GPU and a separate policy GPU")
+    from .distributed import actor_group
     from .async_train import run_training
 
-    if args.resume and not args.output.is_dir():
-        raise FileNotFoundError(args.output)
-    args.output.mkdir(parents=True, exist_ok=args.resume)
-    journal = RunJournal(args.output)
-    with journal.lock():
-        if args.initial is None:
-            args.initial = args.output / "initial"
-            if not args.resume:
-                from transformers import AutoConfig
-                from roboareal.parameterization import resolve_training_spec
-                spec = resolve_training_spec(args.train_config, AutoConfig.from_pretrained(args.model, local_files_only=True))
-                if spec.method == "lora":
-                    bootstrap(args.model, args.initial, spec=spec)
-                else:
-                    from .initialize import full_model_receipt
-                    full_model_receipt(args.model, args.initial)
-                    (args.initial / "weights").symlink_to(args.model, target_is_directory=True)
-        run_training(args, journal)
+    with actor_group(args) as ranks:
+        if ranks.leader:
+            if args.resume and not args.output.is_dir():
+                raise FileNotFoundError(args.output)
+            args.output.mkdir(parents=True, exist_ok=args.resume)
+        journal = RunJournal(args.output)
+        with journal.lock() if ranks.leader else nullcontext():
+            if args.initial is None:
+                args.initial = args.output / "initial"
+                if ranks.leader and (not args.resume or not (args.initial / "native-update.json").exists()):
+                    from transformers import AutoConfig
+                    from roboareal.parameterization import resolve_training_spec
+                    spec = resolve_training_spec(args.train_config, AutoConfig.from_pretrained(args.model, local_files_only=True))
+                    if spec.method == "lora":
+                        bootstrap(args.model, args.initial, spec=spec)
+                    else:
+                        from .initialize import full_model_receipt
+                        full_model_receipt(args.model, args.initial)
+                        (args.initial / "weights").symlink_to(args.model, target_is_directory=True)
+            ranks.barrier()
+            run_training(args, journal, ranks=ranks)
 
 
 if __name__ == "__main__":

@@ -201,13 +201,22 @@ def native_rollout(endpoint, registry, config, *, keep_requests=False, full_weig
         rollout.destroy()
 
 
+def disk_update(registry, revision):
+    from areal.api.io_struct import WeightUpdateMeta
+
+    return WeightUpdateMeta(
+        type="disk", path=str(registry / "weights" / f"weight_update_v{revision}"),
+        use_lora=True, lora_name="roboareal", version=revision, clear_checkpoint_after_load=False,
+    )
+
+
 def publish_native(actor, *, endpoint, registry, revision, digest, rollout=None, prepare_commit=None):
     """Publish the actor through AReaL and commit the request-routing pointer on success."""
     import fcntl
     import logging
 
     from areal.api.cli_args import InferenceEngineConfig
-    from areal.api.io_struct import WeightUpdateMeta, get_versioned_lora_name
+    from areal.api.io_struct import get_versioned_lora_name
 
     registry = registry.resolve(strict=True)
     alias = get_versioned_lora_name("roboareal", revision)
@@ -234,10 +243,7 @@ def publish_native(actor, *, endpoint, registry, revision, digest, rollout=None,
             engine = nullcontext(rollout)
         with engine as rollout:
             rollout.set_version(old["revision"])
-            meta = WeightUpdateMeta(
-                type="disk", path=str(adapter), use_lora=True, lora_name="roboareal",
-                version=revision, clear_checkpoint_after_load=False,
-            )
+            meta = disk_update(registry, revision)
             actor.connect_engine(rollout, meta)
             started = time.time_ns()
             try:

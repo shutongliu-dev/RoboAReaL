@@ -44,3 +44,11 @@ class JobTests(unittest.TestCase):
             with patch.dict(os.environ, env), patch("roboareal.trainer.__main__.start") as start:
                 main(command[command.index("train"):])
                 self.assertTrue(start.call_args.args[0].resume)
+
+    def test_two_fsdp_ranks_one_controller(self):
+        with patch.dict(os.environ, {"TRAIN_GPU_2": "6"}), patch("os.execve") as execute:
+            main(["train", "--config", "configs/contact-dp.json"])
+            _, command, env = execute.call_args.args
+            self.assertEqual(command[command.index("--nproc-per-node") + 1], "2")
+            self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "2,6")
+            self.assertNotIn("--resume", command)

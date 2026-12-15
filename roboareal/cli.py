@@ -119,8 +119,8 @@ def main(argv=None):
         job = load_job(cli.config)
         actors, args = job_args(job, resume=cli.resume)
         signature = hashlib.sha256(json.dumps(job, sort_keys=True, allow_nan=False).encode()).hexdigest()
-        if len(actors) != 1 or (args.train_config or {}).get("method") == "full":
-            raise ValueError("For multi-rank or full training use roboareal.trainer.scaling")
+        if (args.train_config or {}).get("method") == "full":
+            raise ValueError("For full training use roboareal.trainer.scaling")
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if cli.dry_run:

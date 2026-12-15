@@ -276,7 +276,8 @@ class DecisionGroups:
         held = held_states(arena.indices, self.held)
         begin = min(u["rollout_admitted_ns"] for u in updates)
         earliest = min(json.loads(p.read_text())["admitted_ns"] for p in self.args.output.glob("groups/*/admission.json"))
-        gpus = {self.args.policy_gpu, *getattr(self.args,"replica_gpus",[]), int(os.environ["CUDA_VISIBLE_DEVICES"])}
+        gpus = {self.args.policy_gpu, *getattr(self.args, "replica_gpus", []),
+                *map(int, os.environ["CUDA_VISIBLE_DEVICES"].split(","))}
         for node in arena.nodes:
             gpus.add((node["host"],node["gpu"]) if node.get("host") else node["gpu"])
         if self.args.pose:

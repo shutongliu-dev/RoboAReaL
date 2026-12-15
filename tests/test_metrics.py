@@ -66,3 +66,21 @@ class EvidenceTests(unittest.TestCase):
         file = self.root / "gpu"
         file.write_text("2026/12/15 00:00:00.100, 1, 40, 90\ntruncated, 1, 2, 3\n")
         self.assertEqual(utilization(file, 0, 2e9)["1"]["mean_percent"], 40)
+
+    def test_checks_supervision_on_all_ranks(self):
+        path = self.root / "run.json"
+        config = json.loads(path.read_text())
+        config["configuration"]["actor_world_size"] = 2
+        store_json(path, config)
+        step = self.root / "checkpoints/v1/native-update.json"
+        record = json.loads(step.read_text())
+        with self.assertRaisesRegex(ValueError, "rank receipt"):
+            evidence(self.root)
+        record["ranks"] = [dict(rank=i, response_tokens=4, input_tokens=134, microbatches=1,
+                                peak_mib=1000) for i in range(2)]
+        store_json(step, record)
+        self.assertEqual(evidence(self.root)["ranks"]["1"]["responses"], 4)
+        record["ranks"][0]["response_tokens"] = 5
+        store_json(step, record)
+        with self.assertRaisesRegex(ValueError, "token count"):
+            evidence(self.root)

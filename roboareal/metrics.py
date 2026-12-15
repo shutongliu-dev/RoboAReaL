@@ -115,9 +115,25 @@ def evidence(root):
         raise ValueError("Committed group is missing its admission")
     training = config["configuration"]
     accumulated = Counter()
+    lanes = {}
+    world = training.get("actor_world_size", 1)
     for row in updates:
         ends.append(row["publication"]["routing_committed_ns"])
         accumulated.update(row["masks"])
+        ranks = row.get("ranks", [])
+        if not ranks and world == 1:
+            continue
+        if len(ranks) != world or {r["rank"] for r in ranks} != set(range(world)):
+            raise ValueError("Missing or duplicate training rank receipt")
+        if sum(r["response_tokens"] for r in ranks) != row["masks"]["trained_tokens"]:
+            raise ValueError("Data parallel supervision does not match the committed token count")
+        for rank in ranks:
+            lane = lanes.setdefault(str(rank["rank"]), {"responses": 0, "inputs": 0,
+                                                        "peak_mib": 0, "microbatches": 0})
+            lane["responses"] += rank["response_tokens"]
+            lane["inputs"] += rank["input_tokens"]
+            lane["microbatches"] += rank["microbatches"]
+            lane["peak_mib"] = max(rank["peak_mib"], lane["peak_mib"])
     if accumulated["context_tokens_in_loss"] or accumulated["turns"] != len(unique):
         raise ValueError("Mask or trace accounting failed")
     start = min(starts, default=0)
@@ -129,6 +145,7 @@ def evidence(root):
         "status": result.get("status", "completed" if result else "partial"),
         "startup_count": len(list(root.glob("startup-*.json"))),
         "target_updates": training["steps"], "updates": len(updates),
+        "actor_world_size": world, "ranks": lanes,
         "initial_sha256": config["initial"]["weight_sha256"], "final_sha256": current["weight_sha256"],
         "optimizer_restored": result.get("optimizer_restored"), "rng_restored": result.get("rng_restored"),
         "admissions": len(starts), "completed_groups": len(group_s), "rejections": dict(reasons),

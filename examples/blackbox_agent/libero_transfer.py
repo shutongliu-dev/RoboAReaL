@@ -43,7 +43,7 @@ def setup_plan(root, index, offset, size):
             raise ValueError("The demonstration does not contain the requested post-close decision")
         prefix = commands[:first + offset].tolist()
     chunks = tuple(prefix[i:i+100] for i in range(0, len(prefix), 100))
-    return ResetPlan(f"libero-osc-pose-v2/{size}", index, dict(task=TASK, initial=start), chunks)
+    return ResetPlan(f"libero-osc-pose-v3/{size}", index, dict(task=TASK, initial=start), chunks)
 
 
 def velocity_program(command, tcp, released):

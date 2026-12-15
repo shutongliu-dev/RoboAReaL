@@ -12,7 +12,7 @@ class LiberoAdapter:
 
     capabilities = CapabilityOffer(2, frozenset({"snapshot", "restore", "fork", "rng", "controller_state",
                                                 "pending_ops", "migrate", "serialize"}),
-                                   metadata={"strategy": "integration"})
+                                   metadata={"strategy": "integration", "isolated_replay": True})
 
     def __init__(self, *, python, task, gpu, log_path, size=224, timeout=150, host=None, root=None):
         root = root or Path(__file__).resolve().parents[2]

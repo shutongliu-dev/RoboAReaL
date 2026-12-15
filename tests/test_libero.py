@@ -52,3 +52,40 @@ class LiberoTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Incompatible"):
             a.restore(state)
         self.assertTrue(a.client.closed)
+
+    def test_lost_reply_after_real_contact_is_replayed_in_a_fresh_world(self):
+        from roboareal.backends.continuation import Recovery, SimulatorContinuation
+
+        seen = []
+        def launch(generation):
+            worker = self.worker(generation)
+            seen.append(worker)
+            return worker
+
+        slot = SimulatorContinuation(launch, Recovery(interval=3))
+        self.addCleanup(slot.close)
+        # Demo 2 catches changes to the column-major Jacobian layout on reset.
+        from recipes.libero.branch_bench import read_demo
+        start, prefix, suffix = read_demo(Path(os.environ["ROBOAREAL_TEST_LIBERO"]), SPATIAL[0], 2)
+        slot.reset(2, {"initial": start})
+        contact = slot.step(prefix)
+        self.assertGreater(slot.snapshot()["physical"]["gripper_contacts"], 0)
+        completed = []
+        def lose_reply(controls):
+            w = seen[0]
+            completed.append((w.step_original(controls), w.snapshot()))
+            w.close()
+            raise BrokenPipeError("dropped response after simulated release")
+
+        seen[0].step_original = seen[0].step
+        seen[0].step = lose_reply
+        events = []
+        with slot.events(events.append):
+            self.assertEqual(slot.observe(), contact)
+            result = slot.step(suffix)
+            self.assertEqual(len(seen), 2)
+            self.assertTrue(seen[0].client.closed)
+            self.assertEqual(digest(result), digest(completed[0][0]))
+            self.assertEqual(digest(slot.snapshot()), digest(completed[0][1]))
+            self.assertEqual(events[-1]["replayed"], 1)
+            self.assertTrue(result["success"])

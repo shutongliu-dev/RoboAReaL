@@ -23,6 +23,11 @@ PROFILES = (
     "libero_goal/open_the_middle_drawer_of_the_cabinet",
 ) + SPATIAL
 CONTROLLER = ("initial_joint", "goal_pos", "goal_ori", "kp", "kd")
+# A reset can leave OSC with a valid sample from before set_init_state.
+# Its first set_goal() uses that cache when new_update is false. Refreshing
+# unconditionally on restore changes the very first torque command.
+OSC_CACHE = ("ee_pos", "ee_ori_mat", "ee_pos_vel", "ee_ori_vel", "joint_pos", "joint_vel",
+             "J_pos", "J_ori", "J_full", "mass_matrix")
 
 
 def make_env(task, size):
@@ -53,7 +58,7 @@ def make_env(task, size):
     contract = dict(task=task, simulator="libero", mujoco=mj.__version__, robosuite=robosuite.__version__,
                     bddl=hashlib.sha256(bddl.read_bytes()).hexdigest(), state_size=state_size,
                     model=hashlib.sha256(env.model.get_xml().encode()).hexdigest(),
-                    control="OSC_POSE", hz=20, horizon=500, codec=2, cameras=list(CAMERAS), size=size)
+                    control="OSC_POSE", hz=20, horizon=500, codec=3, cameras=list(CAMERAS), size=size)
     ready = False
     done = success = False
     reward = 0.
@@ -83,11 +88,20 @@ def make_env(task, size):
         if not np.isfinite(vector).all():
             raise ValueError("Nonfinite integration state")
         name, values, offset, has_gauss, cached = np.random.get_state()
+        osc = None
+        if not ctrl.new_update:
+            # NumPy can dispatch different reductions for C and Fortran arrays.
+            # Losing the Jacobian layout changed a recorded control after reset.
+            arrays = {k: np.asarray(getattr(ctrl, k)) for k in OSC_CACHE}
+            osc = dict(values={k: a.tolist() for k, a in arrays.items()},
+                       column_major=[k for k, a in arrays.items()
+                                     if a.flags.f_contiguous and not a.flags.c_contiguous])
         return dict(contract=contract, physical=dict(vector=vector.tolist(), terminal=done, reward=reward,
                     success=success, step=env.timestep, cur_time=env.cur_time, contacts=contacts,
                     gripper_contacts=gripper_contacts,
                     fixtures=dict(pos=model.body_pos.tolist(), quat=model.body_quat.tolist()),
                     controller={k: np.asarray(getattr(ctrl, k)).tolist() for k in CONTROLLER},
+                    controller_cache=osc,
                     gripper=robot.gripper.current_action.tolist(),
                     rng=dict(numpy=[name, values.tolist(), offset, has_gauss, cached], python=random.getstate())))
 
@@ -133,7 +147,12 @@ def make_env(task, size):
         mj.mj_setState(model, data, vector, spec)
         for k in CONTROLLER:
             setattr(ctrl, k, np.asarray(s["controller"][k], dtype=np.float64))
-        ctrl.new_update = True
+        cached = s["controller_cache"]
+        ctrl.new_update = cached is None
+        if cached is not None:
+            for k in OSC_CACHE:
+                order = "F" if k in cached["column_major"] else "C"
+                setattr(ctrl, k, np.asarray(cached["values"][k], dtype=np.float64, order=order))
         robot.gripper.current_action = np.asarray(s["gripper"], dtype=np.float64)
         env.timestep, env.cur_time, env.done = s["step"], s["cur_time"], False
         done, success, reward, contacts = False, False, s["reward"], s["contacts"]

@@ -33,6 +33,8 @@ We partition text and image calls separately, dividing existing loss masks when 
 
 Resuming the same group committed four updates over 51 completed episodes with 3,323 control steps. There were 13 constant-reward groups. Three updates had zero lag and one lagged a single revision. The actor trained on 4,566 response tokens across 59 calls, including 47 visual calls. No context tokens entered the loss. Median on-policy log-probability MAE was 0.03746. Wall time includes the two failed attempts. Use this run to check correctness, not speed.
 
+[A reload check](bench/lib-full-panel/evaluation.json) served the starting and final checkpoints in separate vLLM processes. The held-out panel on IDs 16–19 returned 3/8 and 5/8. Each server used an evaluation-only registry. This small check exercises loading an older full policy after the training registry has advanced. It is too small to establish a learning effect.
+
 To reproduce from the base recipe, select two actor GPUs and one separate inference/render device. Use `parameterization={"method":"full"}`, training seed 2028, 4 steps, 30 groups maximum and learning rate 0.000002. Remove `max_loras_per_batch` and `vllm_compilation` from `options`. Set `weight_chunk_mb=256` and `overlap_checkpoint=true`. The run used a private memory-backed filesystem with space for all four checkpoints.
 
 ## How the reset was validated
@@ -83,3 +85,16 @@ roboareal compare "$OUT-panel"
 ```
 
 To exercise online prefetch, set `options.reset_prefetch_gpu` to a rendering device and supply an adapter with a pure `preview_reset(group)`. The default distance is the number of concurrent groups. Override it with `options.reset_prefetch_distance`. The reported training run used a shared reset cache without lookahead.
+
+## Lost motion replies
+
+[Fault injection results](bench/fault62/report.json) compare eight LIBERO demonstrations against uninterrupted controls. Each trial loses one reply after the simulator has executed a motion with prior gripper contact. A new process on the other rendering GPU restores the last checkpoint and replays only confirmed chunks. MuJoCo runs on CPU. Both GPUs are on the same host.
+
+| Snapshot interval in action chunks | Replayed chunks per failure | Exact trajectories | Median total checkpoint time per trajectory | Median recovery | p95 recovery |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 8/8 | 10.91 ms | 2.81 s | 3.66 s |
+| 3 | 2 | 8/8 | 4.62 ms | 3.78 s | 4.53 s |
+
+Exact agreement covers the full sequence of returned observations and the final state digest. Recovery includes replacement startup, restore, verification and replay. It excludes the new call that returns the missing result. Each row contains only eight samples, so the tail estimates are descriptive. This test exercises the simulator boundary using prerecorded controls. It makes no claim about agent process crashes, network partitions or a change in policy accuracy.
+
+See [the recovery contract and reproduction command](../../simulator-recovery.md) for the snapshot format and limitations.

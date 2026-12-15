@@ -103,4 +103,4 @@ roboareal compare "$OUT-eval"
 
 On interruption, reuse the original configuration and directory with `train --resume`. Use `evaluate --resume` only with the same panel. In Python call `job.train(max_restarts=2)`, `job.status(summary=True)` and `job.verify(all_versions=True)`. The blocking training call returns the absolute output directory and raises `subprocess.CalledProcessError` when the launcher fails.
 
-See [measured results and caveats](evidence/2026-12-15/README.md), [LIBERO state and training recipe](evidence/2026-12-15/libero.md) and [multi-GPU deployment](pipeline-scaling.md).
+See [measured results and caveats](evidence/2026-12-15/README.md), [LIBERO state and training recipe](evidence/2026-12-15/libero.md), [recovering a lost simulator reply](simulator-recovery.md) and [multi-GPU deployment](pipeline-scaling.md).

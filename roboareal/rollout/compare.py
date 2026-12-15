@@ -102,9 +102,16 @@ def _first_difference(row, ref):
 def _agreement(samples, reference):
     first = Counter()
     matched = common = reward = outcome = n = 0
+    initial_inputs = initial_unknown = initial_replies = 0
     for row, other in zip(samples, reference, strict=True):
         kind, prefix = _first_difference(row, other)
         first[kind] += 1
+        left, right = row["sampling"]["draws"][0], other["sampling"]["draws"][0]
+        if left.get("prompt") is None or right.get("prompt") is None:
+            initial_unknown += 1
+        elif left["prompt"] == right["prompt"]:
+            initial_inputs += 1
+            initial_replies += left["reply"] == right["reply"]
         matched += prefix
         common += min(len(row["sampling"]["draws"]), len(other["sampling"]["draws"]))
         reward += row["reward"] == other["reward"]
@@ -112,6 +119,8 @@ def _agreement(samples, reference):
             n += 1
             outcome += row["success"] == other["success"]
     return dict(first_difference=dict(first), identical_prefix_calls=matched, shared_draws=common,
+                equal_initial_inputs=initial_inputs, unknown_initial_inputs=initial_unknown,
+                equal_initial_pairs=initial_replies,
                 equal_rewards=reward, equal_success=outcome if n == len(samples) else None)
 
 
@@ -142,12 +151,17 @@ def compare(paths, baseline=0, draws=5000, *, against=None):
         per_agent = {a: _paired([r for r in samples if r["agent"] == a],
                                 [r for r in reference if r["agent"] == a], draws) for a in agents}
         stats = dict(step=step, digest=versions[step], agents=per_agent, **_paired(samples, reference, draws))
+        if sampling:
+            stats["paired_inputs"] = _agreement(samples, reference)
         if against:
             other = other_panels[step]
             if panel.keys() != other.keys() or any(panel[k]["agent"] != other[k]["agent"] for k in keys):
                 raise ValueError("Require the same cases and agents across runs")
             controls = [other[k] for k in keys]
+            by_agent = {a: _agreement([s for s in samples if s["agent"] == a],
+                                      [c for c in controls if c["agent"] == a]) for a in agents}
             stats["against"] = dict(digest=other_versions[step], same_policy=versions[step] == other_versions[step],
+                                    agents=by_agent,
                                     **_paired(samples, controls, draws), **_agreement(samples, controls))
         rows.append(stats)
     return dict(baseline=baseline, bootstrap_draws=draws, steps=rows,

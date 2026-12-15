@@ -151,6 +151,8 @@ def main(argv=None):
                           help="Reuse training server memory fraction when recorded, otherwise 0.38")
     evaluate.add_argument("--steps", type=int, nargs="+")
     evaluate.add_argument("--seeds", type=int, nargs="+", required=True)
+    evaluate.add_argument("--agent-workspace", type=Path,
+                          help="Use fresh per-task working directories at stable paths on the output filesystem")
     evaluate.add_argument("--sampling-seed", type=int,
                           help="Pair vLLM draws by task and request ordinal across checkpoints")
     evaluate.add_argument("--resume", action="store_true")

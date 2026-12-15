@@ -124,6 +124,6 @@ class CommandAgent:
         # An isolated default cwd prevents concurrent attempts overwriting files.
         return AgentLaunchSpec(
             name=opts.get("name", "external"), command=list(opts["command"]),
-            cwd=opts.get("cwd", str(episode.directory)), capabilities=deepcopy(opts.get("capabilities")),
+            cwd=opts.get("cwd", str(episode.workspace)), capabilities=deepcopy(opts.get("capabilities")),
             timeout_s=self.timeout,
         )

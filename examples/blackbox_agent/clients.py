@@ -78,16 +78,16 @@ def launch_tool_agent(settings, episode, endpoints, system, task_text):
         task_text=task_text,
         ura_root=os.environ.get("URA_ROOT", ""), ura_python=os.environ.get("URA_PYTHON", sys.executable),
     )
-    (episode.directory / "scratch").mkdir()
+    (episode.workspace / "scratch").mkdir()
     if args.agent == "qwen-code":
-        episode.on_close((episode.directory / "qwen-home" / "settings.json").unlink, missing_ok=True)
-    return launch_spec(args, episode.directory, endpoints.gateway_url, endpoints.gateway_key,
+        episode.on_close((episode.workspace / "qwen-home" / "settings.json").unlink, missing_ok=True)
+    return launch_spec(args, episode.workspace, endpoints.gateway_url, endpoints.gateway_key,
                        endpoints.client_key, episode.session_id, system, episode.gateway.tools.tools)
 
 
 def validate_agent_result(episode):
     if episode.task["agent"] == "ura":
-        result = json.loads((episode.directory / "ura-run" / "result.json").read_text())
+        result = json.loads((episode.workspace / "ura-run" / "result.json").read_text())
         if result["errors"]:
             raise OSError(f"Agent runtime error, see {episode.directory}")
 

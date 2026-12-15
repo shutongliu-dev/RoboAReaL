@@ -64,6 +64,9 @@ class CompareTests(unittest.TestCase):
             path.write_text(json.dumps(case))
         stats = compare([a], draws=0, against=[b])["steps"][0]["against"]
         self.assertTrue(stats["same_policy"])
+        self.assertEqual((stats["equal_initial_inputs"], stats["unknown_initial_inputs"],
+                          stats["equal_initial_pairs"]), (2, 1, 1))
+        self.assertEqual(sum(a["shared_draws"] for a in stats["agents"].values()), 4)
         self.assertEqual(stats["first_difference"], dict(identical=1, unknown_input=1, reply=1, prompt=1))
         self.assertEqual((stats["equal_success"], stats["identical_prefix_calls"], stats["shared_draws"]),
                          (4, 1, 4))

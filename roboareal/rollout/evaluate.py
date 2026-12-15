@@ -118,6 +118,9 @@ def evaluate(cli):
     provider = opts.get("provider", "vllm")
     proxy = provider == "areal-sglang"
     full = weight_kind(first) == "full"
+    args.evaluation_workspace = getattr(cli, "agent_workspace", None)
+    if args.evaluation_workspace is not None:
+        args.evaluation_workspace = args.evaluation_workspace.resolve()
     args.evaluation_sampling = None
     if getattr(cli, "sampling_seed", None) is not None:
         if provider != "vllm":
@@ -149,6 +152,8 @@ def evaluate(cli):
         if not tasks or len(set(json.dumps(t, sort_keys=True, allow_nan=False) for t in tasks)) != len(tasks):
             raise ValueError("Provide a nonempty list of distinct evaluation tasks")
         plan = dict(source=str(journal.root), steps=steps, digests=[b["weight_sha256"] for b in bindings], tasks=tasks)
+        if args.evaluation_workspace is not None:
+            plan["agent_workspace"] = str(args.evaluation_workspace)
         if args.evaluation_sampling is not None:
             plan["sampling"] = args.evaluation_sampling
         receipt = args.output / "evaluation-plan.json"

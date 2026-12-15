@@ -26,6 +26,7 @@ from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
 from roboareal.transitions import TransitionCache
 from .reset import ResetPrefetch, prepare_environment
+from .workspace import agent_workspace
 
 
 @dataclass
@@ -41,6 +42,12 @@ class Episode:
     metrics: dict = field(default_factory=dict)
     terminal_ns: int | None = None
     _cleanup: ExitStack = field(default_factory=ExitStack, repr=False)
+    _workspace: Path | None = field(default=None, repr=False)
+
+    @property
+    def workspace(self) -> Path:
+        """Fresh runtime files and cwd. Durable evidence belongs in directory."""
+        return self._workspace or self.directory
 
     def on_close(self, callback, *args, **kwargs):
         """Release adapter-owned resources even on a failed agent invocation."""
@@ -221,6 +228,8 @@ class ExternalRollouts:
             gateway.share_scheduler(self.resources)
             gateway.open_agent_session("external", session_id=sid, policy=binding)
             episode = Episode(folder, sid, task, gateway)
+            episode._workspace = stack.enter_context(agent_workspace(
+                getattr(self.args, "evaluation_workspace", None), folder, task))
             stack.enter_context(episode._cleanup)
             if slot.env is not None:
                 if isinstance(slot.env, SimulatorContinuation):

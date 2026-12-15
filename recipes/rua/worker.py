@@ -1,5 +1,6 @@
 """One persistent ManiSkill process, JSON transport, GPU PhysX and separate rendering."""
 import base64
+import hashlib
 import io
 import json
 import os
@@ -199,7 +200,7 @@ def main():
                         if shared.shape != rgb.shape:
                             raise ValueError("Unexpected camera shape")
                         shared[:] = rgb
-                        result.update(rgb_slot=slot)
+                        result.update(rgb_slot=slot, rgb_hash=hashlib.sha256(shared).hexdigest())
                     result.update(qpos=obs["agent"]["qpos"][0].tolist(), task=current)
             elif op == "chunk":
                 actions = np.array(cmd["actions"], dtype=np.float32)

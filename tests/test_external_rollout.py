@@ -3,7 +3,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from recipes.rua.env_adapter import ManiSkillWorkerAdapter
 from roboareal.inference.episodes import episode_from_calls
@@ -111,8 +111,9 @@ class EpisodeTests(unittest.TestCase):
                 render(["unknown"], [None])
 
     def test_worker_target_survives_observation_and_restore(self):
-        env = object.__new__(ManiSkillWorkerAdapter)
-        env.task, env.headless = "abc", True
+        with tempfile.TemporaryDirectory() as tmp, patch("recipes.rua.env_adapter.WorkerClient"):
+            env = ManiSkillWorkerAdapter(python="python", root=tmp, gpu=0, headless=True, task="abc",
+                                         log_path=Path(tmp) / "worker.log")
         target = [0., 0., 0.1]
         contract = {"task": "abc"}
         env._call = Mock(side_effect=[dict(contract=contract, fixture=target),
@@ -128,3 +129,24 @@ class EpisodeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             env.step(dict(target=target, steps=50))
         self.assertEqual(env._call.call_count, 6)
+
+    def test_pose_chunks_have_private_rgb_and_cannot_reuse_observation_after_restore(self):
+        target = [0., 0., 0.1]
+        contract = {"task": "PushCube-v1"}
+        frame = dict(image="tiny jpeg", tcp=target, rgb_slot=2, rgb_hash="digest", task=contract["task"],
+                     qpos=[0.] * 9)
+        with tempfile.TemporaryDirectory() as tmp, patch("recipes.rua.env_adapter.WorkerClient"):
+            env = ManiSkillWorkerAdapter(python="python", root=tmp, gpu=0, pose=True, rgb_dir=tmp, slot=2,
+                                         log_path=Path(tmp) / "worker.log")
+            env._call = Mock(side_effect=[dict(contract=contract, fixture=target), frame,
+                                         dict(elapsed=10, count=10), frame, dict(contract=contract)])
+            self.assertNotIn("rgb_slot", env.reset(17))
+            native = env.native_observation()
+            self.assertNotIn("fixture", native)
+            self.assertEqual(native["rgb_hash"], "digest")
+            with self.assertRaisesRegex(ValueError, "finite"):
+                env.step({"op": "chunk", "actions": [[float("nan")] * 7] * 10})
+            self.assertEqual(env.step({"op": "chunk", "actions": [[0.] * 7] * 10})["step"], 10)
+            env.restore(dict(contract=contract, physical={}))
+            with self.assertRaisesRegex(ValueError, "Render"):
+                env.native_observation()

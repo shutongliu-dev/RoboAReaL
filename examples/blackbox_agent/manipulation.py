@@ -22,6 +22,15 @@ class Cube:
 
     def __init__(self, args, options):
         self.args = args
+        self.pi05 = options.get("pi05")
+        self.commands = {"lower", "push", "pull"}
+        self.help = "lower(), push() or pull()"
+        self.system = SYSTEM
+        if self.pi05 is not None:
+            self.commands.add("actor")
+            self.help = "lower(), push(), pull() or actor()"
+            self.system += ("\nYou may also write actor() as one line. It delegates up to ten physical steps "
+                            "to a visual manipulation policy for the current task. Check the returned view.")
         self.agents = options.get("agents", ["ura"])
         self.seeds = options.get("seeds", [17, 18, 19, 20])
         if not self.agents or not set(self.agents) <= {"ura", "qwen-code"} or not self.seeds:
@@ -39,10 +48,16 @@ class Cube:
             raise ValueError("Use unique held-out evaluation seeds outside the training set")
         return [dict(self.task(index), seed=seed) for seed in seeds for index in range(4 * len(self.agents))]
 
+    def bind_resources(self, owner):
+        if self.pi05 is not None:
+            from recipes.rua.pi05_service import provision
+            self.directory, self.delegate = provision(owner, self.args.output/"resource-pool", self.pi05)
+
     def environment(self, slot, gpu):
+        options = dict(pose=True, rgb_dir=self.directory, slot=slot, binary=True) if self.pi05 is not None else {}
         return ManiSkillWorkerAdapter(
             python=self.args.maniskill_python, root=ROOT, gpu=gpu, timeout=self.args.episode_timeout,
-            log_path=self.args.output / "resource-pool" / f"worker-{slot}.log")
+            log_path=self.args.output / "resource-pool" / f"worker-{slot}.log", **options)
 
     def setup(self, episode):
         anchor = episode.observation["fixture"]
@@ -68,13 +83,17 @@ class Cube:
                 if episode.terminal_ns is not None:
                     return {"terminated": True, "success": episode.observation["success"]}
                 source = args.get("code")
-                commands = parse_program(source, {"lower", "push", "pull"}) if isinstance(source, str) else []
+                commands = parse_program(source, self.commands) if isinstance(source, str) else []
                 if not commands:
                     episode.metrics["invalid"] += 1
-                    return {"error": "Provide one or two lines of lower(), push() or pull()."}
+                    return {"error": f"Provide one or two lines of {self.help}."}
                 for command in commands:
                     target = list(episode.observation["tcp"])
-                    if command == "lower":
+                    if command == "actor":
+                        item = dict(seed=episode.task["seed"] + episode.metrics["motions"],
+                                    observation=episode.environment.native_observation())
+                        move = self.delegate(item, session_id=episode.session_id)
+                    elif command == "lower":
                         target[2] = .03
                         move = dict(target=target, speed=.85, steps=11)
                     else:
@@ -94,7 +113,7 @@ class Cube:
 
         for name, fn, description, fields in [
             ("observe_robot", observe, "View the camera, TCP position (meters) and simulator status.", {}),
-            ("run_program", run, "Execute one or two lines of lower(), push() or pull(). Return a camera receipt.",
+            ("run_program", run, f"Execute one or two lines of {self.help}. Return a camera receipt.",
              {"code": {"type": "string"}}),
             ("finish_task", finish, "End the episode. Success is checked by the simulator.", {}),
         ]:
@@ -106,7 +125,7 @@ class Cube:
 
     def agent(self, episode, endpoints):
         task_text = f"Task {episode.task['task']}. Slide the blue cube onto the circular target."
-        return launch_tool_agent(self.args, episode, endpoints, SYSTEM, task_text)
+        return launch_tool_agent(self.args, episode, endpoints, self.system, task_text)
 
     def reward(self, episode, process):
         validate_agent_result(episode)

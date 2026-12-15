@@ -16,18 +16,28 @@ class ManiSkillWorkerAdapter:
     capabilities = CapabilityOffer(level=1, features=frozenset({"snapshot", "restore"}))
 
     def __init__(self, *, python, root, gpu, task="PushCube-v1", physics="cpu",
-                 timeout=180.0, log_path=None, headless=False, fresh_scene=False, verified_replay=False, binary=False):
+                 timeout=180.0, log_path=None, headless=False, fresh_scene=False, verified_replay=False, binary=False,
+                 pose=False, rgb_dir=None, slot=None):
         self.python = str(python)
         self.root = str(Path(root).resolve())
         self.gpu = str(gpu)
         self.task = task
         self.timeout = timeout
         self.headless = headless
+        self.pose = pose
         self.log_path = Path(log_path) if log_path else Path("/tmp/roboareal-maniskill-adapter.log")
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         arguments = (["--cpu"] if physics == "cpu" else []) + (["--headless"] if headless else [])
         if binary:
             arguments.append("--binary")
+        if pose:
+            if headless:
+                raise ValueError("Pose mode requires the native RGB camera")
+            arguments.append("--pose")
+        if rgb_dir is not None:
+            if not pose or type(slot) is not int or slot < 0:
+                raise ValueError("Shared RGB requires pose mode and a nonnegative slot")
+            arguments.extend(["--rgb-dir", str(rgb_dir), "--slot", str(slot)])
         if fresh_scene:
             arguments.append("--fresh-scene")
         if verified_replay:
@@ -55,10 +65,19 @@ class ManiSkillWorkerAdapter:
                   "success": self.success, "terminated": self.terminal}
         if not self.headless:
             result["image"] = r["image"]
+        if self.pose:
+            # Local tool input only. Do not include raw frames or scene
+            # metadata in agent-facing receipts.
+            self._native = {k: r[k] for k in ("base", "rgb_slot", "rgb_hash", "qpos", "task") if k in r}
         if extra:
             result.update(extra)
         self._last_obs = result
         return result
+
+    def native_observation(self):
+        if not self.pose or self._last_obs is None:
+            raise ValueError("Render the pose-mode environment before requesting a VLA observation")
+        return self._native.copy()
 
     def reset(self, seed, options=None):
         self.task = (options or {}).get("task", self.task)
@@ -84,6 +103,11 @@ class ManiSkillWorkerAdapter:
                     or not 0 < speed <= 1 or type(steps) is not int or not 1 <= steps <= 40):
                 raise ValueError("Expected finite xyz, 0 < speed <= 1 and 1..40 steps")
             response = self._call({"op": "execute", "target": target, "speed": speed, "steps": steps})
+        elif self.pose and isinstance(action, dict) and action.get("op") == "chunk":
+            actions = action.get("actions", ())
+            if len(actions) != 10 or any(len(row) != 7 or not all(map(math.isfinite, row)) for row in actions):
+                raise ValueError("Expected ten finite 7-D pose actions")
+            response = self._call({"op": "chunk", "actions": actions})
         else:
             raise ValueError("ManiSkill adapter expects {'target': [x,y,z], 'speed': ..., 'steps': ...}")
         self.success = bool(response.get("success"))
@@ -113,6 +137,7 @@ class ManiSkillWorkerAdapter:
         self.success = bool(state.get("success", physical.get("success", False)))
         self.reward = float(physical.get("reward", 0.0))
         self.steps = int(physical.get("elapsed", 0))
+        self._last_obs = None
         return response
 
     def close(self):

@@ -21,6 +21,55 @@ from roboareal.sessions import SessionError, SessionManager
 from roboareal.states import StateStore
 
 
+class GatewayCleanupTests(unittest.TestCase):
+    def test_close_releases_siblings_scheduler_and_anonymous_state_on_failure(self):
+        gateway = ResourceGateway()
+        scratch = Path(gateway._scratch.name)
+        self.addCleanup(gateway.close)
+        with self.assertRaises(ValueError):
+            gateway.attach_scheduler({"env": 0})
+        self.assertIsNone(gateway._scheduler_thread)
+        gateway.attach_scheduler({"env": 2})
+        thread = gateway._scheduler_thread
+        closed = []
+
+        class Environment:
+            def close(self):
+                closed.append(self)
+                if len(closed) == 1:
+                    raise OSError("broken simulator")
+
+        gateway.environments.register("local", Environment)
+        for _ in range(2):
+            gateway.open_environment("local", "test")
+        self.assertTrue(scratch.exists())
+        with self.assertRaisesRegex(OSError, "broken simulator"):
+            gateway.close()
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(closed), 2)
+        self.assertFalse(scratch.exists())
+
+    def test_failed_environment_negotiation_returns_owned_worker(self):
+        gateway = ResourceGateway()
+        self.addCleanup(gateway.close)
+        closed = []
+
+        class BadOffer:
+            def capabilities(self):
+                raise RuntimeError("invalid capabilities")
+
+            def close(self):
+                closed.append(self)
+
+        for borrowed in (False, True):
+            name = str(borrowed)
+            gateway.environments.register(name, BadOffer, borrowed=borrowed)
+            with self.assertRaisesRegex(RuntimeError, "invalid capabilities"):
+                gateway.open_environment(name, "test")
+            self.assertEqual(gateway.environments.adapters, {})
+        self.assertEqual(len(closed), 1)
+
+
 class CapabilityTests(unittest.TestCase):
     def test_level2_requires_every_recoverable_layer(self):
         env = CapabilityOffer(level=2, features=frozenset({

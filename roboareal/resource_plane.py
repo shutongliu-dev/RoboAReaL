@@ -8,10 +8,12 @@ requirements and session/state handles; it never inspects tool semantics.
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
 import json
 import math
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import threading
 import time
 from urllib.request import Request, urlopen
@@ -175,12 +177,13 @@ class EnvironmentProxy:
         if profile not in self.factories:
             raise ResourceError(f"Unknown environment profile: {profile}")
         adapter = self.factories[profile]()
-        offer = self.capabilities(adapter)
-        session = self.sessions.create("environment", owner,
-                                       capabilities=offer.to_dict(),
-                                       metadata={**(metadata or {}), "profile": profile})
-        self.adapters[session.session_id] = adapter
+        session = None
         try:
+            offer = self.capabilities(adapter)
+            session = self.sessions.create("environment", owner,
+                                           capabilities=offer.to_dict(),
+                                           metadata={**(metadata or {}), "profile": profile})
+            self.adapters[session.session_id] = adapter
             if seed is not None:
                 with self.locks[session.session_id]:
                     observation = adapter.reset(seed, options or {})
@@ -190,13 +193,15 @@ class EnvironmentProxy:
                               profile=profile, seed=seed, capabilities=offer.to_dict())
             return session, observation
         except Exception:
-            self.adapters.pop(session.session_id, None)
+            if session is not None:
+                self.adapters.pop(session.session_id, None)
+                self.locks.pop(session.session_id, None)
+                self.sessions.fail(session.session_id)
             try:
                 if profile not in self.borrowed:
                     adapter.close()
             except Exception:
                 pass
-            self.sessions.fail(session.session_id)
             raise
 
     def reset(self, session_id, seed, options=None):
@@ -348,12 +353,13 @@ class ResourceGateway:
         self.sessions = SessionManager(self.root)
         self.registry = registry or ResourceRegistry()
         self.trace = TraceLog(self.root / "resource-trace.jsonl" if self.root is not None else None)
+        self._scratch = None
         if state_store is None:
             if self.root is not None:
                 state_store = StateStore(self.root / "states")
             else:
-                import tempfile
-                state_store = StateStore(Path(tempfile.mkdtemp(prefix="roboareal-states-")))
+                self._scratch = TemporaryDirectory(prefix="roboareal-states-")
+                state_store = StateStore(Path(self._scratch.name))
         self.virtualizer = PhysicalStateVirtualizer(state_store)
         self.environments = EnvironmentProxy(self.sessions, self.trace, self.registry)
         self.tools = ToolProxy(self.sessions, self.trace, self.registry)
@@ -368,22 +374,35 @@ class ResourceGateway:
         """Optional background scheduler for tool calls; keeps resource semantics uniform."""
         if self._scheduler is not None:
             raise ResourceError("Scheduler already attached")
-        import asyncio, threading
+        import asyncio
         from .scheduling import PhysicalAwareScheduler
+        # Reject a bad resource configuration on the caller thread.
+        scheduler = PhysicalAwareScheduler(capacity, max_queue=max_queue, max_inflight=max_inflight)
         ready = threading.Event()
-        def runner():
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            self._scheduler_loop = loop
-            self._scheduler = PhysicalAwareScheduler(capacity, max_queue=max_queue, max_inflight=max_inflight)
+        failures = []
+
+        async def serve():
+            self._scheduler_loop = asyncio.get_running_loop()
+            self._stop = asyncio.Event()
             ready.set()
+            await self._stop.wait()
+
+        def runner():
             try:
-                loop.run_forever()
-            finally:
-                loop.close()
+                asyncio.run(serve())
+            except BaseException as exc:
+                if ready.is_set():
+                    raise
+                failures.append(exc)
+                ready.set()
+
         self._scheduler_thread = threading.Thread(target=runner, name="roboareal-scheduler", daemon=True)
         self._scheduler_thread.start()
-        ready.wait(timeout=5)
+        ready.wait()
+        if failures:
+            self._scheduler_thread = None
+            raise ResourceError("Could not initialize resource scheduler") from failures[0]
+        self._scheduler = scheduler
         self._direct_tool_call = self.tools.call
         return self._scheduler
 
@@ -397,12 +416,22 @@ class ResourceGateway:
 
     def close(self):
         self.sessions.drain(timeout=120)
-        for session_id in list(self.environments.adapters):
-            self.environments.close(session_id)
-        if self._scheduler_thread is not None and self._scheduler_loop is not None:
-            self._scheduler_loop.call_soon_threadsafe(self._scheduler_loop.stop)
+        # A broken environment must not strand other simulators or keep
+        # threads, model clients or anonymous state directories alive.
+        with ExitStack() as cleanup:
+            if self._scratch is not None:
+                cleanup.callback(self._scratch.cleanup)
+                self._scratch = None
+            cleanup.callback(self._detach_scheduler)
+            for session_id in list(self.environments.adapters):
+                cleanup.callback(self.environments.close, session_id)
+
+    def _detach_scheduler(self):
         if self._scheduler_thread is not None:
+            self._scheduler_loop.call_soon_threadsafe(self._stop.set)
             self._scheduler_thread.join(timeout=5)
+            if self._scheduler_thread.is_alive():
+                raise TimeoutError("Resource scheduler did not stop")
         self._scheduler = self._scheduler_thread = self._scheduler_loop = None
         self._direct_tool_call = None
 

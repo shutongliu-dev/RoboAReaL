@@ -6,15 +6,17 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from threading import RLock
 import zlib
 
 from .backends.publication import store_json
+from . import state_pages
+from .state_pages import canonical
 
 
-def canonical(obj):
-    return json.dumps(
-        obj, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")
-    ).encode()
+def _version(path):
+    stat = path.stat()
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
 def digest(obj):
@@ -27,6 +29,11 @@ def validate(frame, key):
     for field in ("context", "rng", "physical", "tools", "contract", "node", "parent"):
         if field not in frame:
             raise ValueError(f"Checkpoint missing {field}")
+    if not isinstance(frame["physical"], dict) or not isinstance(frame["tools"], dict):
+        raise ValueError("Expected physical and tool state mappings")
+    if frame["parent"] is not None and (not isinstance(frame["parent"], str) or
+                                         not re.fullmatch("[0-9a-f]{64}", frame["parent"])):
+        raise ValueError("Invalid lineage reference")
     if not frame["contract"] or frame["physical"].get("terminal") or frame["tools"].get("pending"):
         raise ValueError("Snapshots require a live, quiescent decision boundary")
     if frame.get("pending_ops"):
@@ -36,10 +43,15 @@ def validate(frame, key):
 class StateStore:
     """Independent forks read fresh copies. No pickle or host-side model references."""
 
-    def __init__(self, root, *, cache_bytes=16 << 20, dedup=False):
-        if cache_bytes < 0:
-            raise ValueError("Negative cache size")
+    def __init__(self, root, *, cache_bytes=16 << 20, dedup=False, transfer_bytes=512 << 20):
+        if cache_bytes < 0 or transfer_bytes <= 0:
+            raise ValueError("Invalid cache or transfer budget")
+        if dedup not in (False, True, "pages"):
+            raise ValueError("Use dedup=false, true or 'pages'")
         self.dedup = dedup
+        self.transfer_bytes = transfer_bytes
+        self.page_stats = Counter()
+        self.lock = RLock()
         self.pins = Counter()
         self.shared_bytes = 0
         self.limit, self.used = cache_bytes, 0
@@ -56,8 +68,6 @@ class StateStore:
     def save(self, *, contract, node, physical, context, tools, rng, parent=None,
              controller=None, pending_ops=None, observations=None, policy_revision=None,
              trajectory_ref=None, metadata=None):
-        if parent and self.load(parent)["contract"] != contract:
-            raise ValueError("Cannot change environment within a prefix")
         frame = dict(
             schema=1,
             contract=contract,
@@ -75,13 +85,24 @@ class StateStore:
                            ("trajectory_ref", trajectory_ref), ("metadata", metadata)):
             if value is not None:
                 frame[key] = value
-        return self._put(frame, digest(frame))
+        with self.lock:
+            if parent and self.load(parent)["contract"] != contract:
+                raise ValueError("Cannot change environment within a prefix")
+            return self._put(frame, digest(frame))
 
     def _put(self, frame, key):
         validate(frame, key)
         try:
             metadata = frame
-            if self.dedup:
+            if self.dedup == "pages":
+                metadata, pages = state_pages.split(frame)
+                for ref, raw in pages.items():
+                    reused, written = state_pages.put_page(self.root, ref, raw)
+                    self.shared_bytes += reused
+                    self.page_stats["unique_writes"] += int(bool(written))
+                    self.page_stats["reuses"] += int(bool(reused))
+                    self.page_stats["written_bytes"] += written
+            elif self.dedup:
                 body = frame["physical"]
                 ref = digest(body)
                 blob = self.path(ref).with_suffix(".physical")
@@ -98,33 +119,42 @@ class StateStore:
         return key
 
     def load(self, key):
+        with self.lock:
+            return self._load(key)
+
+    def _load(self, key):
         path = self.path(key)
-        stat = path.stat()
-        version = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        version = _version(path)
         if key in self.cache:
-            old, data, blob_version = self.cache.pop(key)
-            if blob_version:
-                blob, previous = blob_version
+            old, data, dependencies = self.cache.pop(key)
+            for blob, previous in dependencies:
                 try:
-                    current = blob.stat()
-                    if (current.st_ino, current.st_size, current.st_mtime_ns) != previous:
+                    if _version(blob) != previous:
                         old = None
+                        break
                 except FileNotFoundError:
                     old = None
             if old == version:
-                self.cache[key] = old, data, blob_version
+                self.cache[key] = old, data, dependencies
                 self.hits += 1
                 return json.loads(data)
             self.used -= len(data)
         self.misses += 1
         data = path.read_bytes()
         frame = json.loads(data)
-        blob_version = None
-        if "blob" in frame:
+        dependencies = []
+        if frame.get("format") == state_pages.FORMAT:
+            def read_page(ref):
+                file = state_pages.page_path(self.root, ref)
+                dependencies.append((file, _version(file)))
+                return state_pages.decode_page(ref, file.read_bytes())
+
+            frame = state_pages.restore(frame, read_page, limit=self.transfer_bytes)
+            data = canonical(frame)
+        elif "blob" in frame:
             ref = frame.pop("blob")
             blob = self.path(ref).with_suffix(".physical")
-            stat = blob.stat()
-            blob_version = (blob, (stat.st_ino, stat.st_size, stat.st_mtime_ns))
+            dependencies.append((blob, _version(blob)))
             frame["physical"] = json.loads(blob.read_bytes())
             if digest(frame["physical"]) != ref:
                 raise ValueError("Physical blob mismatch")
@@ -135,24 +165,30 @@ class StateStore:
                 _, (_, removed, _) = self.cache.popitem(last=False)
                 self.used -= len(removed)
                 self.evictions += 1
-            self.cache[key] = version, data, blob_version
+            self.cache[key] = version, data, dependencies
             self.used += len(data)
         return frame
 
     @contextmanager
     def pin(self, key):
-        self.load(key)
-        self.pins[key] += 1
+        with self.lock:
+            self.load(key)
+            self.pins[key] += 1
         try:
             yield
         finally:
-            self.pins[key] -= 1
-            if not self.pins[key]:
-                del self.pins[key]
+            with self.lock:
+                self.pins[key] -= 1
+                if not self.pins[key]:
+                    del self.pins[key]
 
     def collect(self, retain):
         """Explicit single-owner sweep at a quiescent boundary. Keep ancestors and pins."""
-        live, blobs = set(), set()
+        with self.lock:
+            return self._sweep(retain)
+
+    def _sweep(self, retain):
+        live, blobs, pages = set(), set(), set()
         pending = list(retain) + list(self.pins)
         while pending:
             key = pending.pop()
@@ -162,11 +198,14 @@ class StateStore:
             live.add(key)
             if state["parent"]:
                 pending.append(state["parent"])
-            ref = json.loads(self.path(key).read_bytes()).get("blob")
+            raw = json.loads(self.path(key).read_bytes())
+            ref = raw.get("blob")
+            if raw.get("format") == state_pages.FORMAT:
+                pages.update(state_pages.references(raw))
             if ref:
                 blobs.add(ref)
         removed = Counter()
-        for suffix, keep in [(".json", live), (".physical", blobs)]:
+        for suffix, keep in [(".json", live), (".physical", blobs), (".page", pages)]:
             for path in self.root.glob("*" + suffix):
                 key = path.stem
                 if key in keep or not re.fullmatch("[0-9a-f]{64}", key):
@@ -189,29 +228,67 @@ class StateStore:
             evictions=self.evictions,
             entries=len(self.cache),
             shared_bytes=self.shared_bytes,
+            pages=dict(self.page_stats),
         )
 
-    def export(self, key, *, known=()):
+    def page_ids(self, keys):
+        """Advertise verified, locally retained pages for a delta transfer."""
+        refs = set()
+        for key in keys:
+            self.load(key)
+            manifest = json.loads(self.path(key).read_bytes())
+            if manifest.get("format") == state_pages.FORMAT:
+                refs.update(state_pages.references(manifest))
+        return refs
+
+    def export(self, key, *, known=(), known_pages=None):
         """Migrate a decision and its missing ancestors. The caller can advertise
         immutable keys already retained on the destination to cut transfer cost.
         """
-        known = set(known)
-        path = []
+        with self.lock:
+            return self._export(key, set(known), known_pages)
+
+    def _export(self, key, known, known_pages):
+        path, manifests = [], []
         current = key
         while current:
             row = self.load(current)
             path.append(row)
+            if known_pages is not None:
+                meta = json.loads(self.path(current).read_bytes())
+                if meta.get("format") == state_pages.FORMAT:
+                    manifests.append(meta)
             current = row["parent"]
             if current in known:
                 break
+        if len(manifests) == len(path):
+            return state_pages.pack(manifests, lambda ref: state_pages.page_path(self.root, ref).read_bytes(),
+                                    known_pages)
         payload = path[0] if len(path) == 1 else {"chain": path}
         return zlib.compress(canonical(payload))
 
     def ingest(self, key, payload):
         """Check the complete lineage before exposing the new leaf."""
-        decoded = json.loads(zlib.decompress(payload))
-        path = decoded.get("chain", [decoded])
-        if not path:
+        if len(payload) > self.transfer_bytes:
+            raise ValueError("Transfer payload too large")
+        with self.lock:
+            return self._ingest(key, payload)
+
+    def _ingest(self, key, payload):
+        if payload[:4] == state_pages.MAGIC:
+            def local(ref):
+                try:
+                    return state_pages.decode_page(ref, state_pages.page_path(self.root, ref).read_bytes())
+                except FileNotFoundError as err:
+                    raise ValueError("Missing advertised state page") from err
+
+            path = state_pages.unpack(payload, local, self.transfer_bytes)
+        else:
+            decoded = json.loads(state_pages.decompress(payload, self.transfer_bytes))
+            if not isinstance(decoded, dict):
+                raise ValueError("Invalid state transfer")
+            path = decoded.get("chain", [decoded])
+        if not isinstance(path, list) or not path:
             raise ValueError("Empty transfer")
         cursor = key
         for row in path:

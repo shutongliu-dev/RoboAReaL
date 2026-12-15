@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass, field
 import time
 from typing import Any
 
-from .states import StateStore, canonical, digest, validate
+from .states import StateStore, digest, validate
 
 
 @dataclass
@@ -118,8 +118,8 @@ class PhysicalStateVirtualizer:
                             metadata={**parent.metadata, **(metadata or {})}, parent=parent_key)
         return self.save(child, complete=complete)
 
-    def migrate_export(self, key, *, known=()):
-        return self.store.export(key, known=known)
+    def migrate_export(self, key, *, known=(), known_pages=None):
+        return self.store.export(key, known=known, known_pages=known_pages)
 
     def migrate_ingest(self, key, payload):
         return self.store.ingest(key, payload)

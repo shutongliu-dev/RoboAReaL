@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Lock
 
 from recipes.libero.env_adapter import LiberoAdapter
+from roboareal.backends.environment import WorkerMetrics
 from recipes.libero.worker import SPATIAL
 from recipes.rua.harness import parse_program
 from roboareal.rollout.reset import ResetPlan
@@ -72,6 +73,7 @@ class BowlTransfer:
     def __init__(self, args, options):
         self.args = args
         self.data = options["data"]
+        self.worker_metrics = WorkerMetrics()
         self.python = options["python"]
         self.size = options.get("size", 160)
         self.agents = options.get("agents", ["ura", "qwen-code"])
@@ -94,7 +96,7 @@ class BowlTransfer:
                 for i in range(len(self.agents)*len(self.offsets))]
 
     def environment(self, slot, gpu):
-        return LiberoAdapter(python=self.python, task=TASK, gpu=gpu, size=self.size,
+        return LiberoAdapter(python=self.python, task=TASK, gpu=gpu, size=self.size, metrics=self.worker_metrics,
                              log_path=self.args.output / "resource-pool" / f"libero-{slot}.log")
 
     def reset_plan(self, task):

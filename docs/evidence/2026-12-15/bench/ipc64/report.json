@@ -1,0 +1,158 @@
+{
+  "paired": 8,
+  "exact": 8,
+  "devices": 2,
+  "migrated": true,
+  "rpc": {
+    "json": {
+      "open": {
+        "calls": 1,
+        "roundtrip_ns": 2285764816,
+        "compute_ns": 2234170314,
+        "sent_bytes": 37,
+        "received_bytes": 242,
+        "failures": 0
+      },
+      "reset": {
+        "calls": 8,
+        "roundtrip_ns": 356605527,
+        "compute_ns": 346109212,
+        "sent_bytes": 15172,
+        "received_bytes": 219632,
+        "failures": 0
+      },
+      "step": {
+        "calls": 39,
+        "roundtrip_ns": 11471372846,
+        "compute_ns": 11418952040,
+        "sent_bytes": 82708,
+        "received_bytes": 1139128,
+        "failures": 0
+      },
+      "snapshot": {
+        "calls": 16,
+        "roundtrip_ns": 25490111,
+        "compute_ns": 2866254,
+        "sent_bytes": 670,
+        "received_bytes": 324477,
+        "failures": 0
+      }
+    },
+    "msgpack": {
+      "open": {
+        "calls": 1,
+        "roundtrip_ns": 2170415834,
+        "compute_ns": 2117252373,
+        "sent_bytes": 29,
+        "received_bytes": 192,
+        "failures": 0
+      },
+      "reset": {
+        "calls": 8,
+        "roundtrip_ns": 375943639,
+        "compute_ns": 368562129,
+        "sent_bytes": 7072,
+        "received_bytes": 217804,
+        "failures": 0
+      },
+      "step": {
+        "calls": 39,
+        "roundtrip_ns": 11388098452,
+        "compute_ns": 11357628869,
+        "sent_bytes": 53123,
+        "received_bytes": 1132429,
+        "failures": 0
+      },
+      "snapshot": {
+        "calls": 16,
+        "roundtrip_ns": 13976111,
+        "compute_ns": 2995304,
+        "sent_bytes": 528,
+        "received_bytes": 214880,
+        "failures": 0
+      }
+    }
+  },
+  "results": [
+    {
+      "demo": 0,
+      "exact": true,
+      "observations": "098adf0da2e5e990fa8745e5314ec7e62fe00638812c4df33bd6d90027b9bbf5",
+      "final": "c00ab1da542db97b5d3ff6ef60c397ed4384876909698b48d4ca7430c3210a99",
+      "frames": 6,
+      "contacts": 27,
+      "success": true,
+      "steps": 92
+    },
+    {
+      "demo": 1,
+      "exact": true,
+      "observations": "fe0912b2c55829f752c65ae04f9b45316bb711399f7195771ae7fc7a2c4de9d0",
+      "final": "5debe1941b6629d40cb2d848c6914e85f6456ae561e5ef393f582749c055973b",
+      "frames": 6,
+      "contacts": 24,
+      "success": true,
+      "steps": 111
+    },
+    {
+      "demo": 2,
+      "exact": true,
+      "observations": "7b00937d16e3d082f4d3f07bbee85546362fc451d4c3872ec22828036492a799",
+      "final": "d5926efadbce84e3903b650efb907f4b0405d99435ec41edd596b79355da11e8",
+      "frames": 6,
+      "contacts": 32,
+      "success": true,
+      "steps": 95
+    },
+    {
+      "demo": 3,
+      "exact": true,
+      "observations": "3b1f07537e3fa34b27b6155aa50bdc272007ec5531c4a6d2ee5965088a1b5f81",
+      "final": "ecd640be0cdac0528e9614d45649b4e72818a8dbe544d56a957ef4d72e60ecc7",
+      "frames": 6,
+      "contacts": 23,
+      "success": true,
+      "steps": 92
+    },
+    {
+      "demo": 4,
+      "exact": true,
+      "observations": "138e787a6947e8460da4c80c671bac6198e903be05b398c511967f05221b8e62",
+      "final": "d571822c29a546e25423069720a6af03b23a768caa0eedf9777b62885dcfd05f",
+      "frames": 7,
+      "contacts": 29,
+      "success": true,
+      "steps": 102
+    },
+    {
+      "demo": 5,
+      "exact": true,
+      "observations": "3458064c04b6f256b1d8f77436894f01e893f5f686e7d12f7dbf9d2a7102ac40",
+      "final": "56c53b12591833d4925faddbf356e383c3b9083477b920522fad6a1e59b439f8",
+      "frames": 5,
+      "contacts": 37,
+      "success": true,
+      "steps": 96
+    },
+    {
+      "demo": 6,
+      "exact": true,
+      "observations": "1c3a13e37e08c3ecd5f8bda93dd08766407673acf0db22957326bc06ef611d29",
+      "final": "23a8795df0279d44d8e898d41ab9c9ca68c87078af364a06d4ad3119171ba363",
+      "frames": 6,
+      "contacts": 23,
+      "success": true,
+      "steps": 91
+    },
+    {
+      "demo": 7,
+      "exact": true,
+      "observations": "eb39ca881770b27450cfd2d1124507c9559dc44c5873687605f60ae9cbafa182",
+      "final": "c91eec34acafe65a819a1a71c00b16f23e9f0dc1b2b68867f75ade77776820e7",
+      "frames": 5,
+      "contacts": 40,
+      "success": true,
+      "steps": 89
+    }
+  ]
+}

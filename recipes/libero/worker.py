@@ -6,9 +6,8 @@ import io
 import os
 from pathlib import Path
 import random
-import sys
 
-from roboareal.backends.wire import frame, requests
+from roboareal.capabilities import CapabilityOffer
 from roboareal.states import digest
 
 
@@ -30,7 +29,8 @@ OSC_CACHE = ("ee_pos", "ee_ori_mat", "ee_pos_vel", "ee_ori_vel", "joint_pos", "j
              "J_pos", "J_ori", "J_full", "mass_matrix")
 
 
-def make_env(task, size):
+def environment(slot, gpu, *, task=SPATIAL[0], size=224):
+    os.environ.update(MUJOCO_GL="egl", PYOPENGL_PLATFORM="egl", MUJOCO_EGL_DEVICE_ID=str(gpu))
     if task not in PROFILES or not 64 <= size <= 512:
         raise ValueError("Unsupported LIBERO profile or camera size")
     from libero.libero import get_libero_path
@@ -166,22 +166,39 @@ def make_env(task, size):
             raise ValueError("LIBERO state changed at restore")
         return dict(verified=True, digest=check, replayed_steps=0)
 
-    def dispatch(msg):
-        nonlocal reward, done, success, contacts, gripper_contacts
-        op = msg["op"]
-        if op == "reset":
-            reset(msg["seed"], msg.get("initial"))
-            return dict(observation(), contract=contract)
-        if op == "restore":
-            return restore(msg["state"])
-        if not ready:
-            raise ValueError("Reset or restore before stepping")
-        if op == "observe":
+    class LiberoEnvironment:
+        capabilities = CapabilityOffer(2, frozenset({
+            "snapshot", "restore", "fork", "rng", "controller_state", "pending_ops", "migrate", "serialize",
+        }), metadata={"strategy": "integration", "isolated_replay": True})
+
+        @property
+        def contract(self):
+            return contract
+
+        def reset(self, seed, options):
+            if options.get("task", task) != task:
+                raise ValueError("Mismatched LIBERO profile")
+            reset(int(seed), options.get("initial"))
+            return self.observe()
+
+        def restore(self, state):
+            return restore(state)
+
+        def observe(self):
+            if not ready:
+                raise ValueError("Reset or restore before observing")
             return observation()
-        if op == "snapshot":
+
+        def snapshot(self):
+            if not ready:
+                raise ValueError("Reset or restore before saving")
             return snapshot()
-        if op == "step" and not done:
-            actions = np.atleast_2d(np.asarray(msg["actions"], dtype=np.float64))
+
+        def step(self, action):
+            nonlocal reward, done, success, contacts, gripper_contacts
+            if not ready or done:
+                raise ValueError("Expected a live decision")
+            actions = np.atleast_2d(np.asarray(action, dtype=np.float64))
             if (actions.ndim != 2 or not 1 <= len(actions) <= 100 or actions.shape[1] != 7
                     or not np.isfinite(actions).all() or np.max(np.abs(actions)) > 1):
                 raise ValueError("Expected one to 100 normalized seven-dimensional OSC controls")
@@ -197,30 +214,8 @@ def make_env(task, size):
                     break
             sim.forward()
             return observation()
-        raise ValueError("Unsupported request or terminal scene")
 
-    return wrapper, dispatch
+        def close(self):
+            wrapper.close()
 
-
-def main():
-    out = os.fdopen(os.dup(1), "wb")
-    os.dup2(2, 1)
-    os.environ.update(MUJOCO_GL="egl", PYOPENGL_PLATFORM="egl",
-                      MUJOCO_EGL_DEVICE_ID=os.environ["CUDA_VISIBLE_DEVICES"])
-    wrapper, dispatch = make_env(sys.argv[1], int(sys.argv[2]))
-    try:
-        for request in requests(sys.stdin.buffer):
-            try:
-                result = dispatch(request)
-            except Exception as error:
-                out.write(frame({"error": f"{type(error).__name__}: {error}"}))
-                out.flush()
-                raise
-            out.write(frame(result))
-            out.flush()
-    finally:
-        wrapper.close()
-
-
-if __name__ == "__main__":
-    main()
+    return LiberoEnvironment()

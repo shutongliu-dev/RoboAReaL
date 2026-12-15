@@ -98,3 +98,17 @@ To exercise online prefetch, set `options.reset_prefetch_gpu` to a rendering dev
 Exact agreement covers the full sequence of returned observations and the final state digest. Recovery includes replacement startup, restore, verification and replay. It excludes the new call that returns the missing result. Each row contains only eight samples, so the tail estimates are descriptive. This test exercises the simulator boundary using prerecorded controls. It makes no claim about agent process crashes, network partitions or a change in policy accuracy.
 
 See [the recovery contract and reproduction command](../../simulator-recovery.md) for the snapshot format and limitations.
+
+## Process transport and migration
+
+[Raw counters](bench/ipc64/report.json) cover the same eight paired trajectories, 768 physical controls per transport, on a single rendering device. The order alternates by demonstration. Each protocol has one persistent process. All eight observation sequences and final state hashes matched. A separate test moved a contact state from a JSON worker to a MessagePack worker on another rendering GPU on the same host. The immediate observation, suffix result and final state matched exactly.
+
+| Call | Calls per protocol | JSON round trip | MessagePack round trip | JSON outside method | MessagePack outside method |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reset | 8 | 44.58 ms | 46.99 ms | 1.31 ms | 0.92 ms |
+| Step | 39 | 294.14 ms | 292.00 ms | 1.34 ms | 0.78 ms |
+| Snapshot | 16 | 1.59 ms | 0.87 ms | 1.41 ms | 0.69 ms |
+
+Each cell is the arithmetic mean per call. Outside time subtracts the measured worker method duration from the controller round trip. It includes queueing, scheduling, encoding and pipe transfer. Snapshot request plus response size averaged 20,321 bytes with JSON and 13,463 with MessagePack. Excluding interpreter startup, calls totaled 11.85 and 11.78 seconds respectively. The step method accounts for over 99% of its latency in both runs. Shared-host noise, JPEG observation format and the small panel limit conclusions about end-to-end gains. Raw camera streams and cross-host networks need separate measurements.
+
+See [simulator worker configuration and benchmark command](../../simulator-workers.md).

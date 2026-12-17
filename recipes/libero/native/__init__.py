@@ -2,6 +2,8 @@
 
 from functools import partial
 
+EXECUTION_API = 2
+
 
 class NativeChunk:
     def __init__(self, executor):
@@ -15,12 +17,14 @@ class NativeChunk:
 
         self.executor = executor
         self.osc = executor.config.backend == "native_osc"
-        if getattr(_chunk, "execution_api", None) != 2:
+        if getattr(_chunk, "execution_api", None) != EXECUTION_API:
             raise RuntimeError("Rebuild the native extension after updating RoboAReaL")
         if self.osc and not _chunk.has_osc:
             raise RuntimeError("native_osc requires a build with --osc")
         if _chunk.mujoco_version != executor.mj.mj_version():
             raise RuntimeError("MuJoCo headers, runtime and Python wheel must have the same version")
+        if executor.config.rigid_pipeline and _chunk.mujoco_version != 3009000:
+            raise ValueError("rigid_pipeline requires MuJoCo 3.9.0")
         self.native = _chunk
 
     def _panda(self):

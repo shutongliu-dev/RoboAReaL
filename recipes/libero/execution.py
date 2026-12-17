@@ -25,6 +25,7 @@ class Execution:
     coalesce_forward: bool = False
     split_step: bool = False
     rigid_pipeline: bool = False
+    strip_visual_assets: bool = False
     allow_numerical_changes: bool = False
 
     def __post_init__(self):
@@ -36,7 +37,8 @@ class Execution:
         if self.engine_timers and not self.profile:
             raise ValueError("Engine timers need profile=true")
         if self.backend == "reference" and (
-                self.direct_controller or self.disable_sensors or self.disable_energy or self.coalesce_forward):
+                self.direct_controller or self.disable_sensors or self.disable_energy
+                or self.coalesce_forward or self.strip_visual_assets):
             raise ValueError("Keep reference physics unchanged or choose an optimized backend")
         if (self.disable_sensors or self.backend == "native_osc") and not self.direct_controller:
             raise ValueError("Skipping Panda force sensors or using native OSC requires direct_controller=true")
@@ -67,7 +69,8 @@ class Execution:
         return dict(backend=self.backend, direct_controller=self.direct_controller,
                     disable_sensors=self.disable_sensors, disable_energy=self.disable_energy,
                     coalesce_forward=self.coalesce_forward, compact_kinematics=self.compact_kinematics,
-                    split_step=self.split_step, rigid_pipeline=self.rigid_pipeline, version=1)
+                    split_step=self.split_step, rigid_pipeline=self.rigid_pipeline, version=1,
+                    **({"strip_visual_assets": True} if self.strip_visual_assets else {}))
 
 
 class EngineTimers:

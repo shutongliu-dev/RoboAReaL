@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
-from recipes.libero.env_adapter import LiberoAdapter
+from recipes.libero.env_adapter import LiberoAdapter, worker_target
 from recipes.libero.execution import Execution
 from roboareal.backends.environment import WorkerMetrics
 from recipes.libero.worker import SPATIAL
@@ -79,9 +79,12 @@ class BowlTransfer:
         self.data = options["data"]
         self.worker_metrics = WorkerMetrics()
         self.python = options["python"]
+        self.target = worker_target(self.python, root=options.get("worker_root"), host=options.get("host"))
         self.size = options.get("size", 160)
         self.execution = Execution.parse(options.get("execution"))
         self.render_options = options.get("render_service")
+        if self.execution.strip_visual_assets and self.render_options is None:
+            raise ValueError("A headless visual-asset profile requires render_service")
         self.renderer = None
         self.agents = options.get("agents", ["ura", "qwen-code"])
         self.seeds = options.get("demos", list(range(16)))
@@ -107,6 +110,7 @@ class BowlTransfer:
             from recipes.libero.rendering import RenderPool
             self.renderer = RenderPool(
                 owner, self.render_options, python=self.python, task=TASK, size=self.size,
+                host=self.target.host, root=self.target.root,
                 execution=self.execution, output=self.args.output, devices=self.args.render_gpus,
                 metrics=self.worker_metrics)
 
@@ -119,6 +123,7 @@ class BowlTransfer:
         if self.render_options is not None and self.renderer is None:
             raise RuntimeError("Bind the LIBERO render service before starting physics workers")
         return LiberoAdapter(python=self.python, task=TASK, gpu=gpu, size=self.size, metrics=self.worker_metrics,
+                             host=self.target.host, root=self.target.root,
                              execution=self.execution, renderer=self.renderer,
                              log_path=self.args.output / "resource-pool" / f"libero-{slot}.log")
 

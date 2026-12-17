@@ -6,11 +6,13 @@ import io
 import os
 from pathlib import Path
 import random
+import sys
 
 from roboareal.capabilities import CapabilityOffer
 from roboareal.simulation.controls import RESET_VIEW, check_view, is_chunk, requested_view
 from roboareal.simulation.profiling import StageMeter
 from roboareal.states import digest
+from .assets import physics_assets
 from .execution import Execution, Executor
 
 
@@ -36,6 +38,8 @@ def environment(slot, gpu, *, task=SPATIAL[0], size=224, execution=None, role="l
     config = Execution.parse(execution)
     if role not in ("local", "physics", "renderer"):
         raise ValueError("Unknown LIBERO worker role")
+    if config.strip_visual_assets and (role == "local" or task not in SPATIAL):
+        raise ValueError("Visual asset stripping requires separate LIBERO Spatial physics and camera workers")
     meter = StageMeter(config.profile)
     os.environ.update(MUJOCO_GL="egl", PYOPENGL_PLATFORM="egl", MUJOCO_EGL_DEVICE_ID=str(gpu))
     if task not in PROFILES or not 64 <= size <= 512:
@@ -52,9 +56,11 @@ def environment(slot, gpu, *, task=SPATIAL[0], size=224, execution=None, role="l
     np.random.seed(0)
     random.seed(0)
     factory = ControlEnv if role == "physics" else OffScreenRenderEnv
-    wrapper = factory(bddl_file_name=str(bddl), camera_heights=size, camera_widths=size,
-                      has_offscreen_renderer=role != "physics", hard_reset=False,
-                      use_camera_obs=False, control_freq=20, horizon=500)
+    stripped = role == "physics" and config.strip_visual_assets
+    with physics_assets(stripped):
+        wrapper = factory(bddl_file_name=str(bddl), camera_heights=size, camera_widths=size,
+                          has_offscreen_renderer=role != "physics", hard_reset=False,
+                          use_camera_obs=False, control_freq=20, horizon=500)
     env = wrapper.env
     sim = env.sim
     robot, = env.robots
@@ -63,6 +69,18 @@ def environment(slot, gpu, *, task=SPATIAL[0], size=224, execution=None, role="l
     if ctrl.interpolator_pos or ctrl.interpolator_ori or env.action_dim != 7:
         raise ValueError("Expected seven-axis Panda OSC_POSE without interpolation")
     model, data = sim.model._model, sim.data._data
+    if stripped and model.ntex:
+        wrapper.close()
+        raise ValueError("The headless scene retained unexpected texture data")
+    if config.profile:
+        meter.count(role + "_workers")
+        meter.count(role + "_model_bytes", int(model.nbuffer))
+        meter.count(role + "_texture_bytes", int(model.tex_data.nbytes))
+        meter.count(role + "_meshes", int(model.nmesh))
+        meter.count(role + "_geoms", int(model.ngeom))
+        if sys.platform.startswith("linux"):
+            import resource
+            meter.count(role + "_startup_peak_rss_bytes", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
     spec = mj.mjtState.mjSTATE_INTEGRATION
     state_size = mj.mj_stateSize(model, spec)
     contract = dict(task=task, simulator="libero", mujoco=mj.__version__, robosuite=robosuite.__version__,

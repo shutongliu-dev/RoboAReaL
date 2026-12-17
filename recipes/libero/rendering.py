@@ -18,7 +18,8 @@ class RenderPool:
     kernel, or hold a physics worker's GL context across a thread boundary.
     """
 
-    def __init__(self, owner, options, *, python, task, size, execution, output, devices, metrics):
+    def __init__(self, owner, options, *, python, task, size, execution, output, devices, metrics,
+                 host=None, root=None):
         if not isinstance(options, dict) or set(options) - {"max_batch", "window_ms", "max_pending", "cache_bytes"}:
             raise ValueError("Provide max_batch, window_ms, max_pending and/or cache_bytes in render_service")
         count = owner.scheduler.capacity.get("render", 0)
@@ -34,7 +35,7 @@ class RenderPool:
         self.locks = [Lock() for _ in range(count)]
         self.devices = tuple(devices)
         self.output = Path(output) / "resource-pool"
-        self.settings = dict(python=python, task=task, size=size, execution=execution,
+        self.settings = dict(python=python, host=host, root=root, task=task, size=size, execution=execution,
                              metrics=metrics, render_only=True)
         # Gateway cleanup is LIFO. Stop admission and drain requests before closing GL workers.
         owner.on_close(self.close)
@@ -45,11 +46,11 @@ class RenderPool:
     def _run(self, slot, states):
         with self.locks[slot]:
             for attempt in range(2):
-                if self.clients[slot] is None:
-                    self.clients[slot] = LiberoAdapter(
-                        **self.settings, gpu=self.devices[slot % len(self.devices)],
-                        log_path=self.output / f"renderer-{slot}.log")
                 try:
+                    if self.clients[slot] is None:
+                        self.clients[slot] = LiberoAdapter(
+                            **self.settings, gpu=self.devices[slot % len(self.devices)],
+                            log_path=self.output / f"renderer-{slot}.log")
                     replies = self.clients[slot].render_batch(states)
                     if (len(replies) != len(states) or
                             any(r["digest"] != digest(s) for s, r in zip(states, replies, strict=True))):
@@ -57,7 +58,8 @@ class RenderPool:
                     return replies
                 except BaseException as error:
                     client, self.clients[slot] = self.clients[slot], None
-                    client.close()
+                    if client is not None:
+                        client.close()
                     # Re-rendering a snapshot is side-effect-free. Never retry a
                     # content mismatch or restart a physics worker for such a failure.
                     if attempt or not isinstance(error, (ConnectionError, EOFError, TimeoutError)):

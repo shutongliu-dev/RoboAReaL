@@ -81,7 +81,7 @@
       ]
     },
     "reset_cache_images": true,
-    "transition_cache_bytes": 67108864,
+    "transition_cache_bytes": 16777216,
     "transition_options": {
       "terminal": true,
       "images": true

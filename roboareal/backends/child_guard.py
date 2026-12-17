@@ -27,13 +27,33 @@ def _reap():
             return False
 
 
+def _child_pids():
+    # Some container kernels omit CONFIG_PROC_CHILDREN. Ask the kernel which
+    # visible PIDs are *our* children without consuming their exit status.
+    current = Path(f"/proc/self/task/{os.getpid()}/children")
+    try:
+        return [int(child) for child in current.read_text().split()]
+    except FileNotFoundError:
+        children = []
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdecimal():
+                continue
+            pid = int(entry.name)
+            try:
+                result = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            except (ChildProcessError, ProcessLookupError):
+                continue
+            if result is None:
+                children.append(pid)
+        return children
+
+
 def _signal_children(sig):
     # The guard is single-threaded and is the only waiter. A child PID
     # cannot be reused until this process reaps it. Never signal a saved PID.
-    current = Path(f"/proc/self/task/{os.getpid()}/children")
-    for child in current.read_text().split():
+    for child in _child_pids():
         try:
-            os.kill(int(child), sig)
+            os.kill(child, sig)
         except ProcessLookupError:
             pass
 

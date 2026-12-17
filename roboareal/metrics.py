@@ -13,6 +13,15 @@ from .backends.publication import active_binding
 from .backends.run_report import artifact_bytes
 
 
+def simulator_transport(rpc, bundled=None):
+    """Wire counters for one process, independent of the committed training journal."""
+    totals = {key: sum(row.get(key, 0) for row in rpc.values())
+              for key in ("calls", "failures", "sent_bytes", "received_bytes")}
+    totals["read_calls"] = sum(rpc.get(key, {}).get("calls", 0) for key in ("snapshot", "observe", "observe_view"))
+    totals["bundled_reads"] = sum((bundled or {}).values())
+    return totals
+
+
 @contextmanager
 def device_samples(path, devices):
     """Sample the explicitly allocated devices only for this experiment."""
@@ -273,6 +282,9 @@ def evidence(root):
             logical_chunks=len(reused_ms) + len(executed_ms), executed_chunks=len(executed_ms),
             reused_chunks=len(reused_ms), reused_ms=percentiles(reused_ms),
             executed_ms=percentiles(executed_ms), **transitions)
+        if transitions["logical_controls"]:
+            report["physical_transitions"]["control_reuse_fraction"] = (
+                transitions["reused_controls"] / transitions["logical_controls"])
         # Per-task physics_steps can include controls served from the cache.
         report["logical_physics_steps_s"] = report.pop("physics_steps_s")
     if checkpoints or recoveries:
@@ -285,6 +297,9 @@ def evidence(root):
     if resources.is_file():
         # Unlike journal counters, this file covers only the last closed process.
         profile = read_json(resources)
+        if profile.get("simulator_rpc"):
+            report["simulator_transport_last_session"] = simulator_transport(
+                profile["simulator_rpc"], profile.get("bundled_simulator_reads"))
         if "simulation" in profile:
             report["simulation_last_session"] = profile["simulation"]
     if (root / "accuracy.json").is_file():

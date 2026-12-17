@@ -90,6 +90,9 @@ def summarize(results):
         summary[arm] = dict(trials=len(trials), seconds=seconds, episodes=episodes, episodes_s=episodes/seconds,
                             group_s=percentiles(s for t in trials for s in t["group_seconds"]),
                             executions=[t["totals"]["executed_controls"] for t in trials])
+        if all("transport" in t for t in trials):
+            summary[arm]["transport"] = {
+                key: sum(t["transport"][key] for t in trials) for key in trials[0]["transport"]}
     for fields in summary.values():
         fields["throughput_ratio"] = fields["episodes_s"] / summary["reference"]["episodes_s"]
     return summary
@@ -140,7 +143,7 @@ def main():
             report = run(replay_args(args, jobs[arm], path, reference))
             reference = reference or path / "report.json"
             results[arm].append({k: report[k] for k in ("episodes", "seconds", "episodes_s", "group_seconds",
-                                                        "totals", "outcome")})
+                                                        "totals", "transport", "outcome")})
             store_json(args.output / "summary.json",
                        dict(workload=report["workload"], orders=orders, summary=summarize(results), trials=results))
     print(json.dumps(summarize(results), indent=2))

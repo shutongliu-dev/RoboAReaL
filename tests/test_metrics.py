@@ -108,10 +108,21 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(stats["reused_terminal_chunks"], 1)
         self.assertEqual(stats["reused_camera_sets"], 1)
         self.assertEqual(stats["reused_segments"], 2)
+        self.assertEqual(stats["control_reuse_fraction"], .75)
         self.assertEqual(stats["cross_view_hits"], 1)
         self.assertEqual(stats["camera_fills"], 1)
         self.assertEqual(result["calls"]["reused_reset_camera_sets"], 1)
         self.assertEqual(result["simulation_last_session"], physical)
+
+    def test_wire_totals_without_per_tick_profiling(self):
+        rpc = dict(step=dict(calls=3, failures=1, sent_bytes=17, received_bytes=32),
+                   snapshot=dict(calls=1, failures=0, sent_bytes=4, received_bytes=22))
+        store_json(self.root / "resource-profile.json",
+                   dict(simulator_rpc=rpc, bundled_simulator_reads=dict(snapshot=5, state=2)))
+        result = evidence(self.root)
+        self.assertNotIn("simulation_last_session", result)
+        self.assertEqual(result["simulator_transport_last_session"],
+                         dict(calls=4, failures=1, sent_bytes=21, received_bytes=54, read_calls=1, bundled_reads=7))
 
     def test_simulator_redo_excluded_from_committed_step_counts(self):
         self.row["metrics"]["continuations"] = [

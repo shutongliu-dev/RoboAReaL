@@ -13,7 +13,7 @@ import sys
 
 from examples.blackbox_agent.libero_transfer import BowlTransfer, COMMANDS, TASK, setup_plan
 from roboareal.backends.publication import store_json
-from roboareal.metrics import percentiles
+from roboareal.metrics import percentiles, simulator_transport
 from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
 from roboareal.rollout.external import Episode
@@ -207,6 +207,7 @@ def run(args):
                       services_including_warmup={k: v.profile() for k, v in owner.services.items()},
                       logged_mismatches=[i for i, row in enumerate(rows) if not row["logged_match"]],
                       outcome=digest(rows), rows=rows)
+        report["transport"] = simulator_transport(report["rpc"], report["bundled_reads"])
         if reference:
             report["comparison"] = compare(report, reference)
         store_json(output / "report.json", report)

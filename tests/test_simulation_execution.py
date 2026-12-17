@@ -405,6 +405,9 @@ class ExecutionTests(unittest.TestCase):
         sample = dict(seconds=3, episodes=3, group_seconds=[3], totals={"executed_controls": 4})
         report = summarize({"reference": [sample], "physics": [dict(sample, seconds=1), sample]})
         self.assertEqual(report["physics"]["throughput_ratio"], 1.5)
+        sample["transport"] = dict(calls=2, bundled_reads=3)
+        report = summarize({"reference": [sample, sample]})
+        self.assertEqual(report["reference"]["transport"], dict(calls=4, bundled_reads=6))
 
     def test_bad_combinations_fail_closed(self):
         for options in (dict(reset_cache_images=True), dict(reset_cache_bytes=False),

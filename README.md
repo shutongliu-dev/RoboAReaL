@@ -76,6 +76,8 @@ with TemporaryDirectory() as root:
 
 ## Run a simulation
 
+
+
 The ManiSkill benchmark compares full prefix replay, serial state restoration, concurrent FIFO execution and adaptive scheduling with matched action sequences. It runs without an LLM checkpoint or a trainer.
 
 On Linux, set `MANISKILL_PYTHON` to an environment containing ManiSkill, SAPIEN, PyTorch, Pillow and the task assets. For a state-only run, use two CPU processes. The scripted policy reads tool history and end-effector state. This mode skips rendering, CUDA state and model inference.

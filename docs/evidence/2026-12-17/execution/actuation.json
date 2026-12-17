@@ -1,0 +1,133 @@
+{
+  "suite": "spatial",
+  "chunk": 10,
+  "remote": false,
+  "contracts": {
+    "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate": {
+      "task": "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+      "simulator": "libero",
+      "mujoco": "3.9.0",
+      "robosuite": "1.4.1",
+      "bddl": "5e19880ebc844f86b89f63b172aab0b7a89f85b6e6955891f544f0ea7d0795d5",
+      "state_size": 415,
+      "model": "5c23a633b803b758f2fbf46142706a9e7cd2aa4c3291caf54f2e179a0cce2b9b",
+      "control": "OSC_POSE",
+      "hz": 20,
+      "horizon": 500,
+      "codec": 3,
+      "cameras": ["agentview","robot0_eye_in_hand"],
+      "size": 160
+    },
+    "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate": {
+      "task": "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+      "simulator": "libero",
+      "mujoco": "3.9.0",
+      "robosuite": "1.4.1",
+      "bddl": "566c65596f3472e752e6522817bff51bbf3ce5159d7bec1d3554e5ead46b1e55",
+      "state_size": 415,
+      "model": "5c23a633b803b758f2fbf46142706a9e7cd2aa4c3291caf54f2e179a0cce2b9b",
+      "control": "OSC_POSE",
+      "hz": 20,
+      "horizon": 500,
+      "codec": 3,
+      "cameras": ["agentview","robot0_eye_in_hand"],
+      "size": 160
+    },
+    "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate": {
+      "task": "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+      "simulator": "libero",
+      "mujoco": "3.9.0",
+      "robosuite": "1.4.1",
+      "bddl": "10239815a9d18ad53e09365d453a362ee54d29ca276e04eef411cf1db8d72940",
+      "state_size": 415,
+      "model": "5c23a633b803b758f2fbf46142706a9e7cd2aa4c3291caf54f2e179a0cce2b9b",
+      "control": "OSC_POSE",
+      "hz": 20,
+      "horizon": 500,
+      "codec": 3,
+      "cameras": ["agentview","robot0_eye_in_hand"],
+      "size": 160
+    }
+  },
+  "settings": {
+    "reference": {
+      "backend": "reference",
+      "profile": false,
+      "engine_timers": false,
+      "lazy_render": false,
+      "cache_render": false,
+      "bundle_reads": false,
+      "direct_controller": false,
+      "native_actuation": false,
+      "compact_kinematics": false,
+      "disable_sensors": false,
+      "disable_energy": false,
+      "coalesce_forward": false,
+      "split_step": false,
+      "rigid_pipeline": false,
+      "strip_visual_assets": false,
+      "allow_numerical_changes": false
+    },
+    "candidate": {
+      "backend": "native",
+      "profile": false,
+      "engine_timers": false,
+      "lazy_render": false,
+      "cache_render": false,
+      "bundle_reads": false,
+      "direct_controller": true,
+      "native_actuation": true,
+      "compact_kinematics": true,
+      "disable_sensors": true,
+      "disable_energy": true,
+      "coalesce_forward": false,
+      "split_step": true,
+      "rigid_pipeline": true,
+      "strip_visual_assets": false,
+      "allow_numerical_changes": false
+    }
+  },
+  "summary": {
+    "cases": 24,
+    "exact": 24,
+    "reference": {"seconds":68.80698122,"controls":2444,"controls_s":35.51965159153948,"successes":24,"case_s":{"p50":2.85402,"p95":3.36329,"p99":3.63192}},
+    "candidate": {"seconds":23.647812337,"controls":2444,"controls_s":103.3499405852461,"successes":24,"case_s":{"p50":0.98278,"p95":1.17032,"p99":1.25891}},
+    "throughput_ratio": 2.909655245882629
+  },
+  "profiles": {
+    "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate": {"reference":{},"candidate":{}},
+    "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate": {"reference":{},"candidate":{}},
+    "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate": {"reference":{},"candidate":{}}
+  },
+  "startup": {
+    "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate": {"reference":{"seconds":5.056302069,"counts":{}},"candidate":{"seconds":5.119332406,"counts":{}}},
+    "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate": {"reference":{"seconds":3.566623201,"counts":{}},"candidate":{"seconds":4.188574163,"counts":{}}},
+    "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate": {"reference":{"seconds":4.051442736,"counts":{}},"candidate":{"seconds":4.058621107,"counts":{}}}
+  },
+  "rows": [
+    {"task":"libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate","demo":0,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.791514396,"observations":"0dcf0b93f70ba1526f01c6bd8c7d833088e94dd75b8d6307efa98bebdf2bc01b","final":"2680ae9951803d944d3c3791891506cb8cd12ee8a9b6ed4508813c4712a3e0e5","controls":92,"success":true,"terminal":true,"contact_steps":27,"grasp":"78f66e74007b5ae85ff7cc6fc90d3d3bc0734bbb7ea45d45d3b954ba7a152008"},"candidate":{"seconds":0.997717939,"observations":"0dcf0b93f70ba1526f01c6bd8c7d833088e94dd75b8d6307efa98bebdf2bc01b","final":"2680ae9951803d944d3c3791891506cb8cd12ee8a9b6ed4508813c4712a3e0e5","controls":92,"success":true,"terminal":true,"contact_steps":27,"grasp":"78f66e74007b5ae85ff7cc6fc90d3d3bc0734bbb7ea45d45d3b954ba7a152008"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate","demo":1,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":1.022901833,"observations":"ec9822c30c9befa529cb0a6f8983e00bae35059dc96a87e735933281df655906","final":"6a3e014ae0c5cb5df50420558440c2e59cd957900557f5d6cc1a87e691d5da92","controls":111,"success":true,"terminal":true,"contact_steps":24,"grasp":"1107923ca26a516132d5f8dd7d76e06f2954cdf5f493fb0a9a50bdeac6224783"},"reference":{"seconds":3.082439377,"observations":"ec9822c30c9befa529cb0a6f8983e00bae35059dc96a87e735933281df655906","final":"6a3e014ae0c5cb5df50420558440c2e59cd957900557f5d6cc1a87e691d5da92","controls":111,"success":true,"terminal":true,"contact_steps":24,"grasp":"1107923ca26a516132d5f8dd7d76e06f2954cdf5f493fb0a9a50bdeac6224783"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate","demo":2,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.694353264,"observations":"75684c0386967de9af46558f5dd12888a2c95159d314a1e90e7ff05d1d475829","final":"fd1a00a8e79ddcba9a2efba9800f166218cc37d0562745171e3a98a4867e1781","controls":95,"success":true,"terminal":true,"contact_steps":32,"grasp":"36cdc419ebbbf47942b0393dc9472dbc2546b4574346271f6c3b134d00f64718"},"candidate":{"seconds":0.927539718,"observations":"75684c0386967de9af46558f5dd12888a2c95159d314a1e90e7ff05d1d475829","final":"fd1a00a8e79ddcba9a2efba9800f166218cc37d0562745171e3a98a4867e1781","controls":95,"success":true,"terminal":true,"contact_steps":32,"grasp":"36cdc419ebbbf47942b0393dc9472dbc2546b4574346271f6c3b134d00f64718"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate","demo":3,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.865865963,"observations":"66496f43d465feeb114acb546baadfe1b2f5230d184f2c2c83746587e14e1585","final":"80711fdf85627b72965f40fece642a2d7411fae7e1e9ed4dfdf61869dcb792bb","controls":92,"success":true,"terminal":true,"contact_steps":23,"grasp":"fece44a471327b44a88578f30c2337922d6493674a97b0d05b09dce32d74a3ac"},"reference":{"seconds":2.352177053,"observations":"66496f43d465feeb114acb546baadfe1b2f5230d184f2c2c83746587e14e1585","final":"80711fdf85627b72965f40fece642a2d7411fae7e1e9ed4dfdf61869dcb792bb","controls":92,"success":true,"terminal":true,"contact_steps":23,"grasp":"fece44a471327b44a88578f30c2337922d6493674a97b0d05b09dce32d74a3ac"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate","demo":4,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.854016509,"observations":"32708b85829b37d45d9faa43a3c3790b9476fda4b2e3d097208db37ec60d1b96","final":"472c0ffaecffef29b552e961e74ea3de9b7d864578ec46eeda5ecb5e3d7b7d3b","controls":102,"success":true,"terminal":true,"contact_steps":29,"grasp":"2d2fa0a2b337e779d5f378137eb10afffc724574aa297456354cc85c3922acca"},"candidate":{"seconds":0.997566119,"observations":"32708b85829b37d45d9faa43a3c3790b9476fda4b2e3d097208db37ec60d1b96","final":"472c0ffaecffef29b552e961e74ea3de9b7d864578ec46eeda5ecb5e3d7b7d3b","controls":102,"success":true,"terminal":true,"contact_steps":29,"grasp":"2d2fa0a2b337e779d5f378137eb10afffc724574aa297456354cc85c3922acca"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate","demo":5,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.906543364,"observations":"2bdf3ad73a4c164262d2be441933c70b45b951d2616635ce0f7aa414e5868a3c","final":"1585abdf987082c6fd0bbf19f1d5b1748edb58730827e3cdc66bd95cb82c8e07","controls":96,"success":true,"terminal":true,"contact_steps":37,"grasp":"9ea23dc0ac485aa39ecd216d885d0c082f6f00eb6698e127e757c403feeb10de"},"reference":{"seconds":2.905157132,"observations":"2bdf3ad73a4c164262d2be441933c70b45b951d2616635ce0f7aa414e5868a3c","final":"1585abdf987082c6fd0bbf19f1d5b1748edb58730827e3cdc66bd95cb82c8e07","controls":96,"success":true,"terminal":true,"contact_steps":37,"grasp":"9ea23dc0ac485aa39ecd216d885d0c082f6f00eb6698e127e757c403feeb10de"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate","demo":6,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.582542015,"observations":"eb0dc3736d1daef4fbd511b564830c1c843a9bb396fecf349539478abc116f60","final":"9a627c9a2ef3b2bcc46caa7bc2c21a829d84b050deab351ec3bd49419d140245","controls":91,"success":true,"terminal":true,"contact_steps":23,"grasp":"9c83c6c596733f120715e0bee4f1bdb76780e999373b8f0602349dc95c8be346"},"candidate":{"seconds":0.825302166,"observations":"eb0dc3736d1daef4fbd511b564830c1c843a9bb396fecf349539478abc116f60","final":"9a627c9a2ef3b2bcc46caa7bc2c21a829d84b050deab351ec3bd49419d140245","controls":91,"success":true,"terminal":true,"contact_steps":23,"grasp":"9c83c6c596733f120715e0bee4f1bdb76780e999373b8f0602349dc95c8be346"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate","demo":7,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.861056233,"observations":"ed2085860302ab1913157a80e8168bf2a72b4d2c38c65e93702073c5aa741394","final":"05aafa138d08fc6bed88865574194e4b251808a8718b06103caf836f554432d5","controls":89,"success":true,"terminal":true,"contact_steps":40,"grasp":"5c265690bd4bfda48940b2103855d6fd7f386b511ae7fc634ee0e50ff599802e"},"reference":{"seconds":2.343685069,"observations":"ed2085860302ab1913157a80e8168bf2a72b4d2c38c65e93702073c5aa741394","final":"05aafa138d08fc6bed88865574194e4b251808a8718b06103caf836f554432d5","controls":89,"success":true,"terminal":true,"contact_steps":40,"grasp":"5c265690bd4bfda48940b2103855d6fd7f386b511ae7fc634ee0e50ff599802e"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate","demo":0,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":1.170322223,"observations":"e3f497f25012b669654910a764ce7476b30e6edfd291b2a27058708f10e78f92","final":"e1480ac23e7b9e939b8a0c09180ee978d646be018537290da04ddea6b49197f7","controls":113,"success":true,"terminal":true,"contact_steps":33,"grasp":"bad90bb21dc4495d9bce95367943de8dfd162c27f585234b3c0407f09838ccdd"},"reference":{"seconds":3.055219553,"observations":"e3f497f25012b669654910a764ce7476b30e6edfd291b2a27058708f10e78f92","final":"e1480ac23e7b9e939b8a0c09180ee978d646be018537290da04ddea6b49197f7","controls":113,"success":true,"terminal":true,"contact_steps":33,"grasp":"bad90bb21dc4495d9bce95367943de8dfd162c27f585234b3c0407f09838ccdd"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate","demo":1,"trial":0,"first":"reference","differences":[],"reference":{"seconds":3.363293091,"observations":"eb5f801acb8fc58b18e646f0ccd019dc966091a9087d65fc893536d7a2e12d7b","final":"fee31272e6bbf6209db65ce3e508d59b4aa2982626fc4559b1df647938feee9e","controls":125,"success":true,"terminal":true,"contact_steps":39,"grasp":"60c5a85311163d289a1d1edcc80becc4544b70d2d1fa6e4aee312ec23ffee071"},"candidate":{"seconds":1.258912775,"observations":"eb5f801acb8fc58b18e646f0ccd019dc966091a9087d65fc893536d7a2e12d7b","final":"fee31272e6bbf6209db65ce3e508d59b4aa2982626fc4559b1df647938feee9e","controls":125,"success":true,"terminal":true,"contact_steps":39,"grasp":"60c5a85311163d289a1d1edcc80becc4544b70d2d1fa6e4aee312ec23ffee071"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate","demo":2,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.982777326,"observations":"45140a3453f90a3ac8b6e8a965a3e5905d8e8edfde2b15cce563f7734470ac11","final":"ecfd16a183af2b0af3beb5e5cecb6aac6cf779f84461425363502369dc9410e0","controls":110,"success":true,"terminal":true,"contact_steps":21,"grasp":"e122fa536791d9c458cbf15284d815153d80fdf90068d6d8eb71351b3323f9b1"},"reference":{"seconds":2.925885962,"observations":"45140a3453f90a3ac8b6e8a965a3e5905d8e8edfde2b15cce563f7734470ac11","final":"ecfd16a183af2b0af3beb5e5cecb6aac6cf779f84461425363502369dc9410e0","controls":110,"success":true,"terminal":true,"contact_steps":21,"grasp":"e122fa536791d9c458cbf15284d815153d80fdf90068d6d8eb71351b3323f9b1"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate","demo":3,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.610322841,"observations":"71ba9b69d762a2006e0f074757d8d8f2832240076f08df11e789e940fd82f26c","final":"dbc76cc672ceaf8a86208f3c61006d8e4266eaec6c5b3aa98779b585b9622e5d","controls":98,"success":true,"terminal":true,"contact_steps":27,"grasp":"1e3a3ab6f626a69a75e65212ef8cff9bfca43d7701f0daf4b4424d39636ac322"},"candidate":{"seconds":0.898915208,"observations":"71ba9b69d762a2006e0f074757d8d8f2832240076f08df11e789e940fd82f26c","final":"dbc76cc672ceaf8a86208f3c61006d8e4266eaec6c5b3aa98779b585b9622e5d","controls":98,"success":true,"terminal":true,"contact_steps":27,"grasp":"1e3a3ab6f626a69a75e65212ef8cff9bfca43d7701f0daf4b4424d39636ac322"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate","demo":4,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.998239976,"observations":"c285889cbda4c7a6c7aab95ac20ca067463e0933ec87b70c41fb78df14023c27","final":"985ec1f65a8479176a72eb268ae463fa5392294b1c5141e586431e7ba538b7de","controls":113,"success":true,"terminal":true,"contact_steps":24,"grasp":"e88c26e0c9bcf05ee773b1995af0e27a3ab2e57595a89f5a44ac2c0c2e063012"},"reference":{"seconds":2.885048094,"observations":"c285889cbda4c7a6c7aab95ac20ca067463e0933ec87b70c41fb78df14023c27","final":"985ec1f65a8479176a72eb268ae463fa5392294b1c5141e586431e7ba538b7de","controls":113,"success":true,"terminal":true,"contact_steps":24,"grasp":"e88c26e0c9bcf05ee773b1995af0e27a3ab2e57595a89f5a44ac2c0c2e063012"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate","demo":5,"trial":0,"first":"reference","differences":[],"reference":{"seconds":3.009269465,"observations":"15e8d2fd84f88682f36a96176081f6948f7a97a928c1a623fd7854641d6682f6","final":"0ba95a617990a0238876ff5b7070e0315c276cbbd39c115a4e70db698fcca38f","controls":107,"success":true,"terminal":true,"contact_steps":34,"grasp":"ff4e4b910c531a7323433160f29a81da51fb6c5df30767f644f1169382ce1cce"},"candidate":{"seconds":1.052953653,"observations":"15e8d2fd84f88682f36a96176081f6948f7a97a928c1a623fd7854641d6682f6","final":"0ba95a617990a0238876ff5b7070e0315c276cbbd39c115a4e70db698fcca38f","controls":107,"success":true,"terminal":true,"contact_steps":34,"grasp":"ff4e4b910c531a7323433160f29a81da51fb6c5df30767f644f1169382ce1cce"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate","demo":6,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.936820792,"observations":"eee57874748628ba02e7e79c52cf9f03900e2993d4c34ae670053d38b8afd90d","final":"3ac94bf057c4ba048af96a0833ce96610fe563e03b090663b723ae02111c9f56","controls":92,"success":true,"terminal":true,"contact_steps":26,"grasp":"cd4f49adbd8342c50f86263bb25cec297c7e18fde806c50e6215d82d8b72a775"},"reference":{"seconds":2.621944768,"observations":"eee57874748628ba02e7e79c52cf9f03900e2993d4c34ae670053d38b8afd90d","final":"3ac94bf057c4ba048af96a0833ce96610fe563e03b090663b723ae02111c9f56","controls":92,"success":true,"terminal":true,"contact_steps":26,"grasp":"cd4f49adbd8342c50f86263bb25cec297c7e18fde806c50e6215d82d8b72a775"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate","demo":7,"trial":0,"first":"reference","differences":[],"reference":{"seconds":3.055158333,"observations":"124473db6e09464f7cd14005a36e85b4c78ab374f0e0b577e2ef0784ef14b167","final":"4e2f7c49e91228c567cd62ba8ceda205418b86357f6ff58370e09643cfaf8502","controls":112,"success":true,"terminal":true,"contact_steps":30,"grasp":"af9ff7b1a4cc2f4b6470f284ef364654a160142f4f46c9e28e3e9739d30fa4d0"},"candidate":{"seconds":1.038337299,"observations":"124473db6e09464f7cd14005a36e85b4c78ab374f0e0b577e2ef0784ef14b167","final":"4e2f7c49e91228c567cd62ba8ceda205418b86357f6ff58370e09643cfaf8502","controls":112,"success":true,"terminal":true,"contact_steps":30,"grasp":"af9ff7b1a4cc2f4b6470f284ef364654a160142f4f46c9e28e3e9739d30fa4d0"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate","demo":0,"trial":0,"first":"reference","differences":[],"reference":{"seconds":3.340159239,"observations":"8c092cf2372dfab714248ae0ec031df0c31963a91ccd90681644613514b0297d","final":"643cb87b12888209146300492aa0d159faf6b3cba2c62cd9c60ac8f9def05b25","controls":118,"success":true,"terminal":true,"contact_steps":38,"grasp":"02d84dc9e800472fcf3a1032fda0a3aa2ac999e5185d4a362530bf8608bf548b"},"candidate":{"seconds":1.111013856,"observations":"8c092cf2372dfab714248ae0ec031df0c31963a91ccd90681644613514b0297d","final":"643cb87b12888209146300492aa0d159faf6b3cba2c62cd9c60ac8f9def05b25","controls":118,"success":true,"terminal":true,"contact_steps":38,"grasp":"02d84dc9e800472fcf3a1032fda0a3aa2ac999e5185d4a362530bf8608bf548b"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate","demo":1,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.956498467,"observations":"0c7e7f38984027db82196d93e4826da07542c7e2cb8b903a36823ec5dd27699e","final":"85bd75a9c5d236e2f9dfc0495557f7bb499743037edd79aca38c66bfc97f8304","controls":103,"success":true,"terminal":true,"contact_steps":34,"grasp":"0bcdf58299264f09c3f59e42c5ebadc37534f74e9c22b727d82a203ed2b1841e"},"reference":{"seconds":2.837878179,"observations":"0c7e7f38984027db82196d93e4826da07542c7e2cb8b903a36823ec5dd27699e","final":"85bd75a9c5d236e2f9dfc0495557f7bb499743037edd79aca38c66bfc97f8304","controls":103,"success":true,"terminal":true,"contact_steps":34,"grasp":"0bcdf58299264f09c3f59e42c5ebadc37534f74e9c22b727d82a203ed2b1841e"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate","demo":2,"trial":0,"first":"reference","differences":[],"reference":{"seconds":3.065395428,"observations":"e281fe079e625fd007d29a8c6c82a1df7a419d22d1b9407ece9aebe51def269f","final":"b44f8812a4519175e7cf9e3c6131809e5479b9eba0ccb5078677bc89295839a8","controls":108,"success":true,"terminal":true,"contact_steps":37,"grasp":"dabc5437b5c1aa58e1900c240afba0f15f34bfdbe0113695bf89e8e82a6ec80f"},"candidate":{"seconds":1.10828336,"observations":"e281fe079e625fd007d29a8c6c82a1df7a419d22d1b9407ece9aebe51def269f","final":"b44f8812a4519175e7cf9e3c6131809e5479b9eba0ccb5078677bc89295839a8","controls":108,"success":true,"terminal":true,"contact_steps":37,"grasp":"dabc5437b5c1aa58e1900c240afba0f15f34bfdbe0113695bf89e8e82a6ec80f"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate","demo":3,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.913915775,"observations":"ead2b773c8b20a944b850f6b300d2b965ced05273019ab637c988d130bd87795","final":"6faa55a1792380bb2563b83335b2b8c62c06cdda0724c9e395e44987fa8e99b6","controls":97,"success":true,"terminal":true,"contact_steps":29,"grasp":"be69523c77dd3a72093d730425c4da1b91045358368029d581c3c36b08d80cf5"},"reference":{"seconds":2.924885807,"observations":"ead2b773c8b20a944b850f6b300d2b965ced05273019ab637c988d130bd87795","final":"6faa55a1792380bb2563b83335b2b8c62c06cdda0724c9e395e44987fa8e99b6","controls":97,"success":true,"terminal":true,"contact_steps":29,"grasp":"be69523c77dd3a72093d730425c4da1b91045358368029d581c3c36b08d80cf5"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate","demo":4,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.825853771,"observations":"0c4e24b41dab2c6bafb6e8c62dea96776d495c4ebefaf51441cef9ac90ecb2f2","final":"1b37862b7a68e0c0f5ed16cc43afb355c80f74d866b71ec3759510c24574b75c","controls":91,"success":true,"terminal":true,"contact_steps":35,"grasp":"34ee6783ded2773e289f845c1bbc90a6edf304e8be74c260f0fc7ff3aff8a4eb"},"candidate":{"seconds":1.016347333,"observations":"0c4e24b41dab2c6bafb6e8c62dea96776d495c4ebefaf51441cef9ac90ecb2f2","final":"1b37862b7a68e0c0f5ed16cc43afb355c80f74d866b71ec3759510c24574b75c","controls":91,"success":true,"terminal":true,"contact_steps":35,"grasp":"34ee6783ded2773e289f845c1bbc90a6edf304e8be74c260f0fc7ff3aff8a4eb"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate","demo":5,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.83956659,"observations":"99517b3cae027baedf7df9b3448a7be6fca62a77ad702a521d854b21ef1bee51","final":"b0ca2893e3448b92769037a59137574ccb1d51cc40a5a9eeafbad237c58096c1","controls":86,"success":true,"terminal":true,"contact_steps":24,"grasp":"0f4484534f1f0991d6bb32a170c126ab3effbd3917a760fc554cbdc24f220502"},"reference":{"seconds":2.550912734,"observations":"99517b3cae027baedf7df9b3448a7be6fca62a77ad702a521d854b21ef1bee51","final":"b0ca2893e3448b92769037a59137574ccb1d51cc40a5a9eeafbad237c58096c1","controls":86,"success":true,"terminal":true,"contact_steps":24,"grasp":"0f4484534f1f0991d6bb32a170c126ab3effbd3917a760fc554cbdc24f220502"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate","demo":6,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.497949403,"observations":"b0a0dae9e2ff6c46f703a882fb2088b5ddeb1e3b5f851e84a5aa0ae0471bc33b","final":"45511e0b6f7e449d3a67cc7cabb9dcef3159b888b48ddb7e69ba3db6ed5dec20","controls":90,"success":true,"terminal":true,"contact_steps":21,"grasp":"8e29903a0b154d40ef61acf3ae8a41a0481ce3c1776a1f9fdce02c15b62c1752"},"candidate":{"seconds":0.816218467,"observations":"b0a0dae9e2ff6c46f703a882fb2088b5ddeb1e3b5f851e84a5aa0ae0471bc33b","final":"45511e0b6f7e449d3a67cc7cabb9dcef3159b888b48ddb7e69ba3db6ed5dec20","controls":90,"success":true,"terminal":true,"contact_steps":21,"grasp":"8e29903a0b154d40ef61acf3ae8a41a0481ce3c1776a1f9fdce02c15b62c1752"}},
+    {"task":"libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate","demo":7,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":1.144195902,"observations":"d50ef069f17793557fd59ac47adb49c4a8548f0fb508709b6722839cdf4389ad","final":"8cdac2048790402a9baee353d65b61de4de0d35ad60bec8a5e4f2c90923ab6f2","controls":113,"success":true,"terminal":true,"contact_steps":13,"grasp":"3b80b101b6511d8a3f95a825296f616a810f8ac0a26640eddffc3f0f1b9e260b"},"reference":{"seconds":3.631919737,"observations":"d50ef069f17793557fd59ac47adb49c4a8548f0fb508709b6722839cdf4389ad","final":"8cdac2048790402a9baee353d65b61de4de0d35ad60bec8a5e4f2c90923ab6f2","controls":113,"success":true,"terminal":true,"contact_steps":13,"grasp":"3b80b101b6511d8a3f95a825296f616a810f8ac0a26640eddffc3f0f1b9e260b"}}
+  ]
+}

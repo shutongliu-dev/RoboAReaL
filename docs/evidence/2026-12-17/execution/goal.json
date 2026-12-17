@@ -1,0 +1,133 @@
+{
+  "suite": "goal",
+  "chunk": 10,
+  "remote": false,
+  "contracts": {
+    "libero_goal/put_the_bowl_on_the_plate": {
+      "task": "libero_goal/put_the_bowl_on_the_plate",
+      "simulator": "libero",
+      "mujoco": "3.9.0",
+      "robosuite": "1.4.1",
+      "bddl": "358b7781437e412c67d6a7648c1c28796b6b1bf117a25e61316cb8dfeb940e5b",
+      "state_size": 390,
+      "model": "498152593271cfa86991f6c3950f8ed85d0db0f04f0f3d743275ec32e4a88ed5",
+      "control": "OSC_POSE",
+      "hz": 20,
+      "horizon": 500,
+      "codec": 3,
+      "cameras": ["agentview","robot0_eye_in_hand"],
+      "size": 160
+    },
+    "libero_goal/push_the_plate_to_the_front_of_the_stove": {
+      "task": "libero_goal/push_the_plate_to_the_front_of_the_stove",
+      "simulator": "libero",
+      "mujoco": "3.9.0",
+      "robosuite": "1.4.1",
+      "bddl": "26f22f8ad39a4b2b344b049115c45661a877fa0b4821fb78246725e7e87d8c0b",
+      "state_size": 390,
+      "model": "498152593271cfa86991f6c3950f8ed85d0db0f04f0f3d743275ec32e4a88ed5",
+      "control": "OSC_POSE",
+      "hz": 20,
+      "horizon": 500,
+      "codec": 3,
+      "cameras": ["agentview","robot0_eye_in_hand"],
+      "size": 160
+    },
+    "libero_goal/open_the_middle_drawer_of_the_cabinet": {
+      "task": "libero_goal/open_the_middle_drawer_of_the_cabinet",
+      "simulator": "libero",
+      "mujoco": "3.9.0",
+      "robosuite": "1.4.1",
+      "bddl": "832ab48ec476807c767e8985666e295700f92d1f8daeae1c34eee1e75293769b",
+      "state_size": 390,
+      "model": "498152593271cfa86991f6c3950f8ed85d0db0f04f0f3d743275ec32e4a88ed5",
+      "control": "OSC_POSE",
+      "hz": 20,
+      "horizon": 500,
+      "codec": 3,
+      "cameras": ["agentview","robot0_eye_in_hand"],
+      "size": 160
+    }
+  },
+  "settings": {
+    "reference": {
+      "backend": "reference",
+      "profile": false,
+      "engine_timers": false,
+      "lazy_render": false,
+      "cache_render": false,
+      "bundle_reads": false,
+      "direct_controller": false,
+      "native_actuation": false,
+      "compact_kinematics": false,
+      "disable_sensors": false,
+      "disable_energy": false,
+      "coalesce_forward": false,
+      "split_step": false,
+      "rigid_pipeline": false,
+      "strip_visual_assets": false,
+      "allow_numerical_changes": false
+    },
+    "candidate": {
+      "backend": "native",
+      "profile": false,
+      "engine_timers": false,
+      "lazy_render": false,
+      "cache_render": false,
+      "bundle_reads": false,
+      "direct_controller": true,
+      "native_actuation": true,
+      "compact_kinematics": true,
+      "disable_sensors": true,
+      "disable_energy": true,
+      "coalesce_forward": false,
+      "split_step": true,
+      "rigid_pipeline": true,
+      "strip_visual_assets": false,
+      "allow_numerical_changes": false
+    }
+  },
+  "summary": {
+    "cases": 24,
+    "exact": 24,
+    "reference": {"seconds":65.103892642,"controls":2760,"controls_s":42.39377843621383,"successes":21,"case_s":{"p50":2.482,"p95":5.14582,"p99":5.68242}},
+    "candidate": {"seconds":20.955967598,"controls":2760,"controls_s":131.7047274048758,"successes":21,"case_s":{"p50":0.77621,"p95":1.92746,"p99":2.02151}},
+    "throughput_ratio": 3.1066994323952573
+  },
+  "profiles": {
+    "libero_goal/put_the_bowl_on_the_plate": {"reference":{},"candidate":{}},
+    "libero_goal/push_the_plate_to_the_front_of_the_stove": {"reference":{},"candidate":{}},
+    "libero_goal/open_the_middle_drawer_of_the_cabinet": {"reference":{},"candidate":{}}
+  },
+  "startup": {
+    "libero_goal/put_the_bowl_on_the_plate": {"reference":{"seconds":4.226552927,"counts":{}},"candidate":{"seconds":3.64360647,"counts":{}}},
+    "libero_goal/push_the_plate_to_the_front_of_the_stove": {"reference":{"seconds":3.997727637,"counts":{}},"candidate":{"seconds":4.021059404,"counts":{}}},
+    "libero_goal/open_the_middle_drawer_of_the_cabinet": {"reference":{"seconds":5.154424654,"counts":{}},"candidate":{"seconds":4.298984339,"counts":{}}}
+  },
+  "rows": [
+    {"task":"libero_goal/put_the_bowl_on_the_plate","demo":0,"trial":0,"first":"reference","differences":[],"reference":{"seconds":1.735507154,"observations":"b2d67ce0a746c2d909a66f666fcfd3162d2a80f649ddf3863521f9dd2ba496a4","final":"492061a0ab104639a20595182718a60ce995bc42f3b739d99b1cf438f8b2d340","controls":90,"success":false,"terminal":false,"contact_steps":10,"midpoint":"f934d63f1e07d1dda214f3f2946dd1521a10089fd83135230cefd6a3fea92adc"},"candidate":{"seconds":0.574729421,"observations":"b2d67ce0a746c2d909a66f666fcfd3162d2a80f649ddf3863521f9dd2ba496a4","final":"492061a0ab104639a20595182718a60ce995bc42f3b739d99b1cf438f8b2d340","controls":90,"success":false,"terminal":false,"contact_steps":10,"midpoint":"f934d63f1e07d1dda214f3f2946dd1521a10089fd83135230cefd6a3fea92adc"}},
+    {"task":"libero_goal/put_the_bowl_on_the_plate","demo":1,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.513917068,"observations":"7bccf95d4f92eef580fb35bdc939d0e80463c8d8d00821ae57a897acda1b3b89","final":"f1fccb8a7ead4c061c7d42334c5f1d37c8497c83b2f1c91a334b3c48d3d8288d","controls":75,"success":true,"terminal":true,"contact_steps":8,"midpoint":"11fd6d1c209fdfcb1d18b71eace8dbeb77299a7a15b5bbfea7e81c599ac48bc3"},"reference":{"seconds":1.60209894,"observations":"7bccf95d4f92eef580fb35bdc939d0e80463c8d8d00821ae57a897acda1b3b89","final":"f1fccb8a7ead4c061c7d42334c5f1d37c8497c83b2f1c91a334b3c48d3d8288d","controls":75,"success":true,"terminal":true,"contact_steps":8,"midpoint":"11fd6d1c209fdfcb1d18b71eace8dbeb77299a7a15b5bbfea7e81c599ac48bc3"}},
+    {"task":"libero_goal/put_the_bowl_on_the_plate","demo":2,"trial":0,"first":"reference","differences":[],"reference":{"seconds":1.775887767,"observations":"4aca0ef65af032d0ce34ca5dbb8e4eed0b62cf14ee5f8ae554e7170f2eb51eb2","final":"4fc5abebc0554920f002f555358cdcadeefc07d023b7b7fbc926893aba955611","controls":81,"success":true,"terminal":true,"contact_steps":6,"midpoint":"01c6beb32d2373031f724e0383c387728bc7eaec6b0e4ece5dbf7c0a3907bdfa"},"candidate":{"seconds":0.77836422,"observations":"4aca0ef65af032d0ce34ca5dbb8e4eed0b62cf14ee5f8ae554e7170f2eb51eb2","final":"4fc5abebc0554920f002f555358cdcadeefc07d023b7b7fbc926893aba955611","controls":81,"success":true,"terminal":true,"contact_steps":6,"midpoint":"01c6beb32d2373031f724e0383c387728bc7eaec6b0e4ece5dbf7c0a3907bdfa"}},
+    {"task":"libero_goal/put_the_bowl_on_the_plate","demo":3,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.438631179,"observations":"7b159af5c020f3dfe038d06050bb86381ed7b9b6fc2fa7f68987d388bccb6b26","final":"374c499798c5c8d4d9600e3a6413d637f30eb4451a3d8161130c8611c5d0786d","controls":73,"success":true,"terminal":true,"contact_steps":6,"midpoint":"651b87b681e6b1efb50ec9ace665fe1833acf1e0c3302e09fba511330c24ef94"},"reference":{"seconds":1.335398127,"observations":"7b159af5c020f3dfe038d06050bb86381ed7b9b6fc2fa7f68987d388bccb6b26","final":"374c499798c5c8d4d9600e3a6413d637f30eb4451a3d8161130c8611c5d0786d","controls":73,"success":true,"terminal":true,"contact_steps":6,"midpoint":"651b87b681e6b1efb50ec9ace665fe1833acf1e0c3302e09fba511330c24ef94"}},
+    {"task":"libero_goal/put_the_bowl_on_the_plate","demo":4,"trial":0,"first":"reference","differences":[],"reference":{"seconds":1.503985387,"observations":"2fbecdc72808e23c9b233cbaa7fa99e21111a7a971bb71751fbbf8533704dd69","final":"4a0269188863a89dd8d6d7ddfeebbec27967f2c6caa985f8b71676ee7af5c78e","controls":70,"success":true,"terminal":true,"contact_steps":4,"midpoint":"b6326806b4c896a407770de41fbe877c39d95df993af0a42c1049f49983ea3b9"},"candidate":{"seconds":0.518679775,"observations":"2fbecdc72808e23c9b233cbaa7fa99e21111a7a971bb71751fbbf8533704dd69","final":"4a0269188863a89dd8d6d7ddfeebbec27967f2c6caa985f8b71676ee7af5c78e","controls":70,"success":true,"terminal":true,"contact_steps":4,"midpoint":"b6326806b4c896a407770de41fbe877c39d95df993af0a42c1049f49983ea3b9"}},
+    {"task":"libero_goal/put_the_bowl_on_the_plate","demo":5,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.504397826,"observations":"8b117d8f7e1e401ccb87a878af5b4c5fcf52bb95856b0725d14a57aeb2fc7943","final":"05d1b2c56f1991907657bab03e2c83701ca858176e9ac01a8a72ea9f41a469d1","controls":73,"success":true,"terminal":true,"contact_steps":10,"midpoint":"864b161bcb71978a8227d47628760491de4822773c2e36c918abe0e3be8a93a4"},"reference":{"seconds":1.540361451,"observations":"8b117d8f7e1e401ccb87a878af5b4c5fcf52bb95856b0725d14a57aeb2fc7943","final":"05d1b2c56f1991907657bab03e2c83701ca858176e9ac01a8a72ea9f41a469d1","controls":73,"success":true,"terminal":true,"contact_steps":10,"midpoint":"864b161bcb71978a8227d47628760491de4822773c2e36c918abe0e3be8a93a4"}},
+    {"task":"libero_goal/put_the_bowl_on_the_plate","demo":6,"trial":0,"first":"reference","differences":[],"reference":{"seconds":3.340272968,"observations":"c7dcaf5012a6a29fa2190475871e99731dca29e900423089c775a1455168812f","final":"e890cd68bc470019247eb81a6f197888025fe7424de88de6b4743f4dbd237ce2","controls":88,"success":true,"terminal":true,"contact_steps":1,"midpoint":"6753238ce7c4cba64d24b50048f1700b172bf513da7932facca690d5b6cd9da1"},"candidate":{"seconds":0.919895489,"observations":"c7dcaf5012a6a29fa2190475871e99731dca29e900423089c775a1455168812f","final":"e890cd68bc470019247eb81a6f197888025fe7424de88de6b4743f4dbd237ce2","controls":88,"success":true,"terminal":true,"contact_steps":1,"midpoint":"6753238ce7c4cba64d24b50048f1700b172bf513da7932facca690d5b6cd9da1"}},
+    {"task":"libero_goal/put_the_bowl_on_the_plate","demo":7,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.69687708,"observations":"72350041f58bafdc8862bfaec54a950796d8dbdcfe6e3118fb1d1105c62e259f","final":"ae551d1b501497ae7eabe42e71f8d0e716c1111c9e87d7f7e25bb8cd235ab0ca","controls":81,"success":true,"terminal":true,"contact_steps":5,"midpoint":"6a362bcd81ea0cfe3548de545699e10fb83df4e1c67f3ee3ec3aecfd62c52910"},"reference":{"seconds":1.958418136,"observations":"72350041f58bafdc8862bfaec54a950796d8dbdcfe6e3118fb1d1105c62e259f","final":"ae551d1b501497ae7eabe42e71f8d0e716c1111c9e87d7f7e25bb8cd235ab0ca","controls":81,"success":true,"terminal":true,"contact_steps":5,"midpoint":"6a362bcd81ea0cfe3548de545699e10fb83df4e1c67f3ee3ec3aecfd62c52910"}},
+    {"task":"libero_goal/push_the_plate_to_the_front_of_the_stove","demo":0,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.920869651,"observations":"e674caa41bc8a14cae02d0bd31aade52f3eaa61972ba6a1c55f1f5f5b19ecd2d","final":"f91028b9e1889bbe99b4d093ec27e6f30dd1a882767d043709a0a04fcb6bcf34","controls":146,"success":true,"terminal":true,"contact_steps":31,"midpoint":"a499accabceeb63d7b23f26999c6905436a0ef8a21ee4c2b24967c894ffb816a"},"reference":{"seconds":3.052866142,"observations":"e674caa41bc8a14cae02d0bd31aade52f3eaa61972ba6a1c55f1f5f5b19ecd2d","final":"f91028b9e1889bbe99b4d093ec27e6f30dd1a882767d043709a0a04fcb6bcf34","controls":146,"success":true,"terminal":true,"contact_steps":31,"midpoint":"a499accabceeb63d7b23f26999c6905436a0ef8a21ee4c2b24967c894ffb816a"}},
+    {"task":"libero_goal/push_the_plate_to_the_front_of_the_stove","demo":1,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.655456481,"observations":"095c157a8b18b2814508fd366071624c2ad182f66c467167819dbb14ca98a9f6","final":"8ded1b7c59dec1f4e903d74b99d9243b2d1a3592fb08d5690f219f423df5f0e4","controls":128,"success":false,"terminal":false,"contact_steps":25,"midpoint":"8659fc6170459d93b77f8368d329282f7b62f473a62640f7c43efcbf2157902b"},"candidate":{"seconds":0.818886906,"observations":"095c157a8b18b2814508fd366071624c2ad182f66c467167819dbb14ca98a9f6","final":"8ded1b7c59dec1f4e903d74b99d9243b2d1a3592fb08d5690f219f423df5f0e4","controls":128,"success":false,"terminal":false,"contact_steps":25,"midpoint":"8659fc6170459d93b77f8368d329282f7b62f473a62640f7c43efcbf2157902b"}},
+    {"task":"libero_goal/push_the_plate_to_the_front_of_the_stove","demo":2,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.734047341,"observations":"0df48815946eb8044c5b09182e9a23e2f4f13ebeedcf198ba87c5ad45cad6851","final":"ca7633094fa7056238daffd4a924e5791f912fa5ed41e72537d246e4a465ae4f","controls":113,"success":true,"terminal":true,"contact_steps":17,"midpoint":"cda0b8f5359a879c752fff874dc3c914c3eae8b938ebe7af4b79f408f331146a"},"reference":{"seconds":2.470086441,"observations":"0df48815946eb8044c5b09182e9a23e2f4f13ebeedcf198ba87c5ad45cad6851","final":"ca7633094fa7056238daffd4a924e5791f912fa5ed41e72537d246e4a465ae4f","controls":113,"success":true,"terminal":true,"contact_steps":17,"midpoint":"cda0b8f5359a879c752fff874dc3c914c3eae8b938ebe7af4b79f408f331146a"}},
+    {"task":"libero_goal/push_the_plate_to_the_front_of_the_stove","demo":3,"trial":0,"first":"reference","differences":[],"reference":{"seconds":5.14581754,"observations":"338f078581ad73f2b0db5817315cf41a0d4406d7398a37e69ec8e485d02da055","final":"c16290e32cd558d0a451f00b2cc131383339506fe33953cb43b3edcc69433919","controls":178,"success":true,"terminal":true,"contact_steps":61,"midpoint":"65a1810da48faa8665e83c5cf9aa6dd72a842e13ed5f329d85f2943b81b3f8df"},"candidate":{"seconds":1.927460911,"observations":"338f078581ad73f2b0db5817315cf41a0d4406d7398a37e69ec8e485d02da055","final":"c16290e32cd558d0a451f00b2cc131383339506fe33953cb43b3edcc69433919","controls":178,"success":true,"terminal":true,"contact_steps":61,"midpoint":"65a1810da48faa8665e83c5cf9aa6dd72a842e13ed5f329d85f2943b81b3f8df"}},
+    {"task":"libero_goal/push_the_plate_to_the_front_of_the_stove","demo":4,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":2.021511137,"observations":"4da455897703b3c78f5b0542281130592c47fe4801514b6f03f67558b88f39ad","final":"a43a6c659af4ab213801a1e7193899873e6128094be4418b8dc70f041ee3419f","controls":180,"success":true,"terminal":true,"contact_steps":49,"midpoint":"fedae63b96b98f90fbd527e320005c1db5b6f953485fbf78d8b58729e9354a56"},"reference":{"seconds":5.682418658,"observations":"4da455897703b3c78f5b0542281130592c47fe4801514b6f03f67558b88f39ad","final":"a43a6c659af4ab213801a1e7193899873e6128094be4418b8dc70f041ee3419f","controls":180,"success":true,"terminal":true,"contact_steps":49,"midpoint":"fedae63b96b98f90fbd527e320005c1db5b6f953485fbf78d8b58729e9354a56"}},
+    {"task":"libero_goal/push_the_plate_to_the_front_of_the_stove","demo":5,"trial":0,"first":"reference","differences":[],"reference":{"seconds":4.066819751,"observations":"7170aea3030904b976513097c630e3aa8e790861f6f9bea0014ccb4257605dc3","final":"ee507d4347075a834f4263a88eed17769ec2fd41512959c6000a769f45e7ad47","controls":112,"success":true,"terminal":true,"contact_steps":15,"midpoint":"84aeafe9d5c4ded4075974c60822a5af88a43eabf80139d9a16e15a3b22423dc"},"candidate":{"seconds":1.282144319,"observations":"7170aea3030904b976513097c630e3aa8e790861f6f9bea0014ccb4257605dc3","final":"ee507d4347075a834f4263a88eed17769ec2fd41512959c6000a769f45e7ad47","controls":112,"success":true,"terminal":true,"contact_steps":15,"midpoint":"84aeafe9d5c4ded4075974c60822a5af88a43eabf80139d9a16e15a3b22423dc"}},
+    {"task":"libero_goal/push_the_plate_to_the_front_of_the_stove","demo":6,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":1.221285792,"observations":"8093c840ee6abef132e50689b1606600ffb8ed25ed1b652065db1e2929bb327a","final":"1de5d933cdb08fbce74e6a7728ed466aae6c8b6fc69f76e89c07d2a9b3da9ffa","controls":139,"success":true,"terminal":true,"contact_steps":31,"midpoint":"caa3e71386a5d7d451eda539e1cfe3c7de46c375dd3953d361e9414b629cd402"},"reference":{"seconds":3.826598186,"observations":"8093c840ee6abef132e50689b1606600ffb8ed25ed1b652065db1e2929bb327a","final":"1de5d933cdb08fbce74e6a7728ed466aae6c8b6fc69f76e89c07d2a9b3da9ffa","controls":139,"success":true,"terminal":true,"contact_steps":31,"midpoint":"caa3e71386a5d7d451eda539e1cfe3c7de46c375dd3953d361e9414b629cd402"}},
+    {"task":"libero_goal/push_the_plate_to_the_front_of_the_stove","demo":7,"trial":0,"first":"reference","differences":[],"reference":{"seconds":3.102963253,"observations":"c2122badad331080c9f57339da2cbaef0c1428340b009ef9828a70743e2beb91","final":"4ceab79e2afc8f5ee61de189b9dadc6801f9f4f3fd24d5d00c193f7d2cac6866","controls":110,"success":true,"terminal":true,"contact_steps":16,"midpoint":"2be480dac3f3af78207a14582a7d934670ea79072493f47968f3e2e7df3fd0aa"},"candidate":{"seconds":0.646489313,"observations":"c2122badad331080c9f57339da2cbaef0c1428340b009ef9828a70743e2beb91","final":"4ceab79e2afc8f5ee61de189b9dadc6801f9f4f3fd24d5d00c193f7d2cac6866","controls":110,"success":true,"terminal":true,"contact_steps":16,"midpoint":"2be480dac3f3af78207a14582a7d934670ea79072493f47968f3e2e7df3fd0aa"}},
+    {"task":"libero_goal/open_the_middle_drawer_of_the_cabinet","demo":0,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.68995369,"observations":"9406a8d459920ee1257d9d04d33e98561966b939d1150a792726d2fca24ebe5e","final":"c0652e58d0ee8b1a11d9d89bbd83829a0076fdd927118c8d8ceb75aac9000b04","controls":127,"success":true,"terminal":true,"contact_steps":0,"midpoint":"2ac1a8ac3dab062d4bd553b896b7686e205483ca320aca793a17dd13fbbce23c"},"candidate":{"seconds":0.776209055,"observations":"9406a8d459920ee1257d9d04d33e98561966b939d1150a792726d2fca24ebe5e","final":"c0652e58d0ee8b1a11d9d89bbd83829a0076fdd927118c8d8ceb75aac9000b04","controls":127,"success":true,"terminal":true,"contact_steps":0,"midpoint":"2ac1a8ac3dab062d4bd553b896b7686e205483ca320aca793a17dd13fbbce23c"}},
+    {"task":"libero_goal/open_the_middle_drawer_of_the_cabinet","demo":1,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.896935968,"observations":"33a0ddf895ae0ccc1dd00fb5b415163ffbae286ed5c2027a50c06c6fa987e846","final":"c229763614fe37dfcd6616049d6189e8e49769499cc67768fc450852066d50c7","controls":127,"success":true,"terminal":true,"contact_steps":0,"midpoint":"f8f64ac6cab62429d93202097f753db9abffc6ed0c57230f87e8301e28e2a15e"},"reference":{"seconds":2.667607878,"observations":"33a0ddf895ae0ccc1dd00fb5b415163ffbae286ed5c2027a50c06c6fa987e846","final":"c229763614fe37dfcd6616049d6189e8e49769499cc67768fc450852066d50c7","controls":127,"success":true,"terminal":true,"contact_steps":0,"midpoint":"f8f64ac6cab62429d93202097f753db9abffc6ed0c57230f87e8301e28e2a15e"}},
+    {"task":"libero_goal/open_the_middle_drawer_of_the_cabinet","demo":2,"trial":0,"first":"reference","differences":[],"reference":{"seconds":3.0716684,"observations":"0ee3d6571d4879ae9efe6b7ed63f44fc57dc05c2e2c87397cbb26dcc15c0c0f6","final":"45c569afa017f58130a6a973a64306faa46ecdea9fcbf0cb269f348f31fc9785","controls":140,"success":true,"terminal":true,"contact_steps":0,"midpoint":"ee46ea83385d953e9fd834ac52ec5ea3133634c8ff84cfadcb2175648f8c21ef"},"candidate":{"seconds":0.869577374,"observations":"0ee3d6571d4879ae9efe6b7ed63f44fc57dc05c2e2c87397cbb26dcc15c0c0f6","final":"45c569afa017f58130a6a973a64306faa46ecdea9fcbf0cb269f348f31fc9785","controls":140,"success":true,"terminal":true,"contact_steps":0,"midpoint":"ee46ea83385d953e9fd834ac52ec5ea3133634c8ff84cfadcb2175648f8c21ef"}},
+    {"task":"libero_goal/open_the_middle_drawer_of_the_cabinet","demo":3,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.738304307,"observations":"3865f3778714809756b88c206c4acecd3908e54db3303edb3883045b74503870","final":"e9c0966ce9d0da0fa7a8cf419027ef2aa2abbb6191891a3dd15dff5ba0d3eb3f","controls":120,"success":true,"terminal":true,"contact_steps":0,"midpoint":"4c0e6d9acc57899f15aaa754db359bdb784298a7cc719e42b783e2a2deb83e2e"},"reference":{"seconds":2.158819367,"observations":"3865f3778714809756b88c206c4acecd3908e54db3303edb3883045b74503870","final":"e9c0966ce9d0da0fa7a8cf419027ef2aa2abbb6191891a3dd15dff5ba0d3eb3f","controls":120,"success":true,"terminal":true,"contact_steps":0,"midpoint":"4c0e6d9acc57899f15aaa754db359bdb784298a7cc719e42b783e2a2deb83e2e"}},
+    {"task":"libero_goal/open_the_middle_drawer_of_the_cabinet","demo":4,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.517479922,"observations":"9f1dece3978c7c5a967155b0c8140dffd40017f8a7d6b7123604ecd7b910d7f6","final":"681f01c0f786cacb7dc30defdf5f05d22190ff4f01f5a1f89253877416deb93b","controls":130,"success":true,"terminal":true,"contact_steps":0,"midpoint":"e357316857b2cd674ced0595a125b86ea8f4a614f7c39eb2fb1308f7d02cb896"},"candidate":{"seconds":0.758481246,"observations":"9f1dece3978c7c5a967155b0c8140dffd40017f8a7d6b7123604ecd7b910d7f6","final":"681f01c0f786cacb7dc30defdf5f05d22190ff4f01f5a1f89253877416deb93b","controls":130,"success":true,"terminal":true,"contact_steps":0,"midpoint":"e357316857b2cd674ced0595a125b86ea8f4a614f7c39eb2fb1308f7d02cb896"}},
+    {"task":"libero_goal/open_the_middle_drawer_of_the_cabinet","demo":5,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.77496486,"observations":"8faba46c3e116d0e6dabc66f2ed61e622d6cc8c9a1d05d5491d804e08eefa28a","final":"0c9e7eb1f6eef47d92b8be8d6d08d898c5ba6abc3409db152c6561f121ec4fb1","controls":128,"success":true,"terminal":true,"contact_steps":0,"midpoint":"7d496454dc4b52ce77e5b8805cd5cc63e5ba34345b318d3a16adfeb7ba7ee2c6"},"reference":{"seconds":2.482001479,"observations":"8faba46c3e116d0e6dabc66f2ed61e622d6cc8c9a1d05d5491d804e08eefa28a","final":"0c9e7eb1f6eef47d92b8be8d6d08d898c5ba6abc3409db152c6561f121ec4fb1","controls":128,"success":true,"terminal":true,"contact_steps":0,"midpoint":"7d496454dc4b52ce77e5b8805cd5cc63e5ba34345b318d3a16adfeb7ba7ee2c6"}},
+    {"task":"libero_goal/open_the_middle_drawer_of_the_cabinet","demo":6,"trial":0,"first":"reference","differences":[],"reference":{"seconds":2.359141909,"observations":"9b801710348bc311e53c5d24aa5d4c03ffe106a37b06cb23730cacb8c4fe9515","final":"8aed7205215dedee2288e1ba87fbc579fb9c68062f2904519b4db2645ec7b333","controls":121,"success":false,"terminal":false,"contact_steps":0,"midpoint":"192ffc8af90c0fd01a304d9d7eb71d9b964de02997ef9fb7c357e236fa0b953d"},"candidate":{"seconds":0.834241481,"observations":"9b801710348bc311e53c5d24aa5d4c03ffe106a37b06cb23730cacb8c4fe9515","final":"8aed7205215dedee2288e1ba87fbc579fb9c68062f2904519b4db2645ec7b333","controls":121,"success":false,"terminal":false,"contact_steps":0,"midpoint":"192ffc8af90c0fd01a304d9d7eb71d9b964de02997ef9fb7c357e236fa0b953d"}},
+    {"task":"libero_goal/open_the_middle_drawer_of_the_cabinet","demo":7,"trial":0,"first":"candidate","differences":[],"candidate":{"seconds":0.789065879,"observations":"1dccc283248b8ad27ae5489d92d4aa90aae457e903573a2e93efaa4019821817","final":"7d22200e3e93056bcbd87de9e995ad256f9e9485d552a74a33df0a492bd55f8a","controls":130,"success":true,"terminal":true,"contact_steps":0,"midpoint":"cecf2f19a9cbc9163057b4b81f3dab99299854ee51e6076b2f395ca656bee4d1"},"reference":{"seconds":2.362263615,"observations":"1dccc283248b8ad27ae5489d92d4aa90aae457e903573a2e93efaa4019821817","final":"7d22200e3e93056bcbd87de9e995ad256f9e9485d552a74a33df0a492bd55f8a","controls":130,"success":true,"terminal":true,"contact_steps":0,"midpoint":"cecf2f19a9cbc9163057b4b81f3dab99299854ee51e6076b2f395ca656bee4d1"}}
+  ]
+}

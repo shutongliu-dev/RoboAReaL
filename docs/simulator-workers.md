@@ -50,6 +50,10 @@ The test pairs eight demonstrations on one renderer, compares returned observati
 
 See [reusing physics during a rollout](transition-reuse.md) to share exact simulator transitions across different sessions.
 
+The [LIBERO execution guide](simulation-execution.md) covers split stepping, native MuJoCo components, camera scheduling and matched replay. Only workers advertising the corresponding features accept projected observations, sealed terminal installation or batch rendering. Stage timings travel separately from the observation payload.
+
+An isolated worker can advertise `metadata.bundled_reads=true` if reads are side-effect-free and its state can change only during a request. It must implement `snapshot()` for every returned state, including terminal states. The server samples it after `step`, `restore` and `restore_terminal`. The optional `readback_view()` selects `state` or `progress` for an extra observation after restore. The client serves independent copies of matching reads only while the worker stays at that boundary. It still requests a full observation from the worker whenever needed.
+
 ## Inspect worker activity
 
 `simulators/slot-<index>-<generation>.log` contains the command adapter's simulator output. The framework keeps the protocol on a separate descriptor. The `simulator_rpc` field of `resource-profile.json` records calls, failures, transferred bytes, round-trip time and time spent in the factory or environment method. The difference includes scheduling, serialization and transport. The first `open` also includes interpreter startup. These are cumulative service times that may overlap across workers. A transport error can leave the compute time of the failed request unknown.

@@ -10,7 +10,7 @@ from roboareal.backends.publication import store_json
 from roboareal.metrics import percentiles
 from roboareal.states import digest
 
-from .branch_bench import read_demo
+from .demonstrations import read_demo
 from .env_adapter import LiberoAdapter
 from .worker import SPATIAL
 

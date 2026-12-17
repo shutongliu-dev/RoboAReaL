@@ -11,7 +11,6 @@ from time import perf_counter
 from types import SimpleNamespace
 
 from examples.blackbox_agent.libero_transfer import (
-    COMMANDS,
     TASK,
     BowlTransfer,
     setup_plan,
@@ -27,30 +26,7 @@ from roboareal.transitions import TransitionCache
 
 from .env_adapter import worker_python
 from .execution import Execution
-from .transition_bench import choices
-
-
-def programs(task, layout):
-    actions = task["actions"]
-    if not isinstance(actions, list) or any(a not in COMMANDS for a in actions):
-        raise ValueError("Invalid logged program")
-    if layout == "recorded":
-        lengths = task.get("program_lengths")
-        if (
-            not isinstance(lengths, list)
-            or any(type(n) is not int or n not in (1, 2) for n in lengths)
-            or sum(lengths) != len(actions)
-        ):
-            raise ValueError("This log lacks valid program_lengths. Choose singles or synthetic pairs.")
-    else:
-        width = {"singles": 1, "pairs": 2}[layout]
-        lengths = [min(width, len(actions) - i) for i in range(0, len(actions), width)]
-    result = []
-    start = 0
-    for length in lengths:
-        result.append("\n".join(f"{cmd}()" for cmd in actions[start : start + length]))
-        start += length
-    return result
+from .replay import launch_workers, load_groups, programs
 
 
 def warm(worker):
@@ -73,20 +49,6 @@ def compare(report, reference):
         exact=not any(diff.values()),
         throughput_ratio=report["episodes_s"] / reference["episodes_s"],
     )
-
-
-def _load_groups(args):
-    groups = list(choices(args.source)) if args.source.is_dir() else json.loads(args.source.read_bytes())
-    groups = groups[: args.groups]
-    if not groups or not groups[0]["episodes"]:
-        raise ValueError("Expected at least one nonempty group")
-    width = len(groups[0]["episodes"])
-    for group in groups:
-        if len(group["episodes"]) != width:
-            raise ValueError("Select full groups of equal size")
-        for task in group["episodes"]:
-            programs(task, args.layout)
-    return groups
 
 
 def _adapter(args, execution):
@@ -149,7 +111,7 @@ class Replay:
         stack.callback(self.owner.close)
         self.owner.attach_scheduler(self.capacity, max_inflight=sum(self.capacity.values()) + 1)
         self.adapter.bind_resources(self.owner)
-        self.workers = self._launch_workers(stack)
+        self.workers = launch_workers(stack, self.adapter, self.args.gpus, self.width)
         self.pool = stack.enter_context(ThreadPoolExecutor(max_workers=self.width))
         contracts = list(self.pool.map(warm, self.workers))
         if any(c != contracts[0] for c in contracts):
@@ -161,18 +123,6 @@ class Replay:
         if self.adapter.renderer:
             self.adapter.renderer.cache = PrefixCache(self.args.render_bytes)
         metrics.clear()
-
-    def _launch_workers(self, stack):
-        devices = self.args.gpus
-        with ThreadPoolExecutor(max_workers=self.width) as pool:
-            launches = [
-                pool.submit(self.adapter.environment, i, devices[i % len(devices)]) for i in range(self.width)
-            ]
-        # Register every success before surfacing any failed launch.
-        for job in launches:
-            if job.exception() is None:
-                stack.callback(job.result().close)
-        return [job.result() for job in launches]
 
     def _episode(self, worker, task, folder):
         gateway = ResourceGateway(folder)
@@ -300,7 +250,7 @@ def _outcome(episode, task, worker, readings):
 
 
 def run(args):
-    groups = _load_groups(args)
+    groups = load_groups(args.source, limit=args.groups, layout=args.layout)
     workload = digest(dict(groups=groups, layout=args.layout))
     reference = json.loads(args.reference.read_bytes()) if args.reference else None
     if reference and reference["workload"] != workload:

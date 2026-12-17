@@ -2,16 +2,17 @@
 
 import argparse
 import copy
-from contextlib import ExitStack
-from pathlib import Path
 import sys
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
 from roboareal.backends.publication import store_json
 from roboareal.backends.wire import frame
 from roboareal.metrics import percentiles
 from roboareal.states import digest
 
+from .demonstrations import read_demo
 from .env_adapter import LiberoAdapter
 from .worker import SPATIAL
 
@@ -20,25 +21,6 @@ def timed(fn, *params):
     start = time.perf_counter_ns()
     result = fn(*params)
     return result, (time.perf_counter_ns() - start) / 1e6
-
-
-def load_demo(root, task, index):
-    import h5py
-
-    with h5py.File(root / (task + "_demo.hdf5"), mode="r") as data:
-        demo = data[f"data/demo_{index}"]
-        return demo["states"][0].tolist(), demo["actions"][:].tolist()
-
-
-def read_demo(root, task, index):
-    initial, controls = load_demo(root, task, index)
-    # Cut during the grasp, not at the final success label. The benchmark
-    # checks *actual* finger contact in our simulator separately.
-    closed = [i for i, control in enumerate(controls) if control[-1] > 0]
-    if not closed:
-        raise ValueError("No close-gripper control in this demonstration")
-    cut = (closed[0] + closed[-1]) // 2
-    return initial, controls[:cut], controls[cut:]
 
 
 def play(env, commands, chunk):
@@ -119,7 +101,7 @@ def aggregate(records):
                     succeeded=sum(v["success"] for v in values),
                     prepare_ms=percentiles(v["prepare_ms"] for v in values),
                     with_snapshot_ms=percentiles(v["prepare_ms"] + (0 if name == "replay" else row["snapshot_ms"])
-                                                for row, v in zip(records, values)))
+                                                for row, v in zip(records, values, strict=True)))
 
     return dict(cases=len(records), with_contact=sum(row["grip_steps"] > 0 for row in records),
                 source_success=sum(row["expected"]["success"] for row in records),

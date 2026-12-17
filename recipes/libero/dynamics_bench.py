@@ -12,7 +12,7 @@ from roboareal.backends.publication import store_json
 from roboareal.metrics import percentiles
 from roboareal.states import digest
 
-from .branch_bench import load_demo, read_demo
+from .demonstrations import load_demo, read_demo
 from .env_adapter import worker_python, worker_target
 from .execution import Execution
 from .worker import GOAL, SPATIAL

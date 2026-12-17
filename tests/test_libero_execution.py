@@ -9,7 +9,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from recipes.libero.branch_bench import read_demo
+from recipes.libero.demonstrations import read_demo
 from recipes.libero.env_adapter import LiberoAdapter
 from recipes.libero.execution import Execution
 from recipes.libero.rendering import RenderPool

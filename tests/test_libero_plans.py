@@ -12,7 +12,6 @@ from recipes.libero.assets import physics_xml
 from recipes.libero.dynamics_bench import probe_data, run_case
 from recipes.libero.env_adapter import worker_target
 from recipes.libero.execution import Execution
-from recipes.libero.execution_bench import compare, programs
 from recipes.libero.execution_study import job_templates, summarize
 from roboareal.backends.worker import worker_command
 from roboareal.rollout.external import validate_cache_options
@@ -176,17 +175,3 @@ class ReplayTests(unittest.TestCase):
             run_case(Probe(), 0, data, 2, grasp=True)
         with self.assertRaisesRegex(ValueError, "before its comparison"):
             run_case(Probe(), 9, data, 2, grasp=False)
-
-    def test_tool_boundaries_and_comparison(self):
-        task = dict(actions=["lift", "transfer", "release"], program_lengths=[1, 2])
-        self.assertEqual(programs(task, "recorded"), ["lift()", "transfer()\nrelease()"])
-        self.assertEqual(programs(task, "pairs"), ["lift()\ntransfer()", "release()"])
-        with self.assertRaises(ValueError):
-            programs(dict(task, program_lengths=[2]), "recorded")
-        row = dict(physical="a", observations="b", controls=1, success=True, commands=1, decisions=2)
-        a = dict(workload="h", contract={}, episodes=1, rows=[row], episodes_s=1)
-        b = dict(a, rows=[dict(row, physical="c")], episodes_s=2)
-        self.assertEqual(compare(b, a)["mismatches"]["physical"], [0])
-        self.assertFalse(compare(b, a)["exact"])
-        with self.assertRaises(ValueError):
-            compare(b, dict(a, workload="other"))

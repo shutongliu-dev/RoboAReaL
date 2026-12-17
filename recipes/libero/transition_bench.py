@@ -1,15 +1,14 @@
 """Replay the actual control choices of completed groups with and without step reuse."""
 
 import argparse
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-import json
 from pathlib import Path
-import sys
 from time import perf_counter_ns
 from types import SimpleNamespace
 
-from examples.blackbox_agent.libero_transfer import BowlTransfer, COMMANDS, TASK
+from examples.blackbox_agent.libero_transfer import COMMANDS, TASK, BowlTransfer
 from roboareal.backends.publication import store_json
 from roboareal.metrics import percentiles
 from roboareal.resource_plane import ResourceGateway
@@ -19,24 +18,13 @@ from roboareal.rollout.reset import prepare_environment
 from roboareal.states import digest
 from roboareal.transitions import TransitionCache
 
+from .replay import choices as choices
+from .replay import launch_workers, load_groups
 
-def choices(run):
-    """Export just the task and executed command sequence. Exclude prompts and traces."""
-    for path in sorted((run / "groups").glob("*/rollouts.json")):
-        group = json.loads(path.read_bytes())
-        episodes = []
-        for row in group["episodes"]:
-            task = json.loads(row["case"])
-            if task.get("task", TASK) != TASK:
-                raise ValueError("Expected a LIBERO Spatial table-center transfer run")
-            metrics = row["metrics"]
-            episode = dict(agent=task["agent"], seed=task["seed"], offset=task["offset"],
-                           actions=metrics["actions"], success=metrics["success"],
-                           steps=metrics["physics_steps"])
-            if "program_lengths" in metrics:
-                episode["program_lengths"] = metrics["program_lengths"]
-            episodes.append(episode)
-        yield dict(group=group["group"], episodes=episodes)
+
+def totals(rows):
+    fields = ("calls", "controls", "shared_calls", "shared_controls", "shared_inflight")
+    return {key: sum(row[key] for row in rows) for key in fields}
 
 
 def invoke(adapter, w, task, folder, resets, reuse):
@@ -67,39 +55,36 @@ def invoke(adapter, w, task, folder, resets, reuse):
         if reuse and len(transitions) != len(lengths):
             raise ValueError("A transition did not produce a receipt")
         reused = [e["reused"] for e in transitions] if reuse else [False] * len(lengths)
-        return dict(outcome=digest([readings, w.snapshot()]), calls=len(lengths), controls=sum(lengths),
-                    shared_calls=sum(reused), shared_controls=sum(n for n, hit in zip(lengths, reused) if hit),
-                    shared_inflight=sum(e["reused"] and e["source"] == "coalesced" for e in transitions))
+        return dict(
+            outcome=digest([readings, w.snapshot()]),
+            calls=len(lengths),
+            controls=sum(lengths),
+            shared_calls=sum(reused),
+            shared_controls=sum(n for n, hit in zip(lengths, reused, strict=True) if hit),
+            shared_inflight=sum(e["reused"] and e["source"] == "coalesced" for e in transitions),
+        )
     finally:
         gateway.close()
 
 
 def run(args):
     output = args.output
-    groups = list(choices(args.source)) if args.source.is_dir() else json.loads(args.source.read_bytes())
-    if args.groups is not None:
-        groups = groups[:args.groups]
-    if not groups or not groups[0]["episodes"]:
-        raise ValueError("Provide at least one nonempty rollout group")
+    groups = load_groups(args.source, limit=args.groups)
     width = len(groups[0]["episodes"])
-    if any(len(g["episodes"]) != width for g in groups):
-        raise ValueError("Select full groups of equal size")
     output.mkdir(parents=True, exist_ok=False)
     store_json(output / "choices.json", groups)
     adapter = BowlTransfer(SimpleNamespace(output=output), dict(data=args.data, python=args.python))
-    report = dict(groups=len(groups), width=width, devices=len(set(args.gpus)), choices=digest(groups),
-                  cache_budget=args.cache_bytes, trials=[])
+    report = dict(
+        groups=len(groups),
+        width=width,
+        devices=len(set(args.gpus)),
+        choices=digest(groups),
+        cache_budget=args.cache_bytes,
+        trials=[],
+    )
     with ExitStack() as stack:
+        workers = launch_workers(stack, adapter, args.gpus, width)
         pool = stack.enter_context(ThreadPoolExecutor(max_workers=width))
-        def make(i):
-            return adapter.environment(i, args.gpus[i % len(args.gpus)])
-        with ThreadPoolExecutor(max_workers=width) as startup:
-            futures = [startup.submit(make, i) for i in range(width)]
-        # Always own every live worker before propagating a sibling's launch error.
-        for future in futures:
-            if future.exception() is None:
-                stack.callback(future.result().close)
-        workers = [future.result() for future in futures]
         list(pool.map(lambda w: w.reset(0), workers))
         expected = {}
         for trial in range(args.repeats):
@@ -108,31 +93,45 @@ def run(args):
             rows = {k: [] for k in arms}
             for index, group in enumerate(groups):
                 order = list(arms)
-                if (index+trial) % 2:
+                if (index + trial) % 2:
                     order.reverse()
                 for mode in order:
                     label = f"r{trial}-g{index}-{mode}"
                     start = perf_counter_ns()
-                    calls = [pool.submit(invoke, adapter, w, task, output / f"{label}-w{i}",
-                                         arms[mode], cache if mode == "reuse" else None)
-                             for i, (w, task) in enumerate(zip(workers, group["episodes"], strict=True))]
+                    calls = [
+                        pool.submit(
+                            invoke,
+                            adapter,
+                            w,
+                            task,
+                            output / f"{label}-w{i}",
+                            arms[mode],
+                            cache if mode == "reuse" else None,
+                        )
+                        for i, (w, task) in enumerate(zip(workers, group["episodes"], strict=True))
+                    ]
                     samples = [f.result() for f in calls]
-                    seconds = (perf_counter_ns()-start)/1e9
+                    seconds = (perf_counter_ns() - start) / 1e9
                     outcome = digest([r["outcome"] for r in samples])
                     if expected.setdefault(index, outcome) != outcome:
                         raise ValueError(f"Camera, outcome or final simulator state changed in {label}")
-                    rows[mode].append(dict(group=group["group"], seconds=seconds, outcome=outcome, **{
-                        k: sum(r[k] for r in samples)
-                        for k in ("calls", "controls", "shared_calls", "shared_controls", "shared_inflight")}))
-                if (index+1) % 10 == 0:
-                    print("trial", trial, "groups", index+1, flush=True)
+                    rows[mode].append(
+                        dict(group=group["group"], seconds=seconds, outcome=outcome, **totals(samples))
+                    )
+                if (index + 1) % 10 == 0:
+                    print("trial", trial, "groups", index + 1, flush=True)
             for mode, records in rows.items():
                 seconds = sum(r["seconds"] for r in records)
-                result = dict(trial=trial, mode=mode, seconds=seconds, episodes_s=width*len(records)/seconds,
-                              latency_s=percentiles(r["seconds"] for r in records), resets=arms[mode].stats(),
-                              transitions=cache.entries.stats() if mode == "reuse" else None,
-                              **{k: sum(r[k] for r in records)
-                                 for k in ("calls", "controls", "shared_calls", "shared_controls", "shared_inflight")})
+                result = dict(
+                    trial=trial,
+                    mode=mode,
+                    seconds=seconds,
+                    episodes_s=width * len(records) / seconds,
+                    latency_s=percentiles(r["seconds"] for r in records),
+                    resets=arms[mode].stats(),
+                    transitions=cache.entries.stats() if mode == "reuse" else None,
+                    **totals(records),
+                )
                 report["trials"].append(dict(**result, records=records))
                 print(result, flush=True)
             store_json(output / "report.json", report)

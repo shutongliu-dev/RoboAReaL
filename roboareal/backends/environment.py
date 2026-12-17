@@ -11,6 +11,8 @@ import traceback
 
 from roboareal.capabilities import CapabilityOffer
 from roboareal.hooks import reference, resolve
+from roboareal.simulation.controls import check_view
+from roboareal.simulation.profiling import SimulationTotals
 from .wire import frame, json_line, lines, requests
 from .worker import WorkerClient, worker_command
 
@@ -44,6 +46,21 @@ class WorkerMetrics:
     def __init__(self):
         self.lock = RLock()
         self.counters = defaultdict(Counter)
+        self.simulation = SimulationTotals()
+
+    def record_simulation(self, operation, payload):
+        with self.lock:
+            self.simulation.record(operation, payload)
+
+    def simulation_profile(self):
+        with self.lock:
+            return self.simulation.report()
+
+    def clear(self):
+        """Drop warmup measurements once every client has gone idle."""
+        with self.lock:
+            self.counters.clear()
+            self.simulation = SimulationTotals()
 
     def record(self, operation, **fields):
         with self.lock:
@@ -86,6 +103,8 @@ class EnvironmentWorker:
                 if response.get("seq") != self.sequence:
                     raise ValueError("Simulator response sequence mismatch")
                 server = response["compute_ns"]
+                if "simulation" in response:
+                    self.metrics.record_simulation(op, response["simulation"])
                 if "contract" in response:
                     self.contract = response["contract"]
                 result = response["result"]
@@ -105,14 +124,29 @@ class EnvironmentWorker:
     def observe(self):
         return self._call("observe")
 
+    def observe_view(self, view):
+        if check_view(view) == "full":
+            return self.observe()
+        return self._call("observe_view", view=view)
+
     def snapshot(self):
         return self._call("snapshot")
 
     def restore(self, state):
         return self._call("restore", state=state)
 
+    def restore_terminal(self, state):
+        if self.capabilities.metadata.get("terminal_restore") is not True:
+            raise ValueError("This simulator cannot install a read-only terminal result")
+        return self._call("restore_terminal", state=state)
+
     def step(self, action):
         return self._call("step", action=action)
+
+    def render_batch(self, states):
+        if self.capabilities.metadata.get("render_batch") is not True:
+            raise ValueError("Expected an isolated snapshot renderer")
+        return self._call("render_batch", states=states)
 
     def close(self):
         self.client.close()
@@ -145,17 +179,28 @@ def serve(factory, slot, gpu, incoming, send):
                     result = env.reset(arguments["seed"], arguments["options"])
                 elif op == "step":
                     result = env.step(arguments["action"])
+                elif op == "render_batch":
+                    result = env.render_batch(arguments["states"])
                 elif op == "observe":
                     result = env.observe()
+                elif op == "observe_view":
+                    result = env.observe_view(check_view(arguments["view"]))
                 elif op == "snapshot":
                     result = env.snapshot()
                 elif op == "restore":
                     result = env.restore(arguments["state"])
+                elif op == "restore_terminal":
+                    result = env.restore_terminal(arguments["state"])
                 else:
                     raise ValueError("Unknown simulator request")
                 response = dict(seq=seq, result=result, compute_ns=perf_counter_ns()-started)
-                if op in ("reset", "restore"):
+                if op in ("reset", "restore", "restore_terminal"):
                     response["contract"] = _property(env, "contract")
+                drain = getattr(env, "drain_simulation_profile", None)
+                if callable(drain):
+                    profile = drain()
+                    if profile:
+                        response["simulation"] = profile
                 send(response)
             except Exception as error:
                 traceback.print_exc()

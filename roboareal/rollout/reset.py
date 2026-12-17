@@ -13,7 +13,7 @@ from threading import Lock
 import json
 import time
 
-from roboareal.capabilities import CapabilityOffer
+from roboareal.capabilities import CapabilityError, CapabilityOffer
 from roboareal.state_pages import canonical
 from roboareal.states import digest
 
@@ -50,8 +50,19 @@ def replay_plan(plan, reset, step, observe):
     return observe()
 
 
-def encode(state, observation):
-    return canonical({"state": state, "observation": digest(observation)})
+def encode(state, observation, *, images=False):
+    payload = {"state": state, "observation": digest(observation)}
+    if images:
+        if not isinstance(observation, dict) or not isinstance(observation.get("images"), dict):
+            raise ValueError("Expected deterministic reset images")
+        payload["images"] = observation["images"]
+    return canonical(payload)
+
+
+def _check_images(offer):
+    if (not offer.replay_safe or offer.metadata.get("deterministic_images") is not True
+            or offer.metadata.get("control_chunks_v1") is not True):
+        raise CapabilityError("Reset image reuse needs a deterministic isolated simulator with state-only reads")
 
 
 class _SpeculationError(Exception):
@@ -65,10 +76,11 @@ class ResetPrefetch:
     leaves no cached value. Foreground callers that joined the same build
     can safely rerun the reset on their own worker.
     """
-    def __init__(self, factory, cache):
+    def __init__(self, factory, cache, *, images=False):
         if not cache.budget:
             raise ValueError("Reset lookahead requires nonzero reset_cache_bytes")
         self.factory, self.cache = factory, cache
+        self.images = images
         self.worker = self.future = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reset-lookahead")
         self.lock = Lock()
@@ -107,8 +119,10 @@ class ResetPrefetch:
                 offer = CapabilityOffer.from_dict(offer)
             if not offer.portable_simulator:
                 raise ValueError("The preparation worker cannot share its state")
+            if self.images:
+                _check_images(offer)
             obs = replay_plan(plan, worker.reset, worker.step, worker.observe)
-            return encode(worker.snapshot(), obs)
+            return encode(worker.snapshot(), obs, images=self.images)
         except Exception as error:
             raise _SpeculationError from error
 
@@ -134,7 +148,7 @@ class ResetPrefetch:
             return dict(**self.counts, last_error=self.error)
 
 
-def prepare_environment(episode, plan, cache, *, timeout):
+def prepare_environment(episode, plan, cache, *, timeout, images=False):
     """Restore a verified copy or run the identical reset sequence on this worker."""
     started = time.perf_counter_ns()
     key = plan.key()
@@ -144,13 +158,15 @@ def prepare_environment(episode, plan, cache, *, timeout):
     offer = CapabilityOffer.from_dict(gateway.sessions.get(sid).capabilities)
     can_share = offer.portable_simulator
     record = dict(plan=key, actions=len(plan.actions))
+    if images:
+        _check_images(offer)
 
     def replay():
         return replay_plan(plan, partial(env.reset, sid), partial(env.step, sid), episode.observe)
 
     def produce():
         obs = replay()
-        return encode(env.snapshot(sid), obs)
+        return encode(env.snapshot(sid), obs, images=images)
 
     if not cache.budget or not can_share:
         replay()
@@ -168,7 +184,13 @@ def prepare_environment(episode, plan, cache, *, timeout):
             result = env.restore(sid, saved["state"])
             if not isinstance(result, dict) or result.get("verified") is not True:
                 raise ValueError("The simulator did not verify the shared reset state")
-            episode.observe()
+            if images and "images" in saved:
+                if digest(env.snapshot(sid)) != record["state"]:
+                    raise ValueError("Reset checkpoint changed before reusing camera frames")
+                episode.observation = dict(env.observe(sid, view="state"), images=saved["images"])
+                record["images_reused"] = True
+            else:
+                episode.observe()
             if digest(episode.observation) != saved["observation"]:
                 raise ValueError("Shared reset observation differs from replay")
     record["ms"] = (time.perf_counter_ns() - started) / 1e6

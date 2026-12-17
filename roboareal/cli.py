@@ -94,6 +94,9 @@ def job_args(job, *, resume=False):
             raise ValueError(f"Invalid value for {name}")
     args = parse_args(argv)
     args.backend_options = job.get("options", {})
+    if job["rollout"] == "roboareal.rollout.external:ExternalRollouts":
+        from .rollout.external import validate_cache_options
+        validate_cache_options(args.backend_options)
     if "parameterization" in job:
         from .parameterization import TrainingSpec
         args.train_config = TrainingSpec.from_dict(job["parameterization"]).to_dict()

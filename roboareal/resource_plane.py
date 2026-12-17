@@ -21,6 +21,7 @@ from urllib.request import Request, urlopen
 from .capabilities import CapabilityError, CapabilityOffer, negotiate_capabilities
 from .physical_state import PhysicalStateVirtualizer, StateBundle
 from .sessions import SessionManager
+from .simulation.controls import observe_view
 from .states import StateStore
 
 
@@ -212,10 +213,10 @@ class EnvironmentProxy:
         self.trace.append("environment.reset", session_id=session_id, seed=seed)
         return result
 
-    def observe(self, session_id):
+    def observe(self, session_id, *, view="full"):
         session, adapter, lock = self._adapter(session_id, lock=True)
         with self.sessions.operation(session_id), lock:
-            result = adapter.observe()
+            result = observe_view(adapter, view)
         return result
 
     def share_transitions(self, session_id, cache):

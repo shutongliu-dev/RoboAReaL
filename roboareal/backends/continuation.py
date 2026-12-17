@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from time import monotonic_ns
 
 from roboareal.capabilities import CapabilityError, CapabilityOffer
+from roboareal.simulation.controls import RESET_VIEW, observe_view, requested_view
 from roboareal.states import digest
 
 
@@ -58,6 +59,7 @@ class SimulatorContinuation:
     def _clear(self):
         self.anchor = None
         self.expected = None
+        self.expected_view = "full"
         self.journal = []
         self.restarts = 0
         self.live = False
@@ -79,13 +81,20 @@ class SimulatorContinuation:
         self._clear()
         result = self.worker.reset(seed, options)
         self.expected = digest(result)
+        if self.capabilities.metadata.get("control_chunks_v1"):
+            self.expected_view = (options or {}).get(RESET_VIEW, "full")
         self.live = not result.get("terminated", False)
         return result
 
     def observe(self):
-        obs = self.worker.observe()
-        if self.expected is None:
-            self.expected = digest(obs)
+        return self.observe_view("full")
+
+    def observe_view(self, view):
+        obs = observe_view(self.worker, view)
+        # A control-only prefix can be followed by a full decision observation.
+        # Same-view reads cannot silently replace an established replay anchor.
+        if self.expected is None or view != self.expected_view:
+            self.expected, self.expected_view = digest(obs), view
         return obs
 
     def snapshot(self):
@@ -103,6 +112,18 @@ class SimulatorContinuation:
             raise ValueError("Unverified simulator restore")
         self.anchor = base
         self.live = True
+        return receipt
+
+    def restore_terminal(self, state):
+        if self.capabilities.metadata.get("terminal_restore") is not True:
+            raise CapabilityError("No terminal restore support")
+        restarts = self.restarts
+        self._clear()
+        self.restarts = restarts
+        receipt = self.worker.restore_terminal(deepcopy(state))
+        if not isinstance(receipt, dict) or receipt.get("verified") is not True:
+            raise ValueError("Unverified terminal restore")
+        # Remain closed to actions. Never allow this endpoint as a replay root.
         return receipt
 
     def _checkpoint(self):
@@ -132,7 +153,7 @@ class SimulatorContinuation:
             for action, target in self.journal:
                 if digest(candidate.step(deepcopy(action))) != target:
                     raise ValueError("Confirmed observation diverged during simulator replay")
-            if digest(candidate.observe()) != self.expected:
+            if digest(observe_view(candidate, self.expected_view)) != self.expected:
                 raise ValueError("Observation changed after replacing a simulator")
         except BaseException:
             candidate.close()
@@ -158,6 +179,8 @@ class SimulatorContinuation:
                     self._replace(failure)
             self.expected = digest(result)
             self.live = not result.get("terminated", False)
+            if self.capabilities.metadata.get("control_chunks_v1"):
+                self.expected_view = requested_view(saved) if self.live else "full"
             if self.live:
                 self.journal.append((saved, self.expected))
             else:

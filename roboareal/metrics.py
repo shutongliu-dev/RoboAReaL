@@ -146,6 +146,8 @@ def evidence(root):
                     counters[field] += int(ep[field])
             counters["warm_slots"] += int(ep.get("worker_reused", False))
             metrics = ep.get("metrics", {})
+            if metrics.get("reset", {}).get("images_reused"):
+                counters["reused_reset_camera_sets"] += 1
             for event in metrics.get("continuations", ()):
                 if event["kind"] == "checkpoint":
                     checkpoints.append(event["elapsed_ns"] / 1e6)
@@ -158,6 +160,15 @@ def evidence(root):
                 bucket.append(transition["elapsed_ns"] / 1e6)
                 transitions["shared_inflight"] += int(reused and transition["source"] == "coalesced")
                 transitions["terminal"] += int(transition["terminal"])
+                if "controls" in transition:
+                    transitions["logical_controls"] += transition["controls"]
+                    transitions["reused_controls"] += transition["reused_controls"]
+                    transitions["executed_controls"] += transition["controls"] - transition["reused_controls"]
+                    transitions["partial_chunks"] += int(0 < transition["reused_controls"] < transition["controls"])
+                    transitions["reused_terminal_chunks"] += int(reused and transition["terminal"])
+                    transitions["reused_camera_sets"] += int(transition.get("images_reused", False))
+                    for key in ("segments", "reused_segments", "shared_segments_inflight"):
+                        transitions[key] += transition.get(key, 0)
             for name, samples in components.items():
                 if name in ep:
                     samples.append(ep[name])
@@ -269,6 +280,12 @@ def evidence(root):
             replacements=len(recoveries), recovery_ms=percentiles(recoveries),
             replayed_chunks=replayed,
         )
+    resources = root / "resource-profile.json"
+    if resources.is_file():
+        # Unlike journal counters, this file covers only the last closed process.
+        profile = read_json(resources)
+        if "simulation" in profile:
+            report["simulation_last_session"] = profile["simulation"]
     if (root / "accuracy.json").is_file():
         report["evaluation"] = read_json(root / "accuracy.json")
     return report

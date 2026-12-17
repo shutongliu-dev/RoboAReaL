@@ -24,7 +24,7 @@ from roboareal.inference.episodes import episode_from_calls, scoped_capture, tra
 from roboareal.resource_http import serve_gateway
 from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
-from roboareal.transitions import TransitionCache
+from roboareal.transitions import TransitionCache, TransitionOptions
 from .reset import ResetPrefetch, prepare_environment
 from .workspace import agent_workspace
 
@@ -105,12 +105,28 @@ class _Slot:
             self.uses = 0
 
 
+def validate_cache_options(options):
+    """Check simulator cache configuration without launching or importing an adapter."""
+    for name in ("reset_cache_bytes", "transition_cache_bytes"):
+        budget = options.get(name, 0)
+        if type(budget) is not int or budget < 0:
+            raise ValueError(f"{name} must be a nonnegative integer")
+    images = options.get("reset_cache_images", False)
+    if type(images) is not bool or (images and not options.get("reset_cache_bytes")):
+        raise ValueError("reset_cache_images is a boolean and needs a positive reset_cache_bytes budget")
+    if "transition_options" in options:
+        if not options.get("transition_cache_bytes"):
+            raise ValueError("transition_options requires a positive transition_cache_bytes budget")
+        TransitionOptions.parse(options["transition_options"])
+
+
 class ExternalRollouts:
     """A group backend for subprocess agents that use an OpenAI server and HTTP/MCP tools."""
 
     def __init__(self, args, settings, traces):
         self.args, self.traces = args, Path(traces)
         opts = args.backend_options
+        validate_cache_options(opts)
         module, name = opts["adapter"].split(":")
         self.adapter = getattr(import_module(module), name)(args, opts.get("adapter_options", {}))
         self.recovery = None
@@ -126,9 +142,11 @@ class ExternalRollouts:
         self.workers = len(args.render_gpus) * replicas
         self.reuse = opts.get("persistent", True)
         self.reset_cache = PrefixCache(opts.get("reset_cache_bytes", 0))
+        self.reset_images = opts.get("reset_cache_images", False)
         self.transition_cache = None
         if "transition_cache_bytes" in opts:
-            cache = TransitionCache(opts["transition_cache_bytes"], timeout=args.episode_timeout)
+            cache = TransitionCache(opts["transition_cache_bytes"], timeout=args.episode_timeout,
+                                    options=opts.get("transition_options"))
             if cache.entries.budget:
                 if not callable(getattr(self.adapter, "environment", None)):
                     raise ValueError("Transition reuse requires a managed environment")
@@ -144,7 +162,8 @@ class ExternalRollouts:
             device = opts["reset_prefetch_gpu"]
             if type(device) is not int or device < 0 or not callable(getattr(self.adapter, "preview_reset", None)):
                 raise ValueError("Provide a reset_prefetch_gpu index and a pure preview_reset(group) hook")
-            self.prefetch = ResetPrefetch(lambda: self.adapter.environment(self.workers, device), self.reset_cache)
+            self.prefetch = ResetPrefetch(lambda: self.adapter.environment(self.workers, device), self.reset_cache,
+                                          images=self.reset_images)
         self.slots = ScenePool(args.render_gpus * replicas, lambda i, gpu: _Slot(i, gpu, self))
         args.external_capture = args.scoped_capture = True
         args.chat_options = list(opts.get("chat_options", []))
@@ -182,8 +201,14 @@ class ExternalRollouts:
         worker_metrics = getattr(self.adapter, "worker_metrics", None)
         if worker_metrics is not None:
             profile["simulator_rpc"] = worker_metrics.profile()
+            simulation = getattr(worker_metrics, "simulation_profile", lambda: {})()
+            if simulation:
+                profile["simulation"] = simulation
         if self.resources.services:
             profile["services"] = {key: service.profile() for key, service in self.resources.services.items()}
+        describe = getattr(self.adapter, "simulation_resources", None)
+        if callable(describe):
+            profile["simulation_resources"] = describe()
         if prep is not None:
             profile["reset_prefetch"] = prep
         if self.transition_cache:
@@ -242,7 +267,7 @@ class ExternalRollouts:
                     "env", "external", seed=None if self.reset_plan else task["seed"], options=task, parent_agent=sid)
                 if self.reset_plan:
                     prepare_environment(episode, self.reset_plan(task), self.reset_cache,
-                                        timeout=self.args.episode_timeout)
+                                        timeout=self.args.episode_timeout, images=self.reset_images)
                 if self.transition_cache:
                     gateway.environments.share_transitions(episode.environment_id, self.transition_cache)
             self.adapter.setup(episode)

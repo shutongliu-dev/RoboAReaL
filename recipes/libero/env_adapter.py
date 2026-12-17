@@ -1,22 +1,74 @@
-"""Run a stock LIBERO task through the same process backend as a user adapter."""
+"""Run LIBERO through an isolated process with local or scheduled cameras."""
 
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from roboareal.backends.environment import EnvironmentWorker, WorkerTarget
+from roboareal.simulation.controls import RESET_VIEW, requested_view
 from roboareal.states import digest
+from .execution import Execution
 
 
 class LiberoAdapter(EnvironmentWorker):
-    def __init__(self, *, python, task, gpu, log_path, size=224, timeout=150, host=None, root=None, metrics=None):
+    def __init__(self, *, python, task, gpu, log_path, size=224, timeout=150, host=None, root=None,
+                 metrics=None, execution=None, renderer=None, render_only=False):
+        if renderer is not None and render_only:
+            raise ValueError("A renderer cannot delegate its own cameras")
         self.task = task
+        self.execution = Execution.parse(execution)
+        self.renderer = renderer
+        self._images = None
+        role = "renderer" if render_only else ("physics" if renderer is not None else "local")
         target = WorkerTarget(str(python), str(root or Path(__file__).resolve().parents[2]),
                               host=host, transport="msgpack", timeout=timeout)
         super().__init__("recipes.libero.worker:environment", 0, int(gpu), target, log_path,
-                         kwargs={"task": task, "size": size}, metrics=metrics)
+                         kwargs=dict(task=task, size=size, execution=asdict(self.execution), role=role),
+                         metrics=metrics)
+        if renderer is not None:
+            # This composed adapter, unlike its headless component, returns images.
+            self.capabilities = replace(self.capabilities, metadata={
+                **self.capabilities.metadata, "deterministic_images": True, "scheduled_render": True,
+            })
 
-    def restore(self, state):
-        receipt = super().restore(state)
+    def _complete(self, observation, view):
+        if self.renderer is None or view != "full":
+            return observation
+        if self._images is None:
+            state = self.snapshot()
+            result = self.renderer(state, key=digest(self.contract))
+            obs = result["observation"]
+            if (result["digest"] != digest(state) or not isinstance(obs.get("images"), dict)
+                    or digest({k: v for k, v in obs.items() if k != "images"}) != digest(observation)):
+                raise ValueError("Renderer returned a different simulator state or observation")
+            images = obs["images"]
+            if self.execution.cache_render:
+                self._images = dict(images)
+        else:
+            images = self._images
+        return dict(observation, images=dict(images))
+
+    def reset(self, seed, options=None):
+        self._images = None
+        return self._complete(super().reset(seed, options), (options or {}).get(RESET_VIEW, "full"))
+
+    def step(self, action):
+        self._images = None
+        result = super().step(action)
+        return self._complete(result, "full" if result["terminated"] else requested_view(action))
+
+    def observe(self):
+        return self._complete(super().observe(), "full")
+
+    def _install(self, method, state):
+        self._images = None
+        receipt = method(state)
         if receipt.get("digest") != digest(state):
             self.close()
             raise ValueError("LIBERO integration state changed at restore")
         return receipt
+
+    def restore(self, state):
+        return self._install(super().restore, state)
+
+    def restore_terminal(self, state):
+        return self._install(super().restore_terminal, state)

@@ -7,3 +7,5 @@ __pycache__/
 dist/
 build/
 runs/
+recipes/libero/native/_chunk*.so
+recipes/libero/native/.build-*/

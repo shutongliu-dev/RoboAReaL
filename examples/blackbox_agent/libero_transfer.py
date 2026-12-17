@@ -5,15 +5,19 @@ Agents get only live images and proprioception. No demonstration suffix is used
 to plan a move, determine the outcome, or score the rollout.
 """
 
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
 from recipes.libero.env_adapter import LiberoAdapter
+from recipes.libero.execution import Execution
 from roboareal.backends.environment import WorkerMetrics
 from recipes.libero.worker import SPATIAL
 from recipes.rua.harness import parse_program
 from roboareal.rollout.reset import ResetPlan
+from roboareal.simulation.controls import RESET_VIEW, control_chunk
+from roboareal.states import digest
 from .clients import launch_tool_agent, truncated, validate_agent_result
 
 
@@ -76,6 +80,9 @@ class BowlTransfer:
         self.worker_metrics = WorkerMetrics()
         self.python = options["python"]
         self.size = options.get("size", 160)
+        self.execution = Execution.parse(options.get("execution"))
+        self.render_options = options.get("render_service")
+        self.renderer = None
         self.agents = options.get("agents", ["ura", "qwen-code"])
         self.seeds = options.get("demos", list(range(16)))
         self.offsets = options.get("offsets", [14])
@@ -95,19 +102,42 @@ class BowlTransfer:
         return [dict(self.task(i), seed=seed) for seed in seeds
                 for i in range(len(self.agents)*len(self.offsets))]
 
+    def bind_resources(self, owner):
+        if self.render_options is not None:
+            from recipes.libero.rendering import RenderPool
+            self.renderer = RenderPool(
+                owner, self.render_options, python=self.python, task=TASK, size=self.size,
+                execution=self.execution, output=self.args.output, devices=self.args.render_gpus,
+                metrics=self.worker_metrics)
+
+    def simulation_resources(self):
+        if self.renderer is not None:
+            return {"render_cache": self.renderer.cache.stats()}
+        return {}
+
     def environment(self, slot, gpu):
+        if self.render_options is not None and self.renderer is None:
+            raise RuntimeError("Bind the LIBERO render service before starting physics workers")
         return LiberoAdapter(python=self.python, task=TASK, gpu=gpu, size=self.size, metrics=self.worker_metrics,
+                             execution=self.execution, renderer=self.renderer,
                              log_path=self.args.output / "resource-pool" / f"libero-{slot}.log")
 
     def reset_plan(self, task):
-        return setup_plan(self.data, task["seed"], task["offset"], self.size)
+        plan = setup_plan(self.data, task["seed"], task["offset"], self.size)
+        if self.execution.physics_contract():
+            plan = replace(plan, namespace=plan.namespace + "/" + digest(self.execution.physics_contract()))
+        if self.execution.lazy_render:
+            # replay_plan requests one full observation after the prefix.
+            plan = replace(plan, options={**plan.options, RESET_VIEW: "state"},
+                           actions=tuple(control_chunk(a, view="state") for a in plan.actions))
+        return plan
 
     def preview_reset(self, group):
         return self.reset_plan(self.task(group))
 
     def setup(self, episode):
         lock = Lock()
-        episode.metrics.update(actions=[], invalid=0, initial_steps=episode.observation["step"])
+        episode.metrics.update(actions=[], program_lengths=[], invalid=0, initial_steps=episode.observation["step"])
 
         def receipt():
             obs = episode.observation
@@ -128,12 +158,17 @@ class BowlTransfer:
                     episode.metrics["invalid"] += 1
                     return dict(error="Write one or two valid calls, one per line.")
                 log = episode.metrics["actions"]
-                for command in actions:
+                start = len(log)
+                for index, command in enumerate(actions):
                     controls = velocity_program(command, episode.observation["tcp"], "release" in log)
                     log.append(command)
+                    if self.execution.lazy_render and index + 1 < len(actions):
+                        controls = control_chunk(controls, view="state")
                     if episode.step(controls)["terminated"]:
                         episode.finish()
                         break
+                # Preserve the real decision boundaries for later offline replay.
+                episode.metrics["program_lengths"].append(len(log) - start)
                 return receipt()
 
         def finish(args, context):

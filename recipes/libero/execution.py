@@ -18,6 +18,7 @@ class Execution:
     engine_timers: bool = False
     lazy_render: bool = False
     cache_render: bool = False
+    bundle_reads: bool = False
     direct_controller: bool = False
     compact_kinematics: bool = False
     disable_sensors: bool = False

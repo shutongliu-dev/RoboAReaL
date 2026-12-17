@@ -17,7 +17,7 @@ from .execution_bench import run
 
 ROOT = Path(__file__).resolve().parents[2]
 CHOICES = ROOT / "docs/evidence/2026-12-15/bench/transition65/choices.json"
-ARMS = ("reference", "whole", "physics", "views", "reuse", "combined", "python", "scheduled")
+ARMS = ("reference", "whole", "physics", "views", "reuse", "combined", "python", "scheduled", "bundled")
 
 
 def job_templates(profile=False):
@@ -33,10 +33,10 @@ def job_templates(profile=False):
         execution = Execution()
         if arm == "whole":
             options["transition_cache_bytes"] = 16 << 20
-        if arm in ("reuse", "combined", "python", "scheduled"):
+        if arm in ("reuse", "combined", "python", "scheduled", "bundled"):
             for key in ("reset_cache_images", "transition_cache_bytes", "transition_options"):
                 options[key] = deepcopy(optimized["options"][key])
-        if arm in ("combined", "scheduled"):
+        if arm in ("combined", "scheduled", "bundled"):
             execution = fast
         elif arm == "physics":
             execution = replace(fast, lazy_render=False, cache_render=False)
@@ -48,6 +48,8 @@ def job_templates(profile=False):
             execution = replace(execution, strip_visual_assets=True)
             options["resources"] = {"env": options["workers_per_gpu"], "render": 1}
             adapter["render_service"] = {"max_batch": 4, "window_ms": 1, "cache_bytes": 0}
+        if arm == "bundled":
+            execution = replace(execution, bundle_reads=True)
         if profile or execution.backend != "reference" or arm == "views":
             adapter["execution"] = asdict(replace(execution, profile=profile))
         validate_cache_options(options)

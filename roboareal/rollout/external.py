@@ -201,6 +201,9 @@ class ExternalRollouts:
         worker_metrics = getattr(self.adapter, "worker_metrics", None)
         if worker_metrics is not None:
             profile["simulator_rpc"] = worker_metrics.profile()
+            reads = getattr(worker_metrics, "bundled_reads", lambda: {})()
+            if reads:
+                profile["bundled_simulator_reads"] = reads
             simulation = getattr(worker_metrics, "simulation_profile", lambda: {})()
             if simulation:
                 profile["simulation"] = simulation

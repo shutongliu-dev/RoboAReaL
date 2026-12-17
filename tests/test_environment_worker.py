@@ -58,6 +58,20 @@ class World:
 
     def close(self):
         print("reaped")
+
+class Bundled(World):
+    capabilities = dict(World.capabilities, metadata={"isolated_replay": True, "bundled_reads": True})
+
+    def readback_view(self):
+        return "state"
+
+    def observe_view(self, view):
+        return dict(self.observe(), view=view)
+
+    def restore(self, state):
+        # A receipt alone cannot establish that a restored position is correct.
+        self.position = state["position"] + state.get("drift", 0)
+        return {"verified": True}
 """
 
 
@@ -95,6 +109,55 @@ class WorkerTests(unittest.TestCase):
 
     def test_process_exit_json(self):
         self.failover("json")
+
+    def test_bundled_reads_are_independent_isolated_and_invalidated(self):
+        w = EnvironmentWorker("only_in_child:Bundled", 0, 0, WorkerTarget(**self.target), self.root / "worker.log")
+        self.addCleanup(w.close)
+        w.reset(4)
+        self.assertEqual(w.step({"delta": 3}), {"position": 7, "terminated": False})
+        seq = w.sequence
+        state = w.snapshot()
+        state["position"] = 0
+        state["contract"]["simulator"] = "changed"
+        self.assertEqual(w.snapshot(), {"position": 7, "contract": {"simulator": "counter-1"}})
+        self.assertEqual(w.sequence, seq)
+        self.assertEqual(w.step({"delta": 5})["position"], 12)
+        self.assertEqual(w.snapshot()["position"], 12)
+        self.assertTrue(w.restore({"position": 8, "drift": 2})["verified"])
+        seq = w.sequence
+        self.assertEqual(w.snapshot()["position"], 10)
+        w.observe_view("state")["position"] = -1
+        self.assertEqual(w.observe_view("state")["position"], 10)
+        self.assertEqual(w.sequence, seq)
+        self.assertEqual(w.metrics.bundled_reads(), {"snapshot": 4, "state": 2})
+        self.assertEqual(w.observe_view("progress")["view"], "progress")
+        self.assertNotIn("view", w.observe())
+        self.assertEqual(w.sequence, seq + 2)
+        w.reset(9)
+        self.assertEqual(w.snapshot()["position"], 9)
+        self.assertEqual(w.observe_view("state")["position"], 9)
+        self.assertEqual(w.metrics.profile()["snapshot"]["calls"], 1)
+        w.metrics.clear()
+        self.assertEqual(w.metrics.bundled_reads(), {})
+        w.step({"delta": 2})
+        w.close()
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            w.snapshot()
+
+    def test_malformed_bundle_closes_channel_without_reusing_a_previous_snapshot(self):
+        w = EnvironmentWorker("only_in_child:Bundled", 0, 0, WorkerTarget(**self.target), self.root / "worker.log")
+        self.addCleanup(w.close)
+        w.reset(4)
+        w.step({"delta": 1})
+        self.assertEqual(w.snapshot()["position"], 5)
+        bad = {"seq": w.sequence + 1, "result": {}, "compute_ns": 0,
+               "reads": {"snapshot": {}, "view": "full", "observation": {}}}
+        with patch.object(w.client, "exchange", return_value=bad):
+            with self.assertRaisesRegex(ValueError, "readback"):
+                w.step({"delta": 3})
+        self.assertTrue(w.client.closed)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            w.snapshot()
 
     @unittest.skipUnless(find_spec("msgpack"), "requires the workers extra")
     def test_process_exit_binary(self):

@@ -198,6 +198,7 @@ def run(args):
                       startup_s=startup_s, startup_counts=startup_counts, seconds=seconds, episodes_s=len(rows)/seconds,
                       group_latency_s=percentiles(elapsed), group_seconds=elapsed,
                       totals=dict(totals), simulation=simulation, rpc=adapter.worker_metrics.profile(),
+                      bundled_reads=adapter.worker_metrics.bundled_reads(),
                       resets=resets.stats(), transitions=reuse.entries.stats() if reuse else None,
                       resources=adapter.simulation_resources(),
                       services_including_warmup={k: v.profile() for k, v in owner.services.items()},

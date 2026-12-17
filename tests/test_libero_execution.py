@@ -99,6 +99,13 @@ class LiberoExecutionTests(unittest.TestCase):
         self.assertEqual(partial["reused_controls"], 7)
         self.assertEqual(digest(branched), digest(direct))
         self.assertEqual(digest(worker.snapshot()), digest(expected))
+        if config.bundle_reads:
+            bundled = worker.metrics.bundled_reads()
+            for op in ("snapshot", "progress", "state"):
+                self.assertGreater(bundled[op], 0)
+            # Both reads before the first motion use the ordinary reset state.
+            self.assertEqual(worker.metrics.profile()["snapshot"]["calls"], 2)
+            self.assertNotIn("observe_view", worker.metrics.profile())
         worker.restore(state)
         cache.step(worker, self.suffix)
         with self.assertRaisesRegex(RuntimeError, "live decision"):
@@ -109,7 +116,7 @@ class LiberoExecutionTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("ROBOAREAL_TEST_NATIVE"), "requires a locally built extension")
     def test_rigid_matches_reference_at_contact_and_terminal(self):
-        self.check_equivalence(replace(SPLIT, backend="native", rigid_pipeline=True))
+        self.check_equivalence(replace(SPLIT, backend="native", rigid_pipeline=True, bundle_reads=True))
 
     def test_renderer_reconstructs_both_views_before_and_after_contact(self):
         local = self.worker(SPLIT)

@@ -298,6 +298,8 @@ class ExecutionTests(unittest.TestCase):
                                  {k: v for k, v in jobs["reference"].items() if k != "options"})
                 options = job["options"]
                 self.assertTrue(Execution.parse(options["adapter_options"]["execution"]).profile)
+                self.assertEqual(Execution.parse(options["adapter_options"]["execution"]).bundle_reads,
+                                 name == "bundled")
                 validate_cache_options(options)
                 if "transition_cache_bytes" in options:
                     self.assertEqual(options["transition_cache_bytes"], 16 << 20)

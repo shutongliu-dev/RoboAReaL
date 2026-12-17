@@ -247,6 +247,7 @@ def environment(slot, gpu, *, task=SPATIAL[0], size=224, execution=None, role="l
         }), metadata={"strategy": "integration", "isolated_replay": True, "deterministic_transitions": True,
                       "control_chunks_v1": True, "max_controls": 100, "control_width": 7,
                       "control_bound": 1, "terminal_restore": True,
+                      "bundled_reads": config.bundle_reads and role != "renderer",
                       "deterministic_images": role != "physics", "render_batch": role == "renderer"})
 
         @property
@@ -271,6 +272,9 @@ def environment(slot, gpu, *, task=SPATIAL[0], size=224, execution=None, role="l
 
         def observe_view(self, view):
             return observation(view)
+
+        def readback_view(self):
+            return "progress" if partial else "state"
 
         def drain_simulation_profile(self):
             return meter.drain()

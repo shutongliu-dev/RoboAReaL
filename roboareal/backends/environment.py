@@ -1,6 +1,7 @@
 """A trusted environment factory running inside a replaceable local or SSH worker."""
 
 from collections import Counter, defaultdict
+from copy import deepcopy
 from dataclasses import dataclass
 from math import isfinite
 import os
@@ -15,6 +16,8 @@ from roboareal.simulation.controls import check_view
 from roboareal.simulation.profiling import SimulationTotals
 from .wire import frame, json_line, lines, requests
 from .worker import WorkerClient, worker_command
+
+_BUNDLED = frozenset({"step", "restore", "restore_terminal"})
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,15 @@ class WorkerMetrics:
         self.lock = RLock()
         self.counters = defaultdict(Counter)
         self.simulation = SimulationTotals()
+        self.reads = Counter()
+
+    def record_read(self, operation):
+        with self.lock:
+            self.reads[operation] += 1
+
+    def bundled_reads(self):
+        with self.lock:
+            return dict(self.reads)
 
     def record_simulation(self, operation, payload):
         with self.lock:
@@ -60,6 +72,7 @@ class WorkerMetrics:
         """Drop warmup measurements once every client has gone idle."""
         with self.lock:
             self.counters.clear()
+            self.reads.clear()
             self.simulation = SimulationTotals()
 
     def record(self, operation, **fields):
@@ -82,6 +95,7 @@ class EnvironmentWorker:
                                  arguments=(reference(factory), slot, gpu, target.transport))
         self.metrics = metrics if metrics is not None else WorkerMetrics()
         self.sequence = 0
+        self._reads = None
         self.contract = None
         self.client = WorkerClient(command, log_path, target.timeout, binary=target.transport == "msgpack")
         try:
@@ -92,6 +106,8 @@ class EnvironmentWorker:
 
     def _call(self, op, /, **arguments):
         with self.client.lock:
+            if op not in ("observe", "observe_view", "snapshot"):
+                self._reads = None
             self.sequence += 1
             channel = self.client.worker
             before = channel.sent, channel.received
@@ -107,6 +123,14 @@ class EnvironmentWorker:
                     self.metrics.record_simulation(op, response["simulation"])
                 if "contract" in response:
                     self.contract = response["contract"]
+                if op in _BUNDLED and self.capabilities.metadata.get("bundled_reads") is True:
+                    reads = response.get("reads")
+                    if (not isinstance(reads, dict) or "snapshot" not in reads
+                            or (set(reads) != {"snapshot"} and
+                                (set(reads) != {"snapshot", "view", "observation"}
+                                 or reads["view"] not in ("state", "progress")))):
+                        raise ValueError("Missing or malformed simulator readback")
+                    self._reads = reads
                 result = response["result"]
                 failed = False
                 return result
@@ -127,10 +151,18 @@ class EnvironmentWorker:
     def observe_view(self, view):
         if check_view(view) == "full":
             return self.observe()
-        return self._call("observe_view", view=view)
+        with self.client.lock:
+            if self._reads and self._reads.get("view") == view and not self.client.closed:
+                self.metrics.record_read(view)
+                return deepcopy(self._reads["observation"])
+            return self._call("observe_view", view=view)
 
     def snapshot(self):
-        return self._call("snapshot")
+        with self.client.lock:
+            if self._reads and not self.client.closed:
+                self.metrics.record_read("snapshot")
+                return deepcopy(self._reads["snapshot"])
+            return self._call("snapshot")
 
     def restore(self, state):
         return self._call("restore", state=state)
@@ -149,7 +181,9 @@ class EnvironmentWorker:
         return self._call("render_batch", states=states)
 
     def close(self):
-        self.client.close()
+        with self.client.lock:
+            self._reads = None
+            self.client.close()
 
 
 def _property(environment, name):
@@ -160,6 +194,7 @@ def _property(environment, name):
 def serve(factory, slot, gpu, incoming, send):
     """Only the launcher chooses the factory. Never invoke methods supplied by tools."""
     env = None
+    bundle_reads = False
     try:
         for seq, request in enumerate(incoming, 1):
             try:
@@ -175,6 +210,7 @@ def serve(factory, slot, gpu, incoming, send):
                     if offer is None:
                         offer = CapabilityOffer(level=1, contract="environment-proxy")
                     result = offer.to_dict() if isinstance(offer, CapabilityOffer) else offer
+                    bundle_reads = result.get("metadata", {}).get("bundled_reads") is True
                 elif op == "reset":
                     result = env.reset(arguments["seed"], arguments["options"])
                 elif op == "step":
@@ -193,7 +229,19 @@ def serve(factory, slot, gpu, incoming, send):
                     result = env.restore_terminal(arguments["state"])
                 else:
                     raise ValueError("Unknown simulator request")
+                # Read the installed world independently. Never echo a restore
+                # request back as proof, or expose these bytes to the policy.
+                reads = None
+                if bundle_reads and op in _BUNDLED:
+                    reads = dict(snapshot=env.snapshot())
+                    if op != "step" and hasattr(env, "readback_view"):
+                        view = env.readback_view()
+                        if view not in ("state", "progress"):
+                            raise ValueError("Only non-image projections can accompany restore receipts")
+                        reads.update(view=view, observation=env.observe_view(view))
                 response = dict(seq=seq, result=result, compute_ns=perf_counter_ns()-started)
+                if reads is not None:
+                    response["reads"] = reads
                 if op in ("reset", "restore", "restore_terminal"):
                     response["contract"] = _property(env, "contract")
                 drain = getattr(env, "drain_simulation_profile", None)

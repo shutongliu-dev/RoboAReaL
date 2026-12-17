@@ -21,11 +21,12 @@ SPATIAL = tuple(f"libero_spatial/pick_up_the_black_bowl_{location}_and_place_it_
                 for location in ("from_table_center", "next_to_the_cookie_box", "on_the_ramekin"))
 # Tested single-arm tasks. Freezing the profile avoids pretending that arbitrary
 # custom sensors, plugins and controller interpolators are checkpointable.
-PROFILES = (
+GOAL = (
     "libero_goal/put_the_bowl_on_the_plate",
     "libero_goal/push_the_plate_to_the_front_of_the_stove",
     "libero_goal/open_the_middle_drawer_of_the_cabinet",
-) + SPATIAL
+)
+PROFILES = GOAL + SPATIAL
 CONTROLLER = ("initial_joint", "goal_pos", "goal_ori", "kp", "kd")
 # A reset can leave OSC with a valid sample from before set_init_state.
 # Its first set_goal() uses that cache when new_update is false. Refreshing

@@ -12,6 +12,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 from recipes.libero.assets import physics_xml
+from recipes.libero.dynamics_bench import probe_data, run_case
 from examples.blackbox_agent.libero_transfer import BowlTransfer
 from recipes.libero.env_adapter import LiberoAdapter, worker_target
 from recipes.libero.execution import Execution
@@ -110,6 +111,32 @@ def command(*deltas, view="full"):
 class ControlTests(unittest.TestCase):
     def setUp(self):
         self.cache = TransitionCache(1 << 16, options=dict(segment_controls=2, images=True, terminal=True))
+
+    def test_midpoint_probe_does_not_require_a_grasp_or_skip_early_termination(self):
+        class Probe(Grid):
+            def snapshot(self):
+                state = super().snapshot()
+                state['physical']['gripper_contacts'] = 0
+                return state
+
+            def step(self, action):
+                return super().step(control_chunk(action))
+
+            def observe_view(self, view):
+                return dict(super().observe_view(view), success=self.done)
+
+        with patch("recipes.libero.dynamics_bench.load_demo", return_value=([0], [[1], [1], [8], [3]])):
+            data = probe_data(".", "libero_goal/test", 0)
+        self.assertEqual(len(data[1]), 2)
+        row = run_case(Probe(), 0, data, 2, grasp=False)
+        self.assertIn("midpoint", row)
+        self.assertNotIn("grasp", row)
+        self.assertEqual(row["controls"], 3)
+        self.assertTrue(row["success"])
+        with self.assertRaisesRegex(ValueError, "gripper contact"):
+            run_case(Probe(), 0, data, 2, grasp=True)
+        with self.assertRaisesRegex(ValueError, "before its comparison"):
+            run_case(Probe(), 9, data, 2, grasp=False)
 
     def test_late_camera_requests_share_one_render_without_redoing_physics(self):
         cache = TransitionCache(1 << 16, options=dict(images=True, share_views=True))

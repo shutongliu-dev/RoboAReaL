@@ -1,4 +1,4 @@
-"""Paired, alternating CPU dynamics replay on the three LIBERO Spatial grasps."""
+"""Paired, alternating CPU dynamics replay on the supported LIBERO Spatial and Goal tasks."""
 
 import argparse
 from contextlib import ExitStack
@@ -12,13 +12,25 @@ from roboareal.backends.environment import EnvironmentWorker
 from roboareal.backends.publication import store_json
 from roboareal.metrics import percentiles
 from roboareal.states import digest
-from .branch_bench import read_demo
+from .branch_bench import load_demo, read_demo
 from .env_adapter import worker_target
 from .execution import Execution
-from .worker import SPATIAL
+from .worker import GOAL, SPATIAL
 
 
-def run_case(worker, demo, data, chunk):
+def probe_data(root, task, demo):
+    if task in SPATIAL:
+        return read_demo(root, task, demo)
+    # Pushing a plate or sliding a drawer need not close the fingers on a
+    # movable object. Audit the midpoint without asserting a grasp there.
+    initial, controls = load_demo(root, task, demo)
+    cut = len(controls) // 2
+    if not cut:
+        raise ValueError("Expected at least two controls in a Goal demonstration")
+    return initial, controls[:cut], controls[cut:]
+
+
+def run_case(worker, demo, data, chunk, *, grasp):
     initial, prefix, suffix = data
     readings = [worker.reset(demo, {"initial": initial})]
     ns = 0
@@ -32,22 +44,30 @@ def run_case(worker, demo, data, chunk):
             if obs["terminated"]:
                 break
         snapshots.append(worker.snapshot()["physical"])
-        if len(snapshots) == 1 and (obs["terminated"] or snapshots[0]["gripper_contacts"] < 1):
-            raise ValueError("This demonstration has no live gripper contact at the cut")
-    return dict(seconds=ns/1e9, observations=digest(readings), grasp=digest(snapshots[0]),
-                final=digest(snapshots[1]), controls=obs["step"], success=obs["success"],
-                terminal=obs["terminated"], contact_steps=snapshots[0]["gripper_contacts"])
+        if len(snapshots) == 1:
+            if obs["terminated"]:
+                raise ValueError("Demonstration ended before its comparison point")
+            if grasp and snapshots[0]["gripper_contacts"] < 1:
+                raise ValueError("This demonstration has no live gripper contact at the cut")
+    result = dict(seconds=ns/1e9, observations=digest(readings), final=digest(snapshots[1]),
+                  controls=obs["step"], success=obs["success"], terminal=obs["terminated"],
+                  contact_steps=snapshots[0]["gripper_contacts"])
+    result["grasp" if grasp else "midpoint"] = digest(snapshots[0])
+    return result
 
 
 def run(args):
     candidate = Execution.parse(args.execution)
+    tasks = SPATIAL if args.suite == "spatial" else GOAL
+    if candidate.strip_visual_assets and args.suite != "spatial":
+        raise ValueError("Asset stripping is limited to the Spatial tasks")
     settings = dict(reference=Execution(profile=candidate.profile, engine_timers=candidate.engine_timers),
                     candidate=candidate)
     target = worker_target(args.python, root=args.worker_root, host=args.host)
     args.output.mkdir(parents=True, exist_ok=False)
     rows, profiles, contracts, startup = [], {}, {}, {}
     for index in args.tasks:
-        task = SPATIAL[index]
+        task = tasks[index]
         with ExitStack() as stack:
             workers = {}
             for name, config in settings.items():
@@ -67,11 +87,11 @@ def run(args):
                     raise ValueError("Mismatched assets")
             for trial in range(args.repeats):
                 for pos, demo in enumerate(args.demos):
-                    data = read_demo(args.data, task, demo)
+                    data = probe_data(args.data, task, demo)
                     order = list(workers)
                     if (pos + trial + index) % 2:
                         order.reverse()
-                    pair = {k: run_case(workers[k], demo, data, args.chunk) for k in order}
+                    pair = {k: run_case(workers[k], demo, data, args.chunk, grasp=task in SPATIAL) for k in order}
                     a, b = pair["reference"], pair["candidate"]
                     differences = [k for k in a if k != "seconds" and a[k] != b[k]]
                     rows.append(dict(task=task, demo=demo, trial=trial, first=order[0], differences=differences,
@@ -89,7 +109,7 @@ def run(args):
     summary = dict(cases=len(rows), exact=exact, **stats,
                    throughput_ratio=stats["candidate"]["controls_s"]/stats["reference"]["controls_s"])
     store_json(args.output / "report.json",
-               dict(chunk=args.chunk, remote=args.host is not None, contracts=contracts,
+               dict(suite=args.suite, chunk=args.chunk, remote=args.host is not None, contracts=contracts,
                     settings={k: asdict(v) for k, v in settings.items()},
                     summary=summary, profiles=profiles, startup=startup, rows=rows))
     print(summary)
@@ -105,6 +125,7 @@ if __name__ == "__main__":
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--host", help="Existing noninteractive SSH alias for both simulator processes")
     parser.add_argument("--worker-root", help="Absolute path of the checkout on the worker")
+    parser.add_argument("--suite", choices=("spatial", "goal"), default="spatial")
     parser.add_argument("--tasks", type=int, nargs="+", choices=range(len(SPATIAL)), default=list(range(len(SPATIAL))))
     parser.add_argument("--demos", type=int, nargs="+", default=list(range(8)))
     parser.add_argument("--chunk", type=int, default=10)

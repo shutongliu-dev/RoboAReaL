@@ -22,13 +22,16 @@ def timed(fn, *params):
     return result, (time.perf_counter_ns() - start) / 1e6
 
 
-def read_demo(root, task, index):
+def load_demo(root, task, index):
     import h5py
 
     with h5py.File(root / (task + "_demo.hdf5"), mode="r") as data:
         demo = data[f"data/demo_{index}"]
-        controls = demo["actions"][:].tolist()
-        initial = demo["states"][0].tolist()
+        return demo["states"][0].tolist(), demo["actions"][:].tolist()
+
+
+def read_demo(root, task, index):
+    initial, controls = load_demo(root, task, index)
     # Cut during the grasp, not at the final success label. The benchmark
     # checks *actual* finger contact in our simulator separately.
     closed = [i for i, control in enumerate(controls) if control[-1] > 0]

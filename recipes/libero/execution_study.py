@@ -1,0 +1,142 @@
+"""Replay matched LIBERO ablations and export corresponding training job templates."""
+
+import argparse
+from copy import deepcopy
+from dataclasses import asdict, replace
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from roboareal.backends.publication import store_json
+from roboareal.metrics import percentiles
+from roboareal.rollout.external import validate_cache_options
+from .execution import Execution
+from .execution_bench import run
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CHOICES = ROOT / "docs/evidence/2026-12-15/bench/transition65/choices.json"
+ARMS = ("reference", "whole", "physics", "views", "reuse", "combined", "python", "scheduled")
+
+
+def job_templates(profile=False):
+    """Keep policy, budget, agent, data, horizon, group size and device roles fixed."""
+    original = json.loads((ROOT / "configs/libero-transfer.json").read_bytes())
+    optimized = json.loads((ROOT / "configs/libero-execution.json").read_bytes())
+    fast = Execution.parse(optimized["options"]["adapter_options"]["execution"])
+    result = {}
+    for arm in ARMS:
+        job = deepcopy(original)
+        options = job["options"]
+        adapter = options["adapter_options"]
+        execution = Execution()
+        if arm == "whole":
+            options["transition_cache_bytes"] = 16 << 20
+        if arm in ("reuse", "combined", "python", "scheduled"):
+            for key in ("reset_cache_images", "transition_cache_bytes", "transition_options"):
+                options[key] = deepcopy(optimized["options"][key])
+        if arm in ("combined", "scheduled"):
+            execution = fast
+        elif arm == "physics":
+            execution = replace(fast, lazy_render=False, cache_render=False)
+        elif arm == "views":
+            execution = Execution(lazy_render=True, cache_render=True)
+        elif arm == "python":
+            execution = replace(fast, backend="lean", rigid_pipeline=False)
+        if arm == "scheduled":
+            execution = replace(execution, strip_visual_assets=True)
+            options["resources"] = {"env": options["workers_per_gpu"], "render": 1}
+            adapter["render_service"] = {"max_batch": 4, "window_ms": 1, "cache_bytes": 0}
+        if profile or execution.backend != "reference" or arm == "views":
+            adapter["execution"] = asdict(replace(execution, profile=profile))
+        validate_cache_options(options)
+        result[arm] = job
+    return result
+
+
+def replay_args(args, job, output, reference):
+    options = job["options"]
+    adapter = options["adapter_options"]
+    transition = options.get("transition_options", {})
+    render = adapter.get("render_service", {})
+    return SimpleNamespace(
+        source=args.source, data=args.data, output=output, python=args.python,
+        host=adapter.get("host"), worker_root=adapter.get("worker_root"),
+        gpus=args.gpus, groups=args.groups, size=adapter["size"], layout=args.layout,
+        execution=adapter.get("execution", {}), reference=reference,
+        reset_bytes=options["reset_cache_bytes"], reset_images=options.get("reset_cache_images", False),
+        transition_bytes=options.get("transition_cache_bytes", 0), terminal=transition.get("terminal", False),
+        images=transition.get("images", False), segment_controls=transition.get("segment_controls", 0),
+        render_workers=options.get("resources", {}).get("render", 0),
+        render_batch=render.get("max_batch", 4), render_bytes=render.get("cache_bytes", 0))
+
+
+def summarize(results):
+    summary = {}
+    for arm, trials in results.items():
+        if not trials:
+            continue
+        seconds = sum(t["seconds"] for t in trials)
+        episodes = sum(t["episodes"] for t in trials)
+        summary[arm] = dict(trials=len(trials), seconds=seconds, episodes=episodes, episodes_s=episodes/seconds,
+                            group_s=percentiles(s for t in trials for s in t["group_seconds"]),
+                            executions=[t["totals"]["executed_controls"] for t in trials])
+    for fields in summary.values():
+        fields["throughput_ratio"] = fields["episodes_s"] / summary["reference"]["episodes_s"]
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="New run directory")
+    parser.add_argument("--data", type=Path, help="LIBERO dataset root")
+    parser.add_argument("--source", type=Path, default=CHOICES)
+    parser.add_argument("--python", default=sys.executable, help="Simulator interpreter")
+    parser.add_argument("--host", help="Existing noninteractive SSH alias for all simulator workers")
+    parser.add_argument("--worker-root", help="Absolute path of the checkout on the worker")
+    parser.add_argument("--gpus", type=int, nargs="+")
+    parser.add_argument("--arms", choices=ARMS, nargs="+", default=["reference", "whole", "physics", "reuse", "combined"])
+    parser.add_argument("--layout", choices=["singles", "pairs", "recorded"], default="singles")
+    parser.add_argument("--groups", type=int)
+    parser.add_argument("--repeats", type=int, default=2, help="Reverse order on odd trials")
+    parser.add_argument("--profile", action="store_true", help="Include instrumentation in all arms")
+    parser.add_argument("--plans-only", action="store_true", help="Only export plans, without launching simulators")
+    args = parser.parse_args()
+    if args.repeats < 1 or len(set(args.arms)) != len(args.arms) or (args.groups is not None and args.groups < 1):
+        parser.error("Use positive counts and distinct arms")
+    if not args.plans_only and (not args.gpus or min(args.gpus) < 0 or not args.data or args.arms[0] != "reference"):
+        parser.error("Replay needs --data, --gpus and reference first")
+    jobs = job_templates(args.profile)
+    if args.host or args.worker_root:
+        from .env_adapter import worker_target
+        target = worker_target(args.python, host=args.host, root=args.worker_root)
+        for job in jobs.values():
+            job["options"]["adapter_options"].update(host=target.host, worker_root=target.root)
+    args.output.mkdir(parents=True, exist_ok=False)
+    folder = args.output / "jobs"
+    folder.mkdir()
+    for arm in args.arms:
+        store_json(folder / (arm + ".json"), jobs[arm])
+    if args.plans_only:
+        return
+    results = {arm: [] for arm in args.arms}
+    reference = None
+    orders = []
+    for trial in range(args.repeats):
+        order = args.arms[::-1] if trial % 2 else args.arms
+        orders.append(order)
+        for arm in order:
+            print("trial", trial, "arm", arm, flush=True)
+            path = args.output / f"r{trial}-{arm}"
+            report = run(replay_args(args, jobs[arm], path, reference))
+            reference = reference or path / "report.json"
+            results[arm].append({k: report[k] for k in ("episodes", "seconds", "episodes_s", "group_seconds",
+                                                        "totals", "outcome")})
+            store_json(args.output / "summary.json",
+                       dict(workload=report["workload"], orders=orders, summary=summarize(results), trials=results))
+    print(json.dumps(summarize(results), indent=2))
+
+
+if __name__ == "__main__":
+    main()

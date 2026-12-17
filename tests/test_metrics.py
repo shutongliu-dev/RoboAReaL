@@ -90,6 +90,27 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Noncontiguous"):
             evidence(self.root)
 
+    def test_control_accounting_and_last_process_timing_are_separate(self):
+        self.row["metrics"].update(reset=dict(images_reused=True), transitions=[
+            dict(reused=False, source="miss", terminal=False, elapsed_ns=400, controls=30,
+                 reused_controls=20, segments=3, reused_segments=2),
+            dict(reused=True, source="hit", terminal=True, elapsed_ns=200, controls=10,
+                 reused_controls=10, images_reused=True)])
+        store_json(self.folder / "rollouts.json", self.group)
+        physical = dict(step=dict(counts=dict(controls=14, physics_substeps=350)))
+        store_json(self.root / "resource-profile.json", dict(simulation=physical))
+        result = evidence(self.root)
+        stats = result["physical_transitions"]
+        self.assertEqual(stats["executed_controls"], 10)
+        self.assertEqual(stats["reused_controls"], 30)
+        self.assertEqual(stats["logical_controls"], 40)
+        self.assertEqual(stats["partial_chunks"], 1)
+        self.assertEqual(stats["reused_terminal_chunks"], 1)
+        self.assertEqual(stats["reused_camera_sets"], 1)
+        self.assertEqual(stats["reused_segments"], 2)
+        self.assertEqual(result["calls"]["reused_reset_camera_sets"], 1)
+        self.assertEqual(result["simulation_last_session"], physical)
+
     def test_simulator_redo_excluded_from_committed_step_counts(self):
         self.row["metrics"]["continuations"] = [
             dict(kind="checkpoint", elapsed_ns=750000),

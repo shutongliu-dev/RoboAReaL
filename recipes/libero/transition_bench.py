@@ -27,10 +27,15 @@ def choices(run):
         episodes = []
         for row in group["episodes"]:
             task = json.loads(row["case"])
+            if task.get("task", TASK) != TASK:
+                raise ValueError("Expected a LIBERO Spatial table-center transfer run")
             metrics = row["metrics"]
-            episodes.append(dict(agent=task["agent"], seed=task["seed"], offset=task["offset"],
-                                 actions=metrics["actions"], success=metrics["success"],
-                                 steps=metrics["physics_steps"]))
+            episode = dict(agent=task["agent"], seed=task["seed"], offset=task["offset"],
+                           actions=metrics["actions"], success=metrics["success"],
+                           steps=metrics["physics_steps"])
+            if "program_lengths" in metrics:
+                episode["program_lengths"] = metrics["program_lengths"]
+            episodes.append(episode)
         yield dict(group=group["group"], episodes=episodes)
 
 

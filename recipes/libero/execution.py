@@ -38,20 +38,36 @@ class Execution:
                 raise ValueError(f"execution.{name} must be a boolean")
         if self.engine_timers and not self.profile:
             raise ValueError("Engine timers need profile=true")
+        self._validate_controller()
+        self._validate_pipeline()
+
+    def _validate_controller(self):
         if self.backend == "reference" and (
-                self.direct_controller or self.disable_sensors or self.disable_energy
-                or self.coalesce_forward or self.strip_visual_assets):
+            self.direct_controller
+            or self.disable_sensors
+            or self.disable_energy
+            or self.coalesce_forward
+            or self.strip_visual_assets
+        ):
             raise ValueError("Keep reference physics unchanged or choose an optimized backend")
         if (self.disable_sensors or self.backend == "native_osc") and not self.direct_controller:
-            raise ValueError("Skipping Panda force sensors or using native OSC requires direct_controller=true")
+            raise ValueError(
+                "Skipping Panda force sensors or using native OSC requires direct_controller=true"
+            )
         if self.native_actuation and (self.backend != "native" or not self.direct_controller):
             raise ValueError("Native actuation requires the native backend and direct_controller=true")
         if (self.coalesce_forward or self.compact_kinematics) and not self.direct_controller:
             raise ValueError("Forward coalescing and compact kinematics require direct_controller=true")
+
+    def _validate_pipeline(self):
         if self.split_step and (not self.compact_kinematics or self.coalesce_forward):
             raise ValueError("split_step requires compact_kinematics and replaces coalesce_forward")
-        if self.rigid_pipeline and (self.backend not in ("native", "native_osc") or not self.split_step
-                                    or not self.disable_energy or not self.disable_sensors):
+        if self.rigid_pipeline and (
+            self.backend not in ("native", "native_osc")
+            or not self.split_step
+            or not self.disable_energy
+            or not self.disable_sensors
+        ):
             raise ValueError("rigid_pipeline requires native split stepping with energy and sensors off")
         if (self.backend == "native_osc" or self.coalesce_forward) and not self.allow_numerical_changes:
             raise ValueError("Native OSC and forward coalescing require allow_numerical_changes=true")
@@ -66,29 +82,58 @@ class Execution:
             raise ValueError("Provide a mapping of supported LIBERO execution options")
         return cls(**value)
 
+    @property
+    def pipeline(self):
+        if self.rigid_pipeline:
+            return "rigid"
+        return "split" if self.split_step else "step"
+
     def physics_contract(self):
         # Instrumentation and image demand do not select different physics.
         if self.backend == "reference":
             return {}
-        return dict(backend=self.backend, direct_controller=self.direct_controller,
-                    disable_sensors=self.disable_sensors, disable_energy=self.disable_energy,
-                    coalesce_forward=self.coalesce_forward, compact_kinematics=self.compact_kinematics,
-                    split_step=self.split_step, rigid_pipeline=self.rigid_pipeline, version=1,
-                    **({"native_actuation": True} if self.native_actuation else {}),
-                    **({"strip_visual_assets": True} if self.strip_visual_assets else {}))
+        return dict(
+            backend=self.backend,
+            direct_controller=self.direct_controller,
+            disable_sensors=self.disable_sensors,
+            disable_energy=self.disable_energy,
+            coalesce_forward=self.coalesce_forward,
+            compact_kinematics=self.compact_kinematics,
+            split_step=self.split_step,
+            rigid_pipeline=self.rigid_pipeline,
+            version=1,
+            **({"native_actuation": True} if self.native_actuation else {}),
+            **({"strip_visual_assets": True} if self.strip_visual_assets else {}),
+        )
 
 
 class EngineTimers:
     """MuJoCo timers are inclusive. Install the global callback only in this worker."""
 
-    names = ("STEP", "FORWARD", "POSITION", "VELOCITY", "ACTUATION", "CONSTRAINT", "ADVANCE",
-             "POS_KINEMATICS", "POS_INERTIA", "POS_COLLISION", "POS_MAKE", "POS_PROJECT",
-             "COL_BROAD", "COL_NARROW")
+    names = (
+        "STEP",
+        "FORWARD",
+        "POSITION",
+        "VELOCITY",
+        "ACTUATION",
+        "CONSTRAINT",
+        "ADVANCE",
+        "POS_KINEMATICS",
+        "POS_INERTIA",
+        "POS_COLLISION",
+        "POS_MAKE",
+        "POS_PROJECT",
+        "COL_BROAD",
+        "COL_NARROW",
+    )
 
     def __init__(self, mj, data, meter):
         self.mj, self.meter = mj, meter
-        self.timers = {f"mj_{s.lower()}": data.timer[int(getattr(mj.mjtTimer, "mjTIMER_" + s))]
-                       for s in self.names if hasattr(mj.mjtTimer, "mjTIMER_" + s)}
+        self.timers = {
+            f"mj_{s.lower()}": data.timer[int(getattr(mj.mjtTimer, "mjTIMER_" + s))]
+            for s in self.names
+            if hasattr(mj.mjtTimer, "mjTIMER_" + s)
+        }
 
     @contextmanager
     def measure(self):
@@ -114,7 +159,7 @@ class Executor:
         self.wrapper, self.config, self.meter = wrapper, config, meter
         self.mj, self.np = mj, np
         self.env = env = wrapper.env
-        self.robot, = env.robots
+        (self.robot,) = env.robots
         self.sim = env.sim
         self.model = self.sim.model._model
         self.data = self.sim.data._data
@@ -129,9 +174,11 @@ class Executor:
             self._check_profile()
         if config.compact_kinematics:
             from .kinematics import ArmKinematics
+
             self.kinematics = ArmKinematics(mj, np, self.sim, self.robot.controller)
         if config.backend in ("native", "native_osc"):
             from .native import NativeChunk
+
             self.native = NativeChunk(self)
         if config.profile:
             self._instrument()
@@ -140,19 +187,33 @@ class Executor:
         import robosuite
 
         env, robot, ctrl = self.env, self.robot, self.robot.controller
-        if (robosuite.__version__.split(".")[:2] != ["1", "4"] or env.use_camera_obs
-                or env.action_dim != 7 or not robot.has_gripper or type(robot.gripper).__name__ != "PandaGripper"
-                or type(ctrl).__name__ != "OperationalSpaceController" or ctrl.joint_dim != 7
-                or ctrl.control_dim != 6 or ctrl.interpolator_pos or ctrl.interpolator_ori
-                or ctrl.impedance_mode != "fixed" or not ctrl.use_delta or not ctrl.use_ori
-                or env.has_renderer or self.model.nplugin):
+        if (
+            robosuite.__version__.split(".")[:2] != ["1", "4"]
+            or env.use_camera_obs
+            or env.action_dim != 7
+            or not robot.has_gripper
+            or type(robot.gripper).__name__ != "PandaGripper"
+            or type(ctrl).__name__ != "OperationalSpaceController"
+            or ctrl.joint_dim != 7
+            or ctrl.control_dim != 6
+            or ctrl.interpolator_pos
+            or ctrl.interpolator_ori
+            or ctrl.impedance_mode != "fixed"
+            or not ctrl.use_delta
+            or not ctrl.use_ori
+            or env.has_renderer
+            or self.model.nplugin
+        ):
             raise ValueError("Fast execution requires stock headless robosuite 1.4 Panda OSC_POSE")
         if self.config.disable_sensors:
             # This recipe reads geometry/state directly. Other sensors could
             # be consumed by task hooks. Do not suppress unknown sensor types.
             allowed = {int(self.mj.mjtSensor.mjSENS_FORCE), int(self.mj.mjtSensor.mjSENS_TORQUE)}
-            if (any(int(t) not in allowed for t in self.model.sensor_type)
-                    or self.mj.get_mjcb_sensor() is not None or self.mj.get_mjcb_control() is not None):
+            if (
+                any(int(t) not in allowed for t in self.model.sensor_type)
+                or self.mj.get_mjcb_sensor() is not None
+                or self.mj.get_mjcb_control() is not None
+            ):
                 raise ValueError("Only unconsumed stock Panda force/torque sensors may be skipped")
         if self.config.split_step or self.config.coalesce_forward:
             callbacks = ("control", "sensor", "contactfilter", "passive", "act_dyn", "act_gain", "act_bias")
@@ -160,15 +221,20 @@ class Executor:
                 raise ValueError("Cannot elide a forward pass with custom MuJoCo callbacks")
         if self.config.split_step:
             integrator = self.mj.mjtIntegrator
-            if self.model.opt.integrator not in (integrator.mjINT_EULER, integrator.mjINT_IMPLICIT,
-                                                 integrator.mjINT_IMPLICITFAST):
+            if self.model.opt.integrator not in (
+                integrator.mjINT_EULER,
+                integrator.mjINT_IMPLICIT,
+                integrator.mjINT_IMPLICITFAST,
+            ):
                 raise ValueError("mj_step2 does not preserve RK4 integration")
 
     def _instrument(self):
         # Instance hooks only. The reference path keeps its original call order.
         for obj, name, stage in (
-            (self.sim, "forward", "forward"), (self.sim, "step", "physics"),
-            (self.env, "_pre_action", "controller"), (self.env, "_post_action", "post_action"),
+            (self.sim, "forward", "forward"),
+            (self.sim, "step", "physics"),
+            (self.env, "_pre_action", "controller"),
+            (self.env, "_post_action", "post_action"),
             (self.env, "_update_observables", "observable_update"),
             (self.env, "_get_observations", "observation_build"),
             (self.env, "_check_success", "success_check"),

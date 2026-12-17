@@ -15,8 +15,8 @@ inline void validate_rigid(const mjModel* m, const mjData* d) {
       !(m->opt.disableflags & mjDSBL_SENSOR) ||
       (m->opt.integrator != mjINT_EULER && m->opt.integrator != mjINT_IMPLICIT &&
        m->opt.integrator != mjINT_IMPLICITFAST) ||
-      mjcb_control || mjcb_sensor || mjcb_passive || mjcb_contactfilter ||
-      mjcb_act_dyn || mjcb_act_gain || mjcb_act_bias)
+      mjcb_control || mjcb_sensor || mjcb_passive || mjcb_contactfilter || mjcb_act_dyn ||
+      mjcb_act_gain || mjcb_act_bias)
     throw std::invalid_argument("Unsupported dynamics, callbacks or diagnostics for rigid_pipeline");
 #else
   throw std::invalid_argument("rigid_pipeline requires MuJoCo 3.9.0; use split_step on other versions");
@@ -50,8 +50,10 @@ inline void rigid_end(const mjModel* m, mjData* d) {
   mj_fwdConstraint(m, d);
   d->flg_rnepost = false;
   mj_checkAcc(m, d);
-  if (m->opt.integrator == mjINT_EULER) mj_Euler(m, d);
-  else mj_implicit(m, d);
+  if (m->opt.integrator == mjINT_EULER)
+    mj_Euler(m, d);
+  else
+    mj_implicit(m, d);
 #endif
 }
 

@@ -78,12 +78,24 @@ def checked_chunk(action, metadata):
     controls = action["controls"]
     limit, width = metadata.get("max_controls"), metadata.get("control_width")
     bound = metadata.get("control_bound")
-    if (type(limit) is not int or type(width) is not int or width < 1 or
-            type(bound) not in (int, float) or not isfinite(bound) or bound <= 0):
+    if (
+        type(limit) is not int
+        or type(width) is not int
+        or width < 1
+        or type(bound) not in (int, float)
+        or not isfinite(bound)
+        or bound <= 0
+    ):
         raise CapabilityError("Segmentation needs max_controls, control_width and control_bound")
-    if (not isinstance(controls, (list, tuple)) or not 1 <= len(controls) <= limit or
-            any(not isinstance(row, (list, tuple)) or len(row) != width or
-                any(type(v) not in (float, int) or not -bound <= v <= bound for v in row)
-                for row in controls)):
+    if (
+        not isinstance(controls, (list, tuple))
+        or not 1 <= len(controls) <= limit
+        or any(
+            not isinstance(row, (list, tuple))
+            or len(row) != width
+            or any(type(v) not in (float, int) or not -bound <= v <= bound for v in row)
+            for row in controls
+        )
+    ):
         raise ValueError("Expected a bounded matrix of complete, normalized controls")
     return action

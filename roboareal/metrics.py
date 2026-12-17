@@ -1,23 +1,27 @@
 """Portable, aggregate evidence from committed runs. Excludes prompts and machine paths."""
 
+import math
+import subprocess
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime
-import math
-import subprocess
 from statistics import mean
 
-from .backends.journal import read_json, RunJournal
 from .backends.child_guard import guarded_command
+from .backends.journal import RunJournal, read_json
 from .backends.publication import active_binding
 from .backends.run_report import artifact_bytes
 
 
 def simulator_transport(rpc, bundled=None):
     """Wire counters for one process, independent of the committed training journal."""
-    totals = {key: sum(row.get(key, 0) for row in rpc.values())
-              for key in ("calls", "failures", "sent_bytes", "received_bytes")}
-    totals["read_calls"] = sum(rpc.get(key, {}).get("calls", 0) for key in ("snapshot", "observe", "observe_view"))
+    totals = {
+        key: sum(row.get(key, 0) for row in rpc.values())
+        for key in ("calls", "failures", "sent_bytes", "received_bytes")
+    }
+    totals["read_calls"] = sum(
+        rpc.get(key, {}).get("calls", 0) for key in ("snapshot", "observe", "observe_view")
+    )
     totals["bundled_reads"] = sum((bundled or {}).values())
     return totals
 
@@ -88,6 +92,40 @@ def stage_timings(row):
         c, d = spans["xccl"]
         spans["verification_xccl_overlap"] = (max(a, c), max(max(a, c), min(b, d)))
     return spans
+
+
+def _count_transition(totals, transition):
+    """Keep chunk hits separate from controls reused inside a partial hit."""
+    reused = transition["reused"]
+    totals["shared_inflight"] += int(reused and transition["source"] == "coalesced")
+    totals["terminal"] += int(transition["terminal"])
+    if "controls" not in transition:
+        return
+    controls, shared = transition["controls"], transition["reused_controls"]
+    totals["logical_controls"] += controls
+    totals["reused_controls"] += shared
+    totals["executed_controls"] += controls - shared
+    totals["partial_chunks"] += int(0 < shared < controls)
+    totals["reused_terminal_chunks"] += int(reused and transition["terminal"])
+    totals["reused_camera_sets"] += int(transition.get("images_reused", False))
+    for key in ("segments", "reused_segments", "shared_segments_inflight", "cross_view_hits", "camera_fills"):
+        totals[key] += transition.get(key, 0)
+
+
+def _session_metrics(root):
+    """Unlike the journal, this profile covers only the last closed process."""
+    resources = root / "resource-profile.json"
+    if not resources.is_file():
+        return {}
+    profile = read_json(resources)
+    metrics = {}
+    if profile.get("simulator_rpc"):
+        metrics["simulator_transport_last_session"] = simulator_transport(
+            profile["simulator_rpc"], profile.get("bundled_simulator_reads")
+        )
+    if "simulation" in profile:
+        metrics["simulation_last_session"] = profile["simulation"]
+    return metrics
 
 
 def evidence(root):
@@ -167,18 +205,7 @@ def evidence(root):
                 reused = transition["reused"]
                 bucket = reused_ms if reused else executed_ms
                 bucket.append(transition["elapsed_ns"] / 1e6)
-                transitions["shared_inflight"] += int(reused and transition["source"] == "coalesced")
-                transitions["terminal"] += int(transition["terminal"])
-                if "controls" in transition:
-                    transitions["logical_controls"] += transition["controls"]
-                    transitions["reused_controls"] += transition["reused_controls"]
-                    transitions["executed_controls"] += transition["controls"] - transition["reused_controls"]
-                    transitions["partial_chunks"] += int(0 < transition["reused_controls"] < transition["controls"])
-                    transitions["reused_terminal_chunks"] += int(reused and transition["terminal"])
-                    transitions["reused_camera_sets"] += int(transition.get("images_reused", False))
-                    for key in ("segments", "reused_segments", "shared_segments_inflight",
-                                "cross_view_hits", "camera_fills"):
-                        transitions[key] += transition.get(key, 0)
+                _count_transition(transitions, transition)
             for name, samples in components.items():
                 if name in ep:
                     samples.append(ep[name])
@@ -293,15 +320,7 @@ def evidence(root):
             replacements=len(recoveries), recovery_ms=percentiles(recoveries),
             replayed_chunks=replayed,
         )
-    resources = root / "resource-profile.json"
-    if resources.is_file():
-        # Unlike journal counters, this file covers only the last closed process.
-        profile = read_json(resources)
-        if profile.get("simulator_rpc"):
-            report["simulator_transport_last_session"] = simulator_transport(
-                profile["simulator_rpc"], profile.get("bundled_simulator_reads"))
-        if "simulation" in profile:
-            report["simulation_last_session"] = profile["simulation"]
+    report.update(_session_metrics(root))
     if (root / "accuracy.json").is_file():
         report["evaluation"] = read_json(root / "accuracy.json")
     return report

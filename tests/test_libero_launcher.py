@@ -2,11 +2,11 @@
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from recipes.libero.env_adapter import worker_python
@@ -32,13 +32,24 @@ class WorkerLauncherTests(unittest.TestCase):
             "from libero import libero\n"
             "print(json.dumps([sys.argv[1:], libero.__file__, os.getenv('LIBERO_PYTHON'),\n"
             "     os.getenv('LIBERO_CONFIG_PATH'), os.getenv('CUDA_VISIBLE_DEVICES'),\n"
-            "     os.getenv('LIBGL_ALWAYS_SOFTWARE'), os.getenv('LIBERO_DATA'), sys.stdin.read()]))\n")
+            "     os.getenv('LIBGL_ALWAYS_SOFTWARE'), os.getenv('LIBERO_DATA'), sys.stdin.read()]))\n"
+        )
         args = ["two words", "$HOME", "first\nsecond"]
         command = worker_command(launcher, self.root, "probe", gpu=4, arguments=args)
         probe = subprocess.run(command, check=True, text=True, capture_output=True, input="wire", timeout=15)
-        self.assertEqual(json.loads(probe.stdout), [
-            args, str(self.source / "libero/libero/__init__.py"), str(launcher),
-            str(self.runtime), "4", "1", str(self.root), "wire"])
+        self.assertEqual(
+            json.loads(probe.stdout),
+            [
+                args,
+                str(self.source / "libero/libero/__init__.py"),
+                str(launcher),
+                str(self.runtime),
+                "4",
+                "1",
+                str(self.root),
+                "wire",
+            ],
+        )
         config = json.loads((self.runtime / "config.yaml").read_bytes())
         self.assertEqual(config["assets"], str(self.source / "libero/libero/assets"))
         with self.assertRaises(FileExistsError):

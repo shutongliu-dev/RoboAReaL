@@ -1,23 +1,33 @@
 """A trusted environment factory running inside a replaceable local or SSH worker."""
 
+import os
+import sys
+import traceback
 from collections import Counter, defaultdict
 from copy import deepcopy
 from dataclasses import dataclass
 from math import isfinite
-import os
-import sys
 from threading import RLock
 from time import perf_counter_ns
-import traceback
 
 from roboareal.capabilities import CapabilityOffer
 from roboareal.hooks import reference, resolve
 from roboareal.simulation.controls import check_view
 from roboareal.simulation.profiling import SimulationTotals
+
 from .wire import frame, json_line, lines, requests
 from .worker import WorkerClient, worker_command
 
 _BUNDLED = frozenset({"step", "restore", "restore_terminal"})
+
+
+def _validate_reads(reads):
+    if isinstance(reads, dict):
+        if reads.keys() == {"snapshot"}:
+            return reads
+        if reads.keys() == {"snapshot", "view", "observation"} and reads["view"] in ("state", "progress"):
+            return reads
+    raise ValueError("Missing or malformed simulator readback")
 
 
 @dataclass(frozen=True)
@@ -32,8 +42,12 @@ class WorkerTarget:
     def __post_init__(self):
         if not all(isinstance(s, str) and s.strip() and "\x00" not in s for s in (self.python, self.root)):
             raise ValueError("A worker needs an interpreter and an import root on its host")
-        if self.host is not None and (not isinstance(self.host, str) or not self.host
-                                      or self.host.startswith("-") or any(c.isspace() or c == "\x00" for c in self.host)):
+        if self.host is not None and (
+            not isinstance(self.host, str)
+            or not self.host
+            or self.host.startswith("-")
+            or any(c.isspace() or c == "\x00" for c in self.host)
+        ):
             raise ValueError("Expected an SSH host or alias")
         if self.gpu is not None and (type(self.gpu) is not int or self.gpu < 0):
             raise ValueError("Expected a nonnegative worker GPU")
@@ -90,9 +104,14 @@ class EnvironmentWorker:
     def __init__(self, factory, slot, gpu, target, log_path, *, kwargs=None, metrics=None):
         if target.gpu is not None:
             gpu = target.gpu
-        command = worker_command(target.python, target.root, "roboareal.backends.environment",
-                                 gpu=gpu, host=target.host,
-                                 arguments=(reference(factory), slot, gpu, target.transport))
+        command = worker_command(
+            target.python,
+            target.root,
+            "roboareal.backends.environment",
+            gpu=gpu,
+            host=target.host,
+            arguments=(reference(factory), slot, gpu, target.transport),
+        )
         self.metrics = metrics if metrics is not None else WorkerMetrics()
         self.sequence = 0
         self._reads = None
@@ -124,13 +143,7 @@ class EnvironmentWorker:
                 if "contract" in response:
                     self.contract = response["contract"]
                 if op in _BUNDLED and self.capabilities.metadata.get("bundled_reads") is True:
-                    reads = response.get("reads")
-                    if (not isinstance(reads, dict) or "snapshot" not in reads
-                            or (set(reads) != {"snapshot"} and
-                                (set(reads) != {"snapshot", "view", "observation"}
-                                 or reads["view"] not in ("state", "progress")))):
-                        raise ValueError("Missing or malformed simulator readback")
-                    self._reads = reads
+                    self._reads = _validate_reads(response.get("reads"))
                 result = response["result"]
                 failed = False
                 return result
@@ -138,9 +151,14 @@ class EnvironmentWorker:
                 self.close()
                 raise
             finally:
-                self.metrics.record(op, roundtrip_ns=perf_counter_ns()-start, compute_ns=server,
-                                    sent_bytes=channel.sent-before[0], received_bytes=channel.received-before[1],
-                                    failures=int(failed))
+                self.metrics.record(
+                    op,
+                    roundtrip_ns=perf_counter_ns() - start,
+                    compute_ns=server,
+                    sent_bytes=channel.sent - before[0],
+                    received_bytes=channel.received - before[1],
+                    failures=int(failed),
+                )
 
     def reset(self, seed, options=None):
         return self._call("reset", seed=seed, options=options or {})
@@ -191,8 +209,56 @@ def _property(environment, name):
     return value() if callable(value) else value
 
 
+def _dispatch(env, op, args):
+    """The wire exposes this fixed operation set, never an arbitrary method."""
+    match op:
+        case "reset":
+            return env.reset(args["seed"], args["options"])
+        case "step":
+            return env.step(args["action"])
+        case "render_batch":
+            return env.render_batch(args["states"])
+        case "observe":
+            return env.observe()
+        case "observe_view":
+            return env.observe_view(check_view(args["view"]))
+        case "snapshot":
+            return env.snapshot()
+        case "restore":
+            return env.restore(args["state"])
+        case "restore_terminal":
+            return env.restore_terminal(args["state"])
+        case _:
+            raise ValueError("Unknown simulator request")
+
+
+def _readback(env, op):
+    """Sample the installed world. A restore request cannot serve as proof of installation."""
+    reads = {"snapshot": env.snapshot()}
+    if op != "step" and hasattr(env, "readback_view"):
+        view = env.readback_view()
+        if view not in ("state", "progress"):
+            raise ValueError("Only non-image projections can accompany restore receipts")
+        reads.update(view=view, observation=env.observe_view(view))
+    return reads
+
+
+def _reply(env, seq, op, result, started, bundle_reads):
+    # Transport metadata must stay separate from the policy-visible result.
+    response = {"seq": seq, "result": result}
+    if bundle_reads and op in _BUNDLED:
+        response["reads"] = _readback(env, op)
+    response["compute_ns"] = perf_counter_ns() - started
+    if op in ("reset", "restore", "restore_terminal"):
+        response["contract"] = _property(env, "contract")
+    profile = _property(env, "drain_simulation_profile")
+    if profile:
+        response["simulation"] = profile
+    return response
+
+
 def serve(factory, slot, gpu, incoming, send):
-    """Only the launcher chooses the factory. Never invoke methods supplied by tools."""
+    """The launcher chooses the environment. Any protocol failure closes the session."""
     env = None
     bundle_reads = False
     try:
@@ -211,45 +277,9 @@ def serve(factory, slot, gpu, incoming, send):
                         offer = CapabilityOffer(level=1, contract="environment-proxy")
                     result = offer.to_dict() if isinstance(offer, CapabilityOffer) else offer
                     bundle_reads = result.get("metadata", {}).get("bundled_reads") is True
-                elif op == "reset":
-                    result = env.reset(arguments["seed"], arguments["options"])
-                elif op == "step":
-                    result = env.step(arguments["action"])
-                elif op == "render_batch":
-                    result = env.render_batch(arguments["states"])
-                elif op == "observe":
-                    result = env.observe()
-                elif op == "observe_view":
-                    result = env.observe_view(check_view(arguments["view"]))
-                elif op == "snapshot":
-                    result = env.snapshot()
-                elif op == "restore":
-                    result = env.restore(arguments["state"])
-                elif op == "restore_terminal":
-                    result = env.restore_terminal(arguments["state"])
                 else:
-                    raise ValueError("Unknown simulator request")
-                # Read the installed world independently. Never echo a restore
-                # request back as proof, or expose these bytes to the policy.
-                reads = None
-                if bundle_reads and op in _BUNDLED:
-                    reads = dict(snapshot=env.snapshot())
-                    if op != "step" and hasattr(env, "readback_view"):
-                        view = env.readback_view()
-                        if view not in ("state", "progress"):
-                            raise ValueError("Only non-image projections can accompany restore receipts")
-                        reads.update(view=view, observation=env.observe_view(view))
-                response = dict(seq=seq, result=result, compute_ns=perf_counter_ns()-started)
-                if reads is not None:
-                    response["reads"] = reads
-                if op in ("reset", "restore", "restore_terminal"):
-                    response["contract"] = _property(env, "contract")
-                drain = getattr(env, "drain_simulation_profile", None)
-                if callable(drain):
-                    profile = drain()
-                    if profile:
-                        response["simulation"] = profile
-                send(response)
+                    result = _dispatch(env, op, arguments)
+                send(_reply(env, seq, op, result, started, bundle_reads))
             except Exception as error:
                 traceback.print_exc()
                 send({"error": f"{type(error).__name__}: {error}"[:2048]})

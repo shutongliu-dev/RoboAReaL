@@ -10,7 +10,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 
 #include "osc.h"
@@ -27,7 +29,10 @@ struct Timing {
   std::int64_t calls = 0;
   template <class F>
   void measure(bool on, F&& fn) {
-    if (!on) { fn(); return; }
+    if (!on) {
+      fn();
+      return;
+    }
     const auto begin = Clock::now();
     fn();
     ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - begin).count();
@@ -74,121 +79,174 @@ roboareal::Panda panda(const mjModel* model, const py::dict& cfg) {
 }
 #endif
 
-// Strong references to the model and its data remain live for the entire
-// call. Never accept a pointer value from the wire or a different wheel.
-py::dict advance(py::object model, py::object data, Matrix rows, int ticks,
-                 py::function begin, py::function controller, py::function end,
-                 bool coalesce, bool refresh, bool profile, bool split_step, bool rigid, py::object settings,
-                 py::function get_goal, py::function finish) {
+// The caller retains both Python owners throughout advance(). A wire message
+// can never supply raw pointers or mix state with a different model.
+struct World {
+  const mjModel* model;
+  mjData* data;
+};
+
+World checked_world(py::handle model, py::handle data) {
   auto api = py::module_::import("mujoco");
   if (mj_version() != mjVERSION_HEADER || api.attr("mj_version")().cast<int>() != mj_version() ||
       py::type::of(model).ptr() != api.attr("MjModel").ptr() ||
-      py::type::of(data).ptr() != api.attr("MjData").ptr() ||
-      data.attr("model").ptr() != model.ptr())
+      py::type::of(data).ptr() != api.attr("MjData").ptr() || data.attr("model").ptr() != model.ptr()) {
     throw py::value_error("Require matching MuJoCo model, data and library versions");
+  }
   auto* m = reinterpret_cast<const mjModel*>(model.attr("_address").cast<std::uintptr_t>());
   auto* d = reinterpret_cast<mjData*>(data.attr("_address").cast<std::uintptr_t>());
-  if (!m || !d || ticks < 1 || ticks > 10000 || rows.ndim() != 2 || rows.shape(1) != 7 ||
-      rows.shape(0) < 1 || rows.shape(0) > 100)
+  if (!m || !d) throw py::value_error("Missing native model or data");
+  return {m, d};
+}
+
+void validate_controls(const Matrix& rows, int ticks) {
+  if (ticks < 1 || ticks > 10000 || rows.ndim() != 2 || rows.shape(1) != 7 || rows.shape(0) < 1 ||
+      rows.shape(0) > 100) {
     throw py::value_error("Invalid native controls or substep count");
-  if (split_step && (mjcb_control ||
-      (m->opt.integrator != mjINT_EULER && m->opt.integrator != mjINT_IMPLICIT &&
-       m->opt.integrator != mjINT_IMPLICITFAST)))
-    throw py::value_error("Split control needs Euler or implicit integration and no global controller");
-  if (rigid) {
-    if (!split_step) throw py::value_error("Rigid execution requires split control");
-    roboareal::validate_rigid(m, d);
   }
-  const auto actions = rows.unchecked<2>();
-  for (int i = 0; i < rows.size(); ++i)
+  for (py::ssize_t i = 0; i < rows.size(); ++i) {
     if (!std::isfinite(rows.data()[i]) || std::abs(rows.data()[i]) > 1)
       throw py::value_error("Expected normalized OSC commands");
-  Timing forward, physics, osc, actuation;
+  }
+}
+
+// Both controllers use the same ordering and the same timers. Only the
+// ordinary mj_step path needs a separate forward pass before feedback.
+class Physics {
+ public:
+  Physics(World world, const std::string& pipeline, bool profile)
+      : m(world.model),
+        d(world.data),
+        split(pipeline != "step"),
+        rigid(pipeline == "rigid"),
+        profile(profile) {
+    if (split && !rigid && pipeline != "split")
+      throw py::value_error("Unknown native stepping pipeline");
+    if (split &&
+        (mjcb_control || (m->opt.integrator != mjINT_EULER && m->opt.integrator != mjINT_IMPLICIT &&
+                          m->opt.integrator != mjINT_IMPLICITFAST)))
+      throw py::value_error(
+          "Split control needs Euler or implicit integration and no global controller");
+    if (rigid) roboareal::validate_rigid(m, d);
+  }
+
+  void before_control(bool wrapper_forward) {
+    if (!split && !wrapper_forward) return;
+    forward.measure(profile, [&] {
+      if (rigid)
+        roboareal::rigid_begin(m, d);
+      else if (split)
+        mj_step1(m, d);
+      else
+        mj_forward(m, d);
+    });
+  }
+
+  void after_control() {
+    physics.measure(profile, [&] {
+      if (rigid)
+        roboareal::rigid_end(m, d);
+      else if (split)
+        mj_step2(m, d);
+      else
+        mj_step(m, d);
+    });
+  }
+
+  void report(py::dict& result) const {
+    forward.emit(result, rigid ? "rigid_begin" : split ? "step1" : "forward");
+    physics.emit(result, rigid ? "rigid_end" : split ? "step2" : "physics");
+  }
+
+  const mjModel* const m;
+  mjData* const d;
+  const bool split;
+
+ private:
+  const bool rigid, profile;
+  Timing forward, physics;
+};
+
+#ifdef ROBOAREAL_WITH_OSC
+void continue_osc(Physics& steps, roboareal::OperationalSpace& driver, const py::tuple& vector,
+                  int ticks, double gripper, bool coalesce, const py::object& finish, Timing& osc,
+                  bool profile) {
+  if (vector.size() != 3) throw py::value_error("Invalid goal callback");
+  roboareal::Goal goal{values<3>(vector[0]), values<9>(vector[1]), values<2>(vector[2]), {}};
+  {
+    py::gil_scoped_release release;
+    for (int j = 1; j < ticks; ++j) {
+      steps.before_control(!coalesce);
+      // The Python OSC normally refreshes its own sample on an unsplit step.
+      if (!steps.split) steps.before_control(true);
+      osc.measure(profile, [&] { driver.control(steps.m, steps.d, goal, gripper); });
+      steps.after_control();
+    }
+  }
+  finish(goal.torque, goal.fingers);
+}
+#endif
+
+py::dict advance(py::object model, py::object data, Matrix rows, int ticks, py::function begin,
+                 py::function controller, py::function end, const std::string& pipeline, bool coalesce,
+                 bool refresh, bool profile, py::object settings, py::object get_goal,
+                 py::object finish) {
+  validate_controls(rows, ticks);
+  Physics steps(checked_world(model, data), pipeline, profile);
+  if (steps.split && coalesce)
+    throw py::value_error("Split stepping already replaces forward coalescing");
+
   const auto cfg = settings.is_none() ? py::dict() : settings.cast<py::dict>();
   const bool drive = cfg.contains("actuation_only") && cfg["actuation_only"].cast<bool>();
   const bool use_osc = !settings.is_none() && !drive;
+  if ((!settings.is_none() && !PyCallable_Check(finish.ptr())) ||
+      (use_osc && !PyCallable_Check(get_goal.ptr())))
+    throw py::value_error("Missing native controller callback");
+
   roboareal::Panda pins{};
   roboareal::Goal command{};
   if (drive) {
-    pins = actuators(m, cfg);
+    pins = actuators(steps.m, cfg);
     command.fingers = values<2>(cfg["fingers"]);
   }
 #ifdef ROBOAREAL_WITH_OSC
   std::unique_ptr<roboareal::OperationalSpace> driver;
-  if (use_osc)
-    driver = std::make_unique<roboareal::OperationalSpace>(m, panda(m, cfg));
+  if (use_osc) driver = std::make_unique<roboareal::OperationalSpace>(steps.m, panda(steps.m, cfg));
 #else
   if (use_osc) throw py::value_error("Build with --osc to enable the Panda kernel");
 #endif
-  auto update = [&] { forward.measure(profile, [&] { mj_forward(m, d); }); };
-  auto integrate = [&] { physics.measure(profile, [&] { mj_step(m, d); }); };
-  auto before = [&] {
-    if (rigid) roboareal::rigid_begin(m, d);
-    else mj_step1(m, d);
-  };
-  auto after = [&] {
-    if (rigid) roboareal::rigid_end(m, d);
-    else mj_step2(m, d);
-  };
+
+  Timing osc, actuation;
+  const auto actions = rows.unchecked<2>();
+  const int python_ticks = use_osc ? 1 : ticks;
   for (py::ssize_t i = 0; i < rows.shape(0); ++i) {
     py::object action = rows.attr("__getitem__")(i);
     begin();
-    const int python_ticks = use_osc ? 1 : ticks;
     for (int j = 0; j < python_ticks; ++j) {
-      // The extra forward is required by the reference wrapper. A cached
-      // initial controller sample does not refresh on the first tick.
-      if (split_step)
-        forward.measure(profile, before);
-      else if (!coalesce || !refresh)
-        update();
+      // A restored controller can consume a cached sample on the first tick.
+      steps.before_control(!coalesce || !refresh);
       auto torque = controller(action, j == 0);
       if (drive) {
         actuation.measure(profile, [&] {
           command.torque = values<7>(torque);
-          roboareal::actuate(m, d, pins, command, actions(i, 6));
+          roboareal::actuate(steps.m, steps.d, pins, command, actions(i, 6));
         });
       }
       refresh = true;
-      if (split_step)
-        physics.measure(profile, after);
-      else
-        integrate();
+      steps.after_control();
     }
     if (drive) finish(command.torque, command.fingers);
 #ifdef ROBOAREAL_WITH_OSC
     if (driver && ticks > 1) {
-      auto vector = get_goal().cast<py::tuple>();
-      if (vector.size() != 3) throw py::value_error("Invalid goal callback");
-      roboareal::Goal goal{values<3>(vector[0]), values<9>(vector[1]),
-                           values<2>(vector[2]), {}};
-      const double gripper = actions(i, 6);
-      {
-        py::gil_scoped_release release;
-        for (int j = 1; j < ticks; ++j) {
-          if (split_step) {
-            // Position and velocity are sufficient for OSC. The constraint
-            // solve is deferred until after the new torques have been set.
-            forward.measure(profile, before);
-          } else {
-            if (!coalesce) update();
-            update();  // original OSC state refresh
-          }
-          osc.measure(profile, [&] { driver->control(m, d, goal, gripper); });
-          if (split_step)
-            physics.measure(profile, after);
-          else
-            integrate();
-        }
-      }
-      finish(goal.torque, goal.fingers);
+      continue_osc(steps, *driver, get_goal().cast<py::tuple>(), ticks, actions(i, 6), coalesce, finish,
+                   osc, profile);
     }
 #endif
     // Stop at the first successful control or horizon, including mid-chunk.
     if (end(action).cast<bool>()) break;
   }
   py::dict result;
-  forward.emit(result, rigid ? "rigid_begin" : split_step ? "step1" : "forward");
-  physics.emit(result, rigid ? "rigid_end" : split_step ? "step2" : "physics");
+  steps.report(result);
   osc.emit(result, "controller");
   actuation.emit(result, "actuation");
   return result;
@@ -198,12 +256,15 @@ py::dict advance(py::object model, py::object data, Matrix rows, int ticks,
 PYBIND11_MODULE(_chunk, module) {
   if (mj_version() != mjVERSION_HEADER) throw py::import_error("MuJoCo ABI version mismatch");
   module.attr("mujoco_version") = mj_version();
-  module.attr("execution_api") = 2;
-  module.attr("has_actuation") = true;
+  module.attr("execution_api") = 3;
 #ifdef ROBOAREAL_WITH_OSC
   module.attr("has_osc") = true;
 #else
   module.attr("has_osc") = false;
 #endif
-  module.def("advance", &advance);
+  module.def("advance", &advance, py::arg("model"), py::arg("data"), py::arg("controls"),
+             py::arg("ticks"), py::kw_only(), py::arg("begin"), py::arg("controller"), py::arg("end"),
+             py::arg("pipeline") = "step", py::arg("coalesce") = false, py::arg("refresh") = true,
+             py::arg("profile") = false, py::arg("settings") = py::none(),
+             py::arg("get_goal") = py::none(), py::arg("finish") = py::none());
 }

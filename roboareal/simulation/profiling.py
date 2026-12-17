@@ -5,9 +5,9 @@ never added together to estimate wall time. Per-RPC samples are summarized
 online in a bounded histogram. State, controls and pixels are never logged.
 """
 
+import math
 from collections import Counter, defaultdict
 from contextlib import contextmanager
-import math
 from time import perf_counter_ns
 
 
@@ -106,15 +106,24 @@ class SimulationTotals:
             if len(set(table.get(operation, ())) | fields.keys()) > 256:
                 raise ValueError("Too many distinct simulator timing fields")
             for name, value in fields.items():
-                if (not isinstance(name, str) or len(name) > 80 or not name.isascii()
-                        or not name.replace("_", "").isalnum()
-                        or type(value) is not int or not 0 <= value < 2**63):
+                if (
+                    not isinstance(name, str)
+                    or len(name) > 80
+                    or not name.isascii()
+                    or not name.replace("_", "").isalnum()
+                    or type(value) is not int
+                    or not 0 <= value < 2**63
+                ):
                     raise ValueError("Invalid simulator timing field")
         for name, value in payload["ns"].items():
             self.timings[operation][name].record(value)
         self.counts[operation].update(payload["counts"])
 
     def report(self):
-        return {op: dict(counts=dict(counts),
-                         stages={name: series.report() for name, series in self.timings[op].items()})
-                for op, counts in self.counts.items()}
+        return {
+            op: dict(
+                counts=dict(counts),
+                stages={name: series.report() for name, series in self.timings[op].items()},
+            )
+            for op, counts in self.counts.items()
+        }

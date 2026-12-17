@@ -9,10 +9,16 @@ def physics_xml(xml):
     root = ET.fromstring(xml)
     compiler = root.find("compiler")
     asset = root.find("asset")
-    if (root.tag != "mujoco" or asset is None or compiler is None or
-            compiler.get("inertiagrouprange", "").split() != ["0", "0"] or
-            any(root.find(".//" + tag) is not None
-                for tag in ("default", "include", "plugin", "flex", "skin", "layer"))):
+    if (
+        root.tag != "mujoco"
+        or asset is None
+        or compiler is None
+        or compiler.get("inertiagrouprange", "").split() != ["0", "0"]
+        or any(
+            root.find(".//" + tag) is not None
+            for tag in ("default", "include", "plugin", "flex", "skin", "layer")
+        )
+    ):
         raise ValueError("Expected the expanded rigid LIBERO scene with inertia from group zero")
 
     # Textures have no effect on rigid dynamics. Keep material names and indices.
@@ -28,9 +34,14 @@ def physics_xml(xml):
     removed = set()
     for geom in root.iter("geom"):
         mesh = geom.get("mesh")
-        if (mesh and geom.get("type") == "mesh" and geom.get("group") == "1" and
-                geom.get("contype") == geom.get("conaffinity") == "0" and
-                geom.get("name") and geom.get("name") not in references):
+        if (
+            mesh
+            and geom.get("type") == "mesh"
+            and geom.get("group") == "1"
+            and geom.get("contype") == geom.get("conaffinity") == "0"
+            and geom.get("name")
+            and geom.get("name") not in references
+        ):
             removed.add(geom.attrib.pop("mesh"))
             geom.set("type", "sphere")
             geom.set("size", "0.001")

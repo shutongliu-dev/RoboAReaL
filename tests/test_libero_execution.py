@@ -1,13 +1,13 @@
 """Optional real controls, contacts and EGL tests, also runnable on software EGL."""
 
-from dataclasses import replace
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 
 from recipes.libero.branch_bench import read_demo
 from recipes.libero.env_adapter import LiberoAdapter
@@ -21,20 +21,32 @@ from roboareal.simulation.controls import RESET_VIEW, control_chunk
 from roboareal.states import digest
 from roboareal.transitions import TransitionCache
 
-
-SPLIT = Execution(backend="lean", direct_controller=True, compact_kinematics=True, split_step=True,
-                  disable_energy=True, disable_sensors=True, lazy_render=True, cache_render=True, profile=True)
+SPLIT = Execution(
+    backend="lean",
+    direct_controller=True,
+    compact_kinematics=True,
+    split_step=True,
+    disable_energy=True,
+    disable_sensors=True,
+    lazy_render=True,
+    cache_render=True,
+    profile=True,
+)
 
 
 @unittest.skipUnless(os.environ.get("ROBOAREAL_TEST_NATIVE"), "requires a locally built extension")
 class NativeExtensionTests(unittest.TestCase):
     def test_integrators_and_invalid_inputs_in_the_worker_interpreter(self):
-        probe = subprocess.run([os.environ.get("LIBERO_PYTHON", sys.executable), "-m", "recipes.libero.native.check"],
-                               capture_output=True, text=True, timeout=60)
+        probe = subprocess.run(
+            [os.environ.get("LIBERO_PYTHON", sys.executable), "-m", "recipes.libero.native.check"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         self.assertEqual(probe.returncode, 0, probe.stderr[-2000:])
         report = json.loads(probe.stdout)
         self.assertEqual(report["exact"], 9 if report["mujoco"] == "3.9.0" else 6)
-        self.assertEqual(report["rejected"], 4)
+        self.assertEqual(report["rejected"], 5)
         self.assertEqual(report["actuation"], {"ticks": 125, "invalid": 5})
 
 
@@ -51,8 +63,15 @@ class LiberoExecutionTests(unittest.TestCase):
 
     def worker(self, config, *, renderer=None):
         self.count += 1
-        worker = LiberoAdapter(python=self.python, task=self.task, size=128, gpu=self.device, execution=config,
-                               renderer=renderer, log_path=self.root / f"world-{self.count}.log")
+        worker = LiberoAdapter(
+            python=self.python,
+            task=self.task,
+            size=128,
+            gpu=self.device,
+            execution=config,
+            renderer=renderer,
+            log_path=self.root / f"world-{self.count}.log",
+        )
         self.addCleanup(worker.close)
         return worker
 
@@ -65,7 +84,9 @@ class LiberoExecutionTests(unittest.TestCase):
         after = baseline.snapshot()["physical"]
         self.assertTrue(final["success"])
         self.assertGreater(mid["gripper_contacts"], 0)
-        self.assertGreater(baseline.metrics.simulation_profile()["step"]["counts"]["observable_update_calls"], 0)
+        self.assertGreater(
+            baseline.metrics.simulation_profile()["step"]["counts"]["observable_update_calls"], 0
+        )
         baseline.close()
         worker = self.worker(config)
         self.assertEqual(worker.reset(2, self.options), before)
@@ -83,9 +104,19 @@ class LiberoExecutionTests(unittest.TestCase):
         self.assertTrue(receipt["reused"] and receipt["terminal"] and receipt["images_reused"])
         self.assertEqual(result, final)
         self.assertEqual(digest(worker.snapshot()["physical"]), digest(after))
+        self.assert_physics_work(worker, config, final["step"])
+        self.check_branch(worker, cache, initial)
+        if config.bundle_reads:
+            self.check_bundled_camera_reads(worker, initial, contact, mid)
+        worker.restore(state)
+        cache.step(worker, self.suffix)
+        with self.assertRaisesRegex(RuntimeError, "live decision"):
+            worker.step(self.prefix[:1])
+
+    def assert_physics_work(self, worker, config, controls):
         counts = worker.metrics.simulation_profile()["step"]["counts"]
-        self.assertEqual(counts["controls"], final["step"])
-        self.assertEqual(counts["physics_substeps"], 25 * final["step"])
+        self.assertEqual(counts["controls"], controls)
+        self.assertEqual(counts["physics_substeps"], 25 * controls)
         self.assertNotIn("observable_update_calls", counts)
         self.assertEqual(counts["render_calls"], 4)
         if config.rigid_pipeline:
@@ -93,6 +124,8 @@ class LiberoExecutionTests(unittest.TestCase):
             self.assertEqual(counts["rigid_end_calls"], counts["physics_substeps"])
         if config.native_actuation:
             self.assertEqual(counts["actuation_calls"], counts["physics_substeps"])
+
+    def check_branch(self, worker, cache, initial):
         worker.restore(initial)
         other = control_chunk(self.prefix[:8], view="state")
         direct = worker.step(other)
@@ -102,38 +135,36 @@ class LiberoExecutionTests(unittest.TestCase):
         self.assertEqual(partial["reused_controls"], 7)
         self.assertEqual(digest(branched), digest(direct))
         self.assertEqual(digest(worker.snapshot()), digest(expected))
-        if config.bundle_reads:
-            bundled = worker.metrics.bundled_reads()
-            for op in ("snapshot", "progress", "state"):
-                self.assertGreater(bundled[op], 0)
-            # Both reads before the first motion use the ordinary reset state.
-            self.assertEqual(worker.metrics.profile()["snapshot"]["calls"], 2)
-            self.assertNotIn("observe_view", worker.metrics.profile())
-            # The same command can end a program or precede a second tool call.
-            shared = TransitionCache(1 << 20, options=dict(share_views=True, images=True))
+
+    def check_bundled_camera_reads(self, worker, initial, contact, mid):
+        bundled = worker.metrics.bundled_reads()
+        for op in ("snapshot", "progress", "state"):
+            self.assertGreater(bundled[op], 0)
+        # Both reads before the first motion use the ordinary reset state.
+        self.assertEqual(worker.metrics.profile()["snapshot"]["calls"], 2)
+        self.assertNotIn("observe_view", worker.metrics.profile())
+        # The same command can end a program or precede a second tool call.
+        shared = TransitionCache(1 << 20, options=dict(share_views=True, images=True))
+        worker.restore(initial)
+        hidden, _ = shared.step(worker, control_chunk(self.prefix, view="state"))
+        self.assertEqual(hidden, {k: v for k, v in contact.items() if k != "images"})
+        for expected_fills in (1, 0):
             worker.restore(initial)
-            hidden, _ = shared.step(worker, control_chunk(self.prefix, view="state"))
-            self.assertEqual(hidden, {k: v for k, v in contact.items() if k != "images"})
-            for expected_fills in (1, 0):
-                worker.restore(initial)
-                visible, receipt = shared.step(worker, self.prefix)
-                self.assertEqual(visible, contact)
-                self.assertEqual(receipt["camera_fills"], expected_fills)
-                self.assertEqual(receipt["reused_controls"], len(self.prefix))
-                self.assertEqual(digest(worker.snapshot()["physical"]), digest(mid))
-            self.assertEqual(worker.metrics.simulation_profile()["observe"]["counts"]["render_calls"], 2)
-        worker.restore(state)
-        cache.step(worker, self.suffix)
-        with self.assertRaisesRegex(RuntimeError, "live decision"):
-            worker.step(self.prefix[:1])
+            visible, receipt = shared.step(worker, self.prefix)
+            self.assertEqual(visible, contact)
+            self.assertEqual(receipt["camera_fills"], expected_fills)
+            self.assertEqual(receipt["reused_controls"], len(self.prefix))
+            self.assertEqual(digest(worker.snapshot()["physical"]), digest(mid))
+        self.assertEqual(worker.metrics.simulation_profile()["observe"]["counts"]["render_calls"], 2)
 
     def test_split_matches_reference_at_contact_and_terminal(self):
         self.check_equivalence(SPLIT)
 
     @unittest.skipUnless(os.environ.get("ROBOAREAL_TEST_NATIVE"), "requires a locally built extension")
     def test_rigid_matches_reference_at_contact_and_terminal(self):
-        self.check_equivalence(replace(SPLIT, backend="native", rigid_pipeline=True,
-                                       native_actuation=True, bundle_reads=True))
+        self.check_equivalence(
+            replace(SPLIT, backend="native", rigid_pipeline=True, native_actuation=True, bundle_reads=True)
+        )
 
     def test_renderer_reconstructs_both_views_before_and_after_contact(self):
         local = self.worker(SPLIT)
@@ -148,14 +179,24 @@ class LiberoExecutionTests(unittest.TestCase):
         gateway.attach_scheduler(dict(env=1, render=1))
         metrics = WorkerMetrics()
         headless_config = replace(SPLIT, strip_visual_assets=True)
-        pool = RenderPool(gateway, {"window_ms": 0, "cache_bytes": 1 << 20}, python=self.python,
-                          task=self.task, size=128, execution=headless_config, output=self.root,
-                          devices=[self.device], metrics=metrics)
+        pool = RenderPool(
+            gateway,
+            {"window_ms": 0, "cache_bytes": 1 << 20},
+            python=self.python,
+            task=self.task,
+            size=128,
+            execution=headless_config,
+            output=self.root,
+            devices=[self.device],
+            metrics=metrics,
+        )
         headless = self.worker(headless_config, renderer=pool)
         stats = headless.metrics.simulation_profile()["open"]["counts"]
         self.assertEqual(stats["physics_texture_bytes"], 0)
-        self.assertLess(stats["physics_model_bytes"],
-                        local.metrics.simulation_profile()["open"]["counts"]["local_model_bytes"])
+        self.assertLess(
+            stats["physics_model_bytes"],
+            local.metrics.simulation_profile()["open"]["counts"]["local_model_bytes"],
+        )
         self.assertEqual(digest(headless.reset(2, {"initial": self.options["initial"]})), digest(before))
         state = headless.snapshot()
         self.assertEqual(digest(headless.step(self.prefix)), digest(contact))
@@ -176,10 +217,12 @@ class LiberoExecutionTests(unittest.TestCase):
         old = slot.worker
         step = old.step
         expected = []
+
         def drop(action):
             expected.append((step(action), old.snapshot()))
             old.close()
             raise EOFError("injected lost reply")
+
         old.step = drop
         received = slot.step(self.prefix[-3:])
         self.assertEqual(digest(received), digest(expected[0][0]))

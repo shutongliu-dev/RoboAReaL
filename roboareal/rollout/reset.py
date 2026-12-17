@@ -4,14 +4,14 @@ Only actions before agent launch are eligible. No policy output, tool effect,
 reward, conversation or agent RNG is shared.
 """
 
+import json
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import partial
 from threading import Lock
-import json
-import time
 
 from roboareal.capabilities import CapabilityError, CapabilityOffer
 from roboareal.state_pages import canonical
@@ -26,6 +26,7 @@ class ResetPlan:
     actions. Namespace scopes the contract across different physics builds.
     Each action is one environment adapter call and may contain many controls.
     """
+
     namespace: str
     seed: int
     options: dict = field(default_factory=dict)
@@ -34,7 +35,9 @@ class ResetPlan:
     def key(self):
         if not self.namespace or not isinstance(self.namespace, str) or type(self.seed) is not int:
             raise ValueError("Reset plan requires a simulator namespace and integer seed")
-        return digest(dict(namespace=self.namespace, seed=self.seed, options=self.options, actions=self.actions))
+        return digest(
+            dict(namespace=self.namespace, seed=self.seed, options=self.options, actions=self.actions)
+        )
 
 
 def replay_plan(plan, reset, step, observe):
@@ -60,9 +63,14 @@ def encode(state, observation, *, images=False):
 
 
 def _check_images(offer):
-    if (not offer.replay_safe or offer.metadata.get("deterministic_images") is not True
-            or offer.metadata.get("control_chunks_v1") is not True):
-        raise CapabilityError("Reset image reuse needs a deterministic isolated simulator with state-only reads")
+    if (
+        not offer.replay_safe
+        or offer.metadata.get("deterministic_images") is not True
+        or offer.metadata.get("control_chunks_v1") is not True
+    ):
+        raise CapabilityError(
+            "Reset image reuse needs a deterministic isolated simulator with state-only reads"
+        )
 
 
 class _SpeculationError(Exception):
@@ -76,6 +84,7 @@ class ResetPrefetch:
     leaves no cached value. Foreground callers that joined the same build
     can safely rerun the reset on their own worker.
     """
+
     def __init__(self, factory, cache, *, images=False):
         if not cache.budget:
             raise ValueError("Reset lookahead requires nonzero reset_cache_bytes")
@@ -148,6 +157,24 @@ class ResetPrefetch:
             return dict(**self.counts, last_error=self.error)
 
 
+def _restore_shared(episode, saved, record, *, images):
+    """Verify the restored world before reusing any of its camera frames."""
+    env = episode.gateway.environments
+    sid = episode.environment_id
+    result = env.restore(sid, saved["state"])
+    if not isinstance(result, dict) or result.get("verified") is not True:
+        raise ValueError("The simulator did not verify the shared reset state")
+    if images and "images" in saved:
+        if digest(env.snapshot(sid)) != record["state"]:
+            raise ValueError("Reset checkpoint changed before reusing camera frames")
+        episode.observation = dict(env.observe(sid, view="state"), images=saved["images"])
+        record["images_reused"] = True
+    else:
+        episode.observe()
+    if digest(episode.observation) != saved["observation"]:
+        raise ValueError("Shared reset observation differs from replay")
+
+
 def prepare_environment(episode, plan, cache, *, timeout, images=False):
     """Restore a verified copy or run the identical reset sequence on this worker."""
     started = time.perf_counter_ns()
@@ -181,18 +208,7 @@ def prepare_environment(episode, plan, cache, *, timeout, images=False):
         saved = json.loads(payload)
         record["state"] = digest(saved["state"])
         if record["source"] != "miss":
-            result = env.restore(sid, saved["state"])
-            if not isinstance(result, dict) or result.get("verified") is not True:
-                raise ValueError("The simulator did not verify the shared reset state")
-            if images and "images" in saved:
-                if digest(env.snapshot(sid)) != record["state"]:
-                    raise ValueError("Reset checkpoint changed before reusing camera frames")
-                episode.observation = dict(env.observe(sid, view="state"), images=saved["images"])
-                record["images_reused"] = True
-            else:
-                episode.observe()
-            if digest(episode.observation) != saved["observation"]:
-                raise ValueError("Shared reset observation differs from replay")
+            _restore_shared(episode, saved, record, images=images)
     record["ms"] = (time.perf_counter_ns() - started) / 1e6
     episode.metrics["reset"] = record
     gateway.trace.append("environment.prefix", session_id=sid, **record)

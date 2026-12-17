@@ -70,6 +70,7 @@ class OperationalSpace {
   explicit OperationalSpace(const mjModel* model, const Panda& panda);
   ~OperationalSpace();
   void control(const mjModel* model, mjData* data, Goal& goal, double gripper);
+
  private:
   struct Workspace;
   std::unique_ptr<Workspace> work_;

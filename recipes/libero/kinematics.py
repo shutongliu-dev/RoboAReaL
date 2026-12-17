@@ -10,8 +10,14 @@ class ArmKinematics:
         self.site = sim.model.site_name2id(ctrl.eef_name)
         self.qpos = np.asarray(ctrl.qpos_index, dtype=np.intp)
         self.qvel = np.asarray(ctrl.qvel_index, dtype=np.intp)
-        if (self.site < 0 or self.qpos.shape != (7,) or self.qvel.shape != (7,)
-                or len(set(self.qvel)) != 7 or min(self.qvel) < 0 or max(self.qvel) >= self.model.nv):
+        if (
+            self.site < 0
+            or self.qpos.shape != (7,)
+            or self.qvel.shape != (7,)
+            or len(set(self.qvel)) != 7
+            or min(self.qvel) < 0
+            or max(self.qvel) >= self.model.nv
+        ):
             raise ValueError("Expected a seven-DOF arm with a valid end-effector site")
         self.linear = np.empty((3, self.model.nv))
         self.angular = np.empty_like(self.linear)
@@ -52,5 +58,5 @@ class ArmKinematics:
         ctrl.J_full = np.vstack((ctrl.J_pos, ctrl.J_ori))
         ctrl.mass_matrix = np.asfortranarray(data.qM[self.index])
         if self.sparse:
-            ctrl.mass_matrix[self.empty] = 0.
+            ctrl.mass_matrix[self.empty] = 0.0
         ctrl.new_update = False

@@ -50,8 +50,7 @@ struct OperationalSpace::Workspace {
   Workspace(const mjModel* m, const Panda& panda) : p(panda), jac(6 * m->nv) {
     distinct(p.qpos, m->nq);
     distinct(p.qvel, m->nv);
-    if (p.site < 0 || p.site >= m->nsite)
-      throw std::invalid_argument("Invalid Panda end effector");
+    if (p.site < 0 || p.site >= m->nsite) throw std::invalid_argument("Invalid Panda end effector");
     for (int i = 0; i < 7; ++i) {
       mass_index[i].fill(-1);
     }
@@ -89,7 +88,7 @@ void OperationalSpace::control(const mjModel* m, mjData* d, Goal& goal, double g
     posture(i) = 10.0 * (p.initial[i] - d->qpos[p.qpos[i]]) - 2.0 * std::sqrt(10.) * d->qvel[p.qvel[i]];
     for (int j = 0; j < 7; ++j) {
       int offset = w.mass_index[i][j];
-      mass(i,j) = offset < 0 ? 0. : d->qM[offset];
+      mass(i, j) = offset < 0 ? 0. : d->qM[offset];
     }
   }
   const Eigen::Map<const Matrix3> current(d->site_xmat + 9 * p.site);
@@ -111,8 +110,8 @@ void OperationalSpace::control(const mjModel* m, mjData* d, Goal& goal, double g
   const Matrix6 lambda = inverse_task<6>(inv_lambda);
   Vector6 wrench;
   if (p.uncoupled) {
-    wrench.head<3>() = inverse_task<3>(inv_lambda.topLeftCorner<3,3>()) * effort.head<3>();
-    wrench.tail<3>() = inverse_task<3>(inv_lambda.bottomRightCorner<3,3>()) * effort.tail<3>();
+    wrench.head<3>() = inverse_task<3>(inv_lambda.topLeftCorner<3, 3>()) * effort.head<3>();
+    wrench.tail<3>() = inverse_task<3>(inv_lambda.bottomRightCorner<3, 3>()) * effort.tail<3>();
   } else {
     wrench = lambda * effort;
   }

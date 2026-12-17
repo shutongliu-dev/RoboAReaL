@@ -2,12 +2,12 @@
 
 import argparse
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import sys
 import sysconfig
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
@@ -27,17 +27,32 @@ def build(*, osc=False, eigen=None):
     compiler = shlex.split(os.environ.get("CXX") or sysconfig.get_config_var("CXX") or "c++")
     if not os.environ.get("CXX") and not shutil.which(compiler[0]):
         compiler = ["c++"]
-    args = [*compiler, "-std=c++17", "-O3", "-fPIC", "-fvisibility=hidden", "-fno-fast-math",
-            "-ffp-contract=off", "-shared", "-I" + sysconfig.get_path("include"),
-            "-I" + pybind11.get_include(), "-I" + str(include), str(here / "bindings.cc")]
+    args = [
+        *compiler,
+        "-std=c++17",
+        "-O3",
+        "-fPIC",
+        "-fvisibility=hidden",
+        "-fno-fast-math",
+        "-ffp-contract=off",
+        "-shared",
+        "-I" + sysconfig.get_path("include"),
+        "-I" + pybind11.get_include(),
+        "-I" + str(include),
+        str(here / "bindings.cc"),
+    ]
     if osc:
         bundled = Path(sysconfig.get_path("purelib")) / "cmeel.prefix/include/eigen3"
-        root = Path(eigen or os.environ.get("EIGEN3_INCLUDE_DIR") or
-                    (bundled if (bundled / "Eigen/Core").is_file() else "/usr/include/eigen3"))
+        root = Path(
+            eigen
+            or os.environ.get("EIGEN3_INCLUDE_DIR")
+            or (bundled if (bundled / "Eigen/Core").is_file() else "/usr/include/eigen3")
+        )
         if not (root / "Eigen/Core").is_file():
             raise FileNotFoundError("Pass --eigen /path/to/eigen3 with Eigen/Core for --osc")
-        args.extend(["-I" + str(root), "-DROBOAREAL_WITH_OSC", "-DEIGEN_DONT_PARALLELIZE",
-                     str(here / "osc.cc")])
+        args.extend(
+            ["-I" + str(root), "-DROBOAREAL_WITH_OSC", "-DEIGEN_DONT_PARALLELIZE", str(here / "osc.cc")]
+        )
     with TemporaryDirectory(dir=here, prefix=".build-") as tmp:
         binary = Path(tmp) / target.name
         subprocess.run([*args, str(lib), f"-Wl,-rpath,{wheel}", "-o", str(binary)], check=True)

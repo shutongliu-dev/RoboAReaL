@@ -1,12 +1,19 @@
 """Run LIBERO through an isolated process with local or scheduled cameras."""
 
 from dataclasses import asdict, replace
+import os
 from pathlib import Path
+import sys
 
 from roboareal.backends.environment import EnvironmentWorker, WorkerTarget
 from roboareal.simulation.controls import RESET_VIEW, requested_view
 from roboareal.states import digest
 from .execution import Execution
+
+
+def worker_python():
+    """A launcher can set LIBERO_PYTHON to preserve setup across worker restarts."""
+    return os.environ.get("LIBERO_PYTHON") or sys.executable
 
 
 def worker_target(python, *, root=None, host=None, timeout=150):

@@ -5,12 +5,12 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 import json
 from pathlib import Path
-import sys
 from types import SimpleNamespace
 
 from roboareal.backends.publication import store_json
 from roboareal.metrics import percentiles
 from roboareal.rollout.external import validate_cache_options
+from .env_adapter import worker_python, worker_target
 from .execution import Execution
 from .execution_bench import run
 
@@ -103,7 +103,7 @@ def main():
     parser.add_argument("output", type=Path, help="New run directory")
     parser.add_argument("--data", type=Path, help="LIBERO dataset root")
     parser.add_argument("--source", type=Path, default=CHOICES)
-    parser.add_argument("--python", default=sys.executable, help="Simulator interpreter")
+    parser.add_argument("--python", default=worker_python(), help="Worker interpreter or launcher")
     parser.add_argument("--host", help="Existing noninteractive SSH alias for all simulator workers")
     parser.add_argument("--worker-root", help="Absolute path of the checkout on the worker")
     parser.add_argument("--gpus", type=int, nargs="+")
@@ -120,7 +120,6 @@ def main():
         parser.error("Replay needs --data, --gpus and reference first")
     jobs = job_templates(args.profile)
     if args.host or args.worker_root:
-        from .env_adapter import worker_target
         target = worker_target(args.python, host=args.host, root=args.worker_root)
         for job in jobs.values():
             job["options"]["adapter_options"].update(host=target.host, worker_root=target.root)

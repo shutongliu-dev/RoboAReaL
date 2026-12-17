@@ -5,7 +5,6 @@ from contextlib import ExitStack
 from dataclasses import asdict
 import json
 from pathlib import Path
-import sys
 from time import perf_counter_ns
 
 from roboareal.backends.environment import EnvironmentWorker
@@ -13,7 +12,7 @@ from roboareal.backends.publication import store_json
 from roboareal.metrics import percentiles
 from roboareal.states import digest
 from .branch_bench import load_demo, read_demo
-from .env_adapter import worker_target
+from .env_adapter import worker_python, worker_target
 from .execution import Execution
 from .worker import GOAL, SPATIAL
 
@@ -122,7 +121,7 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--execution", type=json.loads, required=True, help="Worker execution JSON")
-    parser.add_argument("--python", default=sys.executable)
+    parser.add_argument("--python", default=worker_python())
     parser.add_argument("--host", help="Existing noninteractive SSH alias for both simulator processes")
     parser.add_argument("--worker-root", help="Absolute path of the checkout on the worker")
     parser.add_argument("--suite", choices=("spatial", "goal"), default="spatial")

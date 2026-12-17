@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
-import sys
 
 from examples.blackbox_agent.libero_transfer import BowlTransfer, COMMANDS, TASK, setup_plan
 from roboareal.backends.publication import store_json
@@ -20,6 +19,7 @@ from roboareal.rollout.external import Episode
 from roboareal.rollout.reset import prepare_environment
 from roboareal.states import digest
 from roboareal.transitions import TransitionCache
+from .env_adapter import worker_python
 from .execution import Execution
 from .transition_bench import choices
 
@@ -224,7 +224,7 @@ def main():
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--gpus", type=int, nargs="+", required=True)
-    parser.add_argument("--python", default=sys.executable)
+    parser.add_argument("--python", default=worker_python())
     parser.add_argument("--host", help="Existing noninteractive SSH alias for all simulator workers")
     parser.add_argument("--worker-root", help="Absolute path of the checkout on the worker")
     parser.add_argument("--groups", type=int)

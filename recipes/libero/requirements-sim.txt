@@ -1,0 +1,19 @@
+# Linux x86-64, Python 3.12. The LIBERO source tree is supplied separately.
+# This environment only runs simulators and the replay tools.
+mujoco==3.9.0
+robosuite==1.4.1
+numpy==1.26.4
+numba==0.68.1
+scipy==1.17.1
+gym==0.25.2
+bddl==3.6.0
+opencv-python==4.11.0.86
+PyOpenGL==4.0.0
+PyYAML==6.0.5
+matplotlib==3.11.2
+easydict==1.15
+h5py==3.16.0
+pillow==13.0.0
+msgpack==1.2.4
+pybind11==3.1.0
+setuptools==80.10.2

@@ -16,6 +16,68 @@ SCENE = """<mujoco>
 </mujoco>"""
 
 
+def check_actuation(mj, np, native):
+    # Unequal limits and shuffled actuators catch both address assumptions
+    # and accidental changes in the sign, bias or saturation of a finger.
+    motors = "".join(f'<motor joint="z" ctrlrange="{-0.03 * (i+1)} {0.02 * (i+2)}"/>'
+                     for i in range(9))
+    model = mj.MjModel.from_xml_string(SCENE.replace('<motor joint="z"/>', motors))
+    rows = np.zeros((5, 7))
+    rows[:, 6] = [1., .4, 0., -1., -.8]
+    ticks = 25
+    arm, grip = [4, 0, 8, 6, 1, 2, 3], [7, 5]
+    config = dict(actuation_only=True, arm=arm, grip=grip, speed=.01, fingers=[-.94, .89])
+    data = mj.MjData(model)
+    expected = np.zeros(model.nu)
+    fingers = np.array(config["fingers"])
+    count = completed = 0
+
+    def verify():
+        if data.ctrl.tobytes() != expected.tobytes():
+            raise RuntimeError("Actuator values changed on a physics tick")
+
+    def torque(action, first):
+        nonlocal count, fingers
+        verify()
+        if first != (count % ticks == 0):
+            raise RuntimeError("Incorrect Panda policy tick")
+        count += 1
+        raw = np.linspace(-.6, .6, 7) * np.sin(count)
+        expected[arm] = np.clip(raw, *model.actuator_ctrlrange[arm].T)
+        fingers = np.clip(fingers + np.array([-1., 1.]) * .01 * np.sign(action[6]), -1., 1.)
+        low, high = model.actuator_ctrlrange[grip].T
+        expected[grip] = .5 * (high + low) + .5 * (high - low) * fingers
+        return raw
+
+    def finish(arm_command, gripper):
+        nonlocal completed
+        verify()
+        if (np.asarray(gripper).tobytes() != fingers.tobytes()
+                or np.asarray(arm_command).tobytes() != expected[arm].tobytes()):
+            raise RuntimeError("Panda state changed at a command boundary")
+        completed += 1
+
+    def run(settings):
+        return native.advance(model, data, rows, ticks, lambda: None, torque, lambda _: False,
+                              False, True, True, True, False, settings, lambda: (), finish)
+
+    timings = run(config)
+    if completed != len(rows) or count != ticks * len(rows) or timings["actuation"][1] != count:
+        raise RuntimeError("Incorrect actuator cadence")
+    invalid = [dict(grip=[0, 7]), dict(grip=[7, 7]), dict(arm=[*arm[:-1], 9]),
+               dict(speed=-1.), dict(fingers=[np.nan, 0.])]
+    for fields in invalid:
+        before = data.time
+        try:
+            run(dict(config, **fields))
+        except ValueError:
+            if data.time != before:
+                raise RuntimeError("Invalid actuator layout advanced time")
+        else:
+            raise RuntimeError("Accepted invalid actuator inputs")
+    return dict(ticks=count, invalid=len(invalid))
+
+
 def check():
     import mujoco as mj
     import numpy as np
@@ -89,7 +151,8 @@ def check():
     model.opt.integrator = mj.mjtIntegrator.mjINT_EULER
     model.opt.disableflags = 0
     reject(mj.MjData(model), rigid=True)
-    return dict(mujoco=mj.mj_versionString(), exact=exact, rejected=4, has_osc=_chunk.has_osc)
+    return dict(mujoco=mj.mj_versionString(), exact=exact, rejected=4, has_osc=_chunk.has_osc,
+                actuation=check_actuation(mj, np, _chunk))
 
 
 if __name__ == "__main__":

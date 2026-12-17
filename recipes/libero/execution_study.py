@@ -17,7 +17,8 @@ from .execution_bench import run
 
 ROOT = Path(__file__).resolve().parents[2]
 CHOICES = ROOT / "docs/evidence/2026-12-15/bench/transition65/choices.json"
-ARMS = ("reference", "whole", "physics", "views", "reuse", "combined", "python", "scheduled", "bundled", "projected")
+COMBINED = ("combined", "scheduled", "bundled", "projected", "actuation")
+ARMS = ("reference", "whole", "physics", "views", "reuse", "python", *COMBINED)
 
 
 def job_templates(profile=False):
@@ -33,10 +34,10 @@ def job_templates(profile=False):
         execution = Execution()
         if arm == "whole":
             options["transition_cache_bytes"] = 16 << 20
-        if arm in ("reuse", "combined", "python", "scheduled", "bundled", "projected"):
+        if arm in ("reuse", "python", *COMBINED):
             for key in ("reset_cache_images", "transition_cache_bytes", "transition_options"):
                 options[key] = deepcopy(optimized["options"][key])
-        if arm in ("combined", "scheduled", "bundled", "projected"):
+        if arm in COMBINED:
             execution = fast
         elif arm == "physics":
             execution = replace(fast, lazy_render=False, cache_render=False)
@@ -52,6 +53,8 @@ def job_templates(profile=False):
             execution = replace(execution, bundle_reads=True)
         if arm == "projected":
             options["transition_options"]["share_views"] = True
+        if arm == "actuation":
+            execution = replace(execution, native_actuation=True)
         if profile or execution.backend != "reference" or arm == "views":
             adapter["execution"] = asdict(replace(execution, profile=profile))
         validate_cache_options(options)

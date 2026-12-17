@@ -48,15 +48,11 @@ struct OperationalSpace::Workspace {
   std::vector<double> jac;
   std::array<std::array<int, 7>, 7> mass_index{};
   Workspace(const mjModel* m, const Panda& panda) : p(panda), jac(6 * m->nv) {
-    distinct(p.arm, m->nu);
-    distinct(p.grip, m->nu);
     distinct(p.qpos, m->nq);
     distinct(p.qvel, m->nv);
-    if (p.site < 0 || p.site >= m->nsite || !std::isfinite(p.speed) || p.speed <= 0)
-      throw std::invalid_argument("Invalid Panda end effector or gripper");
+    if (p.site < 0 || p.site >= m->nsite)
+      throw std::invalid_argument("Invalid Panda end effector");
     for (int i = 0; i < 7; ++i) {
-      if (p.low[i] > p.high[i] || p.arm[i] == p.grip[0] || p.arm[i] == p.grip[1])
-        throw std::invalid_argument("Invalid Panda actuator layout");
       mass_index[i].fill(-1);
     }
     // qM stores each DOF and its ancestors. Precompute this small gather once
@@ -123,17 +119,8 @@ void OperationalSpace::control(const mjModel* m, mjData* d, Goal& goal, double g
   const Matrix7 projection = Matrix7::Identity() - (solved * lambda) * jac;
   const Vector7 tau = jac.transpose() * wrench + bias + projection.transpose() * (mass * posture);
   if (!tau.allFinite()) throw std::runtime_error("Nonfinite Panda torque");
-  for (int i = 0; i < 7; ++i) {
-    goal.torque[i] = std::clamp(tau(i), p.low[i], p.high[i]);
-    d->ctrl[p.arm[i]] = goal.torque[i];
-  }
-  const double direction = (gripper > 0) - (gripper < 0);
-  for (int i = 0; i < 2; ++i) {
-    const double change = (i == 0 ? -p.speed : p.speed) * direction;
-    goal.fingers[i] = std::clamp(goal.fingers[i] + change, -1., 1.);
-    const double* range = m->actuator_ctrlrange + 2 * p.grip[i];
-    d->ctrl[p.grip[i]] = 0.5 * (range[1] + range[0]) + 0.5 * (range[1] - range[0]) * goal.fingers[i];
-  }
+  std::copy_n(tau.data(), 7, goal.torque.begin());
+  actuate(m, d, p, goal, gripper);
 }
 
 }  // namespace roboareal

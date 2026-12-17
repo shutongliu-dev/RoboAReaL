@@ -47,7 +47,7 @@
         "rigid_pipeline": true,
         "lazy_render": true,
         "cache_render": true,
-        "profile": true
+        "profile": false
       }
     },
     "workers_per_gpu": 6,

@@ -35,6 +35,7 @@ class NativeExtensionTests(unittest.TestCase):
         report = json.loads(probe.stdout)
         self.assertEqual(report["exact"], 9 if report["mujoco"] == "3.9.0" else 6)
         self.assertEqual(report["rejected"], 4)
+        self.assertEqual(report["actuation"], {"ticks": 125, "invalid": 5})
 
 
 @unittest.skipUnless(os.environ.get("ROBOAREAL_TEST_LIBERO"), "requires real LIBERO data and EGL")
@@ -90,6 +91,8 @@ class LiberoExecutionTests(unittest.TestCase):
         if config.rigid_pipeline:
             self.assertEqual(counts["rigid_begin_calls"], counts["physics_substeps"])
             self.assertEqual(counts["rigid_end_calls"], counts["physics_substeps"])
+        if config.native_actuation:
+            self.assertEqual(counts["actuation_calls"], counts["physics_substeps"])
         worker.restore(initial)
         other = control_chunk(self.prefix[:8], view="state")
         direct = worker.step(other)
@@ -129,7 +132,8 @@ class LiberoExecutionTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("ROBOAREAL_TEST_NATIVE"), "requires a locally built extension")
     def test_rigid_matches_reference_at_contact_and_terminal(self):
-        self.check_equivalence(replace(SPLIT, backend="native", rigid_pipeline=True, bundle_reads=True))
+        self.check_equivalence(replace(SPLIT, backend="native", rigid_pipeline=True,
+                                       native_actuation=True, bundle_reads=True))
 
     def test_renderer_reconstructs_both_views_before_and_after_contact(self):
         local = self.worker(SPLIT)

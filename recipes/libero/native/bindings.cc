@@ -39,7 +39,6 @@ struct Timing {
   }
 };
 
-#ifdef ROBOAREAL_WITH_OSC
 template <std::size_t N>
 std::array<double, N> values(py::handle obj) {
   auto array = Matrix::ensure(obj);
@@ -52,16 +51,21 @@ std::array<double, N> values(py::handle obj) {
   return result;
 }
 
-roboareal::Panda panda(const py::dict& cfg) {
+roboareal::Panda actuators(const mjModel* model, const py::dict& cfg) {
   roboareal::Panda p{};
-  p.site = cfg["site"].cast<int>();
   p.arm = cfg["arm"].cast<decltype(p.arm)>();
-  p.qpos = cfg["qpos"].cast<decltype(p.qpos)>();
-  p.qvel = cfg["qvel"].cast<decltype(p.qvel)>();
   p.grip = cfg["grip"].cast<decltype(p.grip)>();
   p.speed = cfg["speed"].cast<double>();
-  p.low = values<7>(cfg["low"]);
-  p.high = values<7>(cfg["high"]);
+  roboareal::bind_actuators(model, p);
+  return p;
+}
+
+#ifdef ROBOAREAL_WITH_OSC
+roboareal::Panda panda(const mjModel* model, const py::dict& cfg) {
+  auto p = actuators(model, cfg);
+  p.site = cfg["site"].cast<int>();
+  p.qpos = cfg["qpos"].cast<decltype(p.qpos)>();
+  p.qvel = cfg["qvel"].cast<decltype(p.qvel)>();
   p.initial = values<7>(cfg["initial"]);
   p.kp = values<6>(cfg["kp"]);
   p.kd = values<6>(cfg["kd"]);
@@ -99,13 +103,22 @@ py::dict advance(py::object model, py::object data, Matrix rows, int ticks,
   for (int i = 0; i < rows.size(); ++i)
     if (!std::isfinite(rows.data()[i]) || std::abs(rows.data()[i]) > 1)
       throw py::value_error("Expected normalized OSC commands");
-  Timing forward, physics, osc;
+  Timing forward, physics, osc, actuation;
+  const auto cfg = settings.is_none() ? py::dict() : settings.cast<py::dict>();
+  const bool drive = cfg.contains("actuation_only") && cfg["actuation_only"].cast<bool>();
+  const bool use_osc = !settings.is_none() && !drive;
+  roboareal::Panda pins{};
+  roboareal::Goal command{};
+  if (drive) {
+    pins = actuators(m, cfg);
+    command.fingers = values<2>(cfg["fingers"]);
+  }
 #ifdef ROBOAREAL_WITH_OSC
   std::unique_ptr<roboareal::OperationalSpace> driver;
-  if (!settings.is_none())
-    driver = std::make_unique<roboareal::OperationalSpace>(m, panda(settings.cast<py::dict>()));
+  if (use_osc)
+    driver = std::make_unique<roboareal::OperationalSpace>(m, panda(m, cfg));
 #else
-  if (!settings.is_none()) throw py::value_error("Build with --osc to enable the Panda kernel");
+  if (use_osc) throw py::value_error("Build with --osc to enable the Panda kernel");
 #endif
   auto update = [&] { forward.measure(profile, [&] { mj_forward(m, d); }); };
   auto integrate = [&] { physics.measure(profile, [&] { mj_step(m, d); }); };
@@ -120,7 +133,7 @@ py::dict advance(py::object model, py::object data, Matrix rows, int ticks,
   for (py::ssize_t i = 0; i < rows.shape(0); ++i) {
     py::object action = rows.attr("__getitem__")(i);
     begin();
-    const int python_ticks = settings.is_none() ? ticks : 1;
+    const int python_ticks = use_osc ? 1 : ticks;
     for (int j = 0; j < python_ticks; ++j) {
       // The extra forward is required by the reference wrapper. A cached
       // initial controller sample does not refresh on the first tick.
@@ -128,13 +141,20 @@ py::dict advance(py::object model, py::object data, Matrix rows, int ticks,
         forward.measure(profile, before);
       else if (!coalesce || !refresh)
         update();
-      controller(action, j == 0);
+      auto torque = controller(action, j == 0);
+      if (drive) {
+        actuation.measure(profile, [&] {
+          command.torque = values<7>(torque);
+          roboareal::actuate(m, d, pins, command, actions(i, 6));
+        });
+      }
       refresh = true;
       if (split_step)
         physics.measure(profile, after);
       else
         integrate();
     }
+    if (drive) finish(command.torque, command.fingers);
 #ifdef ROBOAREAL_WITH_OSC
     if (driver && ticks > 1) {
       auto vector = get_goal().cast<py::tuple>();
@@ -170,6 +190,7 @@ py::dict advance(py::object model, py::object data, Matrix rows, int ticks,
   forward.emit(result, rigid ? "rigid_begin" : split_step ? "step1" : "forward");
   physics.emit(result, rigid ? "rigid_end" : split_step ? "step2" : "physics");
   osc.emit(result, "controller");
+  actuation.emit(result, "actuation");
   return result;
 }
 }  // namespace
@@ -178,6 +199,7 @@ PYBIND11_MODULE(_chunk, module) {
   if (mj_version() != mjVERSION_HEADER) throw py::import_error("MuJoCo ABI version mismatch");
   module.attr("mujoco_version") = mj_version();
   module.attr("execution_api") = 2;
+  module.attr("has_actuation") = true;
 #ifdef ROBOAREAL_WITH_OSC
   module.attr("has_osc") = true;
 #else

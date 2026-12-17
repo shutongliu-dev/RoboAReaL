@@ -393,6 +393,8 @@ class ExecutionTests(unittest.TestCase):
                 self.assertTrue(Execution.parse(options["adapter_options"]["execution"]).profile)
                 self.assertEqual(Execution.parse(options["adapter_options"]["execution"]).bundle_reads,
                                  name == "bundled")
+                self.assertEqual(Execution.parse(options["adapter_options"]["execution"]).native_actuation,
+                                 name == "actuation")
                 validate_cache_options(options)
                 if "transition_cache_bytes" in options:
                     self.assertEqual(options["transition_cache_bytes"], 16 << 20)
@@ -412,6 +414,8 @@ class ExecutionTests(unittest.TestCase):
                 validate_cache_options(options)
         for opts in ({"backend": "wrong"}, {"unknown": False}, {"profile": 1}, {"engine_timers": True},
                      {"direct_controller": True}, {"backend": "lean", "disable_sensors": True},
+                     {"backend": "native", "native_actuation": True},
+                     {"backend": "lean", "native_actuation": True, "direct_controller": True},
                      {"backend": "lean", "direct_controller": True, "coalesce_forward": True},
                      {"backend": "native_osc", "direct_controller": True}, {"backend": "native", "split_step": True},
                      {"backend": "native", "rigid_pipeline": True}):

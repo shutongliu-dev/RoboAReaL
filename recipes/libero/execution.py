@@ -20,6 +20,7 @@ class Execution:
     cache_render: bool = False
     bundle_reads: bool = False
     direct_controller: bool = False
+    native_actuation: bool = False
     compact_kinematics: bool = False
     disable_sensors: bool = False
     disable_energy: bool = False
@@ -43,6 +44,8 @@ class Execution:
             raise ValueError("Keep reference physics unchanged or choose an optimized backend")
         if (self.disable_sensors or self.backend == "native_osc") and not self.direct_controller:
             raise ValueError("Skipping Panda force sensors or using native OSC requires direct_controller=true")
+        if self.native_actuation and (self.backend != "native" or not self.direct_controller):
+            raise ValueError("Native actuation requires the native backend and direct_controller=true")
         if (self.coalesce_forward or self.compact_kinematics) and not self.direct_controller:
             raise ValueError("Forward coalescing and compact kinematics require direct_controller=true")
         if self.split_step and (not self.compact_kinematics or self.coalesce_forward):
@@ -71,6 +74,7 @@ class Execution:
                     disable_sensors=self.disable_sensors, disable_energy=self.disable_energy,
                     coalesce_forward=self.coalesce_forward, compact_kinematics=self.compact_kinematics,
                     split_step=self.split_step, rigid_pipeline=self.rigid_pipeline, version=1,
+                    **({"native_actuation": True} if self.native_actuation else {}),
                     **({"strip_visual_assets": True} if self.strip_visual_assets else {}))
 
 
@@ -201,17 +205,20 @@ class Executor:
         if first:
             robot.controller.set_goal(action[:6])
         torque = robot.controller.run_controller()
+        if self.config.native_actuation:
+            # The chunk driver applies these exact torques and integrates the
+            # fingers now, before the constraint solve on this same tick.
+            return torque
         robot.torques = self.np.clip(torque, *robot.torque_limits)
         robot.grip_action(gripper=robot.gripper, gripper_action=action[6:])
         self.sim.data.ctrl[robot._ref_joint_actuator_indexes] = robot.torques
 
     def controller(self, action, first):
         if not self.config.direct_controller:
-            self.env._pre_action(action, first)
-        elif self.config.profile:
-            self.meter.call("controller", self._direct, action, first)
-        else:
-            self._direct(action, first)
+            return self.env._pre_action(action, first)
+        if self.config.profile:
+            return self.meter.call("controller", self._direct, action, first)
+        return self._direct(action, first)
 
     def begin(self):
         if self.env.done:

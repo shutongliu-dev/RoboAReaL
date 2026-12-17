@@ -85,6 +85,8 @@ def invoke(adapter, worker, task, folder, owner, resets, reuse, layout, reset_im
                       shared_images=sum(e["images_reused"] for e in events),
                       shared_terminal=sum(e["reused"] and e["terminal"] for e in events),
                       shared_segments=sum(e.get("reused_segments", 0) for e in events),
+                      cross_view_hits=sum(e.get("cross_view_hits", 0) for e in events),
+                      camera_fills=sum(e.get("camera_fills", 0) for e in events),
                       shared_reset_images=int(reset.get("images_reused", False)),
                       reset_controls=ep.metrics["initial_steps"] if reset["source"] in ("miss", "replay") else 0)
         return row, counts
@@ -121,7 +123,8 @@ def run(args):
         for task in group["episodes"]:
             programs(task, args.layout)
     execution = Execution.parse(args.execution)
-    transition = dict(segment_controls=args.segment_controls, terminal=args.terminal, images=args.images)
+    transition = dict(segment_controls=args.segment_controls, terminal=args.terminal, images=args.images,
+                      share_views=args.share_views)
     if any(transition.values()) and not args.transition_bytes:
         raise ValueError("Provision a positive --transition-bytes for transition reuse")
     resets = PrefixCache(args.reset_bytes)
@@ -232,6 +235,7 @@ def main():
     parser.add_argument("--transition-bytes", type=int, default=0)
     parser.add_argument("--terminal", action="store_true")
     parser.add_argument("--images", action="store_true")
+    parser.add_argument("--share-views", action="store_true", help="Reuse physics between state and camera requests")
     parser.add_argument("--segment-controls", type=int, default=0)
     parser.add_argument("--render-workers", type=int, default=0)
     parser.add_argument("--render-batch", type=int, default=4)

@@ -37,7 +37,8 @@ class Grid:
     capabilities = CapabilityOffer(2, {"snapshot", "restore", "migrate", "controller_state", "rng", "pending_ops"},
                                    metadata=dict(isolated_replay=True, deterministic_transitions=True,
                                                  control_chunks_v1=True, max_controls=8, control_width=1,
-                                                 control_bound=10, terminal_restore=True, deterministic_images=True))
+                                                 control_bound=10, terminal_restore=True, deterministic_images=True,
+                                                 state_projection_v1=True))
 
     def __init__(self):
         self.moves = self.installs = self.frames = 0
@@ -109,6 +110,71 @@ def command(*deltas, view="full"):
 class ControlTests(unittest.TestCase):
     def setUp(self):
         self.cache = TransitionCache(1 << 16, options=dict(segment_controls=2, images=True, terminal=True))
+
+    def test_late_camera_requests_share_one_render_without_redoing_physics(self):
+        cache = TransitionCache(1 << 16, options=dict(images=True, share_views=True))
+        first = Grid()
+        state, origin = cache.step(first, command(2, 3, view="state"))
+        self.assertNotIn("images", state)
+        self.assertEqual(first.frames, 0)
+        peers = [Grid() for _ in range(6)]
+        barrier = threading.Barrier(len(peers))
+
+        def read(world):
+            barrier.wait(timeout=5)
+            return cache.step(world, [[2], [3]])
+
+        with ThreadPoolExecutor(max_workers=len(peers)) as pool:
+            results = list(pool.map(read, peers))
+        for obs, receipt in results:
+            self.assertEqual(obs, dict(state, images={"camera": [5]}))
+            self.assertEqual(receipt["cross_view_hits"], 1)
+            self.assertEqual(receipt["key"], origin["key"])
+            self.assertEqual(receipt["reused_controls"], 2)
+        self.assertEqual(sum(world.moves for world in peers), 0)
+        self.assertEqual(sum(world.frames for world in peers), 1)
+        self.assertEqual(sum(r["images_reused"] for _, r in results), 5)
+        self.assertEqual(sum(r["camera_fills"] for _, r in results), 1)
+        self.assertEqual(cache.entries.stats()["misses"], 2)
+        results[0][0]["images"]["camera"].clear()
+        self.assertEqual(cache.step(Grid(), command(2, 3))[0]["images"]["camera"], [5])
+
+    def test_visible_to_hidden_shares_the_checkpoint_but_keeps_terminal_cameras(self):
+        cache = TransitionCache(1 << 16, options=dict(images=True, share_views=True, terminal=True))
+        full, _ = cache.step(Grid(), command(2))
+        hidden = Grid()
+        state, receipt = cache.step(hidden, command(2, view="state"))
+        self.assertEqual(state, {k: v for k, v in full.items() if k != "images"})
+        self.assertTrue(receipt["reused"])
+        self.assertFalse(receipt["images_reused"])
+        self.assertEqual((hidden.moves, hidden.frames), (0, 0))
+        final, _ = cache.step(Grid(), command(10))
+        repeated, receipt = cache.step(Grid(), command(10, view="state"))
+        self.assertEqual(final, repeated)
+        self.assertIn("images", repeated)
+        self.assertTrue(receipt["terminal"] and receipt["images_reused"])
+        inside = Grid()
+        _, receipt = cache.step(inside, command(2, view="progress"))
+        self.assertFalse(receipt["reused"])
+        self.assertTrue(inside.partial)
+
+    def test_late_render_checks_state_and_never_publishes_failed_images(self):
+        cache = TransitionCache(1 << 16, options=dict(images=True, share_views=True))
+        cache.step(Grid(), command(3, view="state"))
+        before = cache.entries.stats()["bytes"]
+        peer = Grid()
+        peer.observe = lambda: dict(peer.observe_view("full"), x=-1)
+        with self.assertRaisesRegex(ValueError, "diverged"):
+            cache.step(peer, command(3))
+        self.assertEqual(cache.entries.stats()["bytes"], before)
+        obs, receipt = cache.step(Grid(), command(3))
+        self.assertEqual(obs["x"], 3)
+        self.assertEqual(receipt["camera_fills"], 1)
+        meta = dict(peer.capabilities.metadata)
+        del meta["state_projection_v1"]
+        peer.capabilities = replace(peer.capabilities, metadata=meta)
+        with self.assertRaisesRegex(CapabilityError, "state_projection_v1"):
+            cache.step(peer, command(3))
 
     def test_common_prefix_diverging_suffix_and_exact_hits(self):
         first, second, exact = Grid(), Grid(), Grid()
@@ -303,6 +369,8 @@ class ExecutionTests(unittest.TestCase):
                 validate_cache_options(options)
                 if "transition_cache_bytes" in options:
                     self.assertEqual(options["transition_cache_bytes"], 16 << 20)
+                self.assertEqual(options.get("transition_options", {}).get("share_views", False),
+                                 name == "projected")
         self.assertNotIn("transition_cache_bytes", jobs["physics"]["options"])
         self.assertNotIn("execution", job_templates()["reference"]["options"]["adapter_options"])
         sample = dict(seconds=3, episodes=3, group_seconds=[3], totals={"executed_controls": 4})
@@ -323,6 +391,7 @@ class ExecutionTests(unittest.TestCase):
             with self.subTest(opts=opts), self.assertRaises(ValueError):
                 Execution.parse(opts)
         for opts in (dict(terminal=1), dict(images="no"), dict(segment_controls=True), dict(segment_controls=-1),
+                     dict(share_views=True), dict(share_views=1, images=True),
                      dict(extra=2)):
             with self.assertRaises(ValueError):
                 TransitionOptions.parse(opts)

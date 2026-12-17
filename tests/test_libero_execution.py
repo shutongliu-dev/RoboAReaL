@@ -106,6 +106,19 @@ class LiberoExecutionTests(unittest.TestCase):
             # Both reads before the first motion use the ordinary reset state.
             self.assertEqual(worker.metrics.profile()["snapshot"]["calls"], 2)
             self.assertNotIn("observe_view", worker.metrics.profile())
+            # The same command can end a program or precede a second tool call.
+            shared = TransitionCache(1 << 20, options=dict(share_views=True, images=True))
+            worker.restore(initial)
+            hidden, _ = shared.step(worker, control_chunk(self.prefix, view="state"))
+            self.assertEqual(hidden, {k: v for k, v in contact.items() if k != "images"})
+            for expected_fills in (1, 0):
+                worker.restore(initial)
+                visible, receipt = shared.step(worker, self.prefix)
+                self.assertEqual(visible, contact)
+                self.assertEqual(receipt["camera_fills"], expected_fills)
+                self.assertEqual(receipt["reused_controls"], len(self.prefix))
+                self.assertEqual(digest(worker.snapshot()["physical"]), digest(mid))
+            self.assertEqual(worker.metrics.simulation_profile()["observe"]["counts"]["render_calls"], 2)
         worker.restore(state)
         cache.step(worker, self.suffix)
         with self.assertRaisesRegex(RuntimeError, "live decision"):

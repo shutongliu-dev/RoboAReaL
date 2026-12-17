@@ -245,7 +245,7 @@ def environment(slot, gpu, *, task=SPATIAL[0], size=224, execution=None, role="l
         capabilities = CapabilityOffer(2, frozenset({
             "snapshot", "restore", "fork", "rng", "controller_state", "pending_ops", "migrate", "serialize",
         }), metadata={"strategy": "integration", "isolated_replay": True, "deterministic_transitions": True,
-                      "control_chunks_v1": True, "max_controls": 100, "control_width": 7,
+                      "control_chunks_v1": True, "state_projection_v1": True, "max_controls": 100, "control_width": 7,
                       "control_bound": 1, "terminal_restore": True,
                       "bundled_reads": config.bundle_reads and role != "renderer",
                       "deterministic_images": role != "physics", "render_batch": role == "renderer"})

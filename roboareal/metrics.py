@@ -167,7 +167,8 @@ def evidence(root):
                     transitions["partial_chunks"] += int(0 < transition["reused_controls"] < transition["controls"])
                     transitions["reused_terminal_chunks"] += int(reused and transition["terminal"])
                     transitions["reused_camera_sets"] += int(transition.get("images_reused", False))
-                    for key in ("segments", "reused_segments", "shared_segments_inflight"):
+                    for key in ("segments", "reused_segments", "shared_segments_inflight",
+                                "cross_view_hits", "camera_fills"):
                         transitions[key] += transition.get(key, 0)
             for name, samples in components.items():
                 if name in ep:

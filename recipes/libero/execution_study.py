@@ -17,7 +17,7 @@ from .execution_bench import run
 
 ROOT = Path(__file__).resolve().parents[2]
 CHOICES = ROOT / "docs/evidence/2026-12-15/bench/transition65/choices.json"
-ARMS = ("reference", "whole", "physics", "views", "reuse", "combined", "python", "scheduled", "bundled")
+ARMS = ("reference", "whole", "physics", "views", "reuse", "combined", "python", "scheduled", "bundled", "projected")
 
 
 def job_templates(profile=False):
@@ -33,10 +33,10 @@ def job_templates(profile=False):
         execution = Execution()
         if arm == "whole":
             options["transition_cache_bytes"] = 16 << 20
-        if arm in ("reuse", "combined", "python", "scheduled", "bundled"):
+        if arm in ("reuse", "combined", "python", "scheduled", "bundled", "projected"):
             for key in ("reset_cache_images", "transition_cache_bytes", "transition_options"):
                 options[key] = deepcopy(optimized["options"][key])
-        if arm in ("combined", "scheduled", "bundled"):
+        if arm in ("combined", "scheduled", "bundled", "projected"):
             execution = fast
         elif arm == "physics":
             execution = replace(fast, lazy_render=False, cache_render=False)
@@ -50,6 +50,8 @@ def job_templates(profile=False):
             adapter["render_service"] = {"max_batch": 4, "window_ms": 1, "cache_bytes": 0}
         if arm == "bundled":
             execution = replace(execution, bundle_reads=True)
+        if arm == "projected":
+            options["transition_options"]["share_views"] = True
         if profile or execution.backend != "reference" or arm == "views":
             adapter["execution"] = asdict(replace(execution, profile=profile))
         validate_cache_options(options)
@@ -69,7 +71,8 @@ def replay_args(args, job, output, reference):
         execution=adapter.get("execution", {}), reference=reference,
         reset_bytes=options["reset_cache_bytes"], reset_images=options.get("reset_cache_images", False),
         transition_bytes=options.get("transition_cache_bytes", 0), terminal=transition.get("terminal", False),
-        images=transition.get("images", False), segment_controls=transition.get("segment_controls", 0),
+        images=transition.get("images", False), share_views=transition.get("share_views", False),
+        segment_controls=transition.get("segment_controls", 0),
         render_workers=options.get("resources", {}).get("render", 0),
         render_batch=render.get("max_batch", 4), render_bytes=render.get("cache_bytes", 0))
 

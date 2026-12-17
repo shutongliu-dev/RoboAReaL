@@ -1,9 +1,9 @@
 """Compare complete contact trajectories after losing a simulator's step reply."""
 import argparse
-from contextlib import ExitStack
-from pathlib import Path
 import sys
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
 from roboareal.backends.continuation import Recovery, SimulatorContinuation
 from roboareal.backends.publication import store_json

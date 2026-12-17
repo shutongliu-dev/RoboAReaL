@@ -1,13 +1,13 @@
 """The trainer never imports the simulator project, including during failover."""
 
-from importlib.util import find_spec
 import io
 import os
-from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from importlib.util import find_spec
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from roboareal import RoboAReaL
@@ -16,7 +16,6 @@ from roboareal.backends.environment import EnvironmentWorker, WorkerTarget, serv
 from roboareal.backends.wire import lines, requests
 from roboareal.rollout.command import CommandAgent
 from roboareal.rollout.external import _Slot
-
 
 # This project exists only on the child import path.
 PROJECT = """

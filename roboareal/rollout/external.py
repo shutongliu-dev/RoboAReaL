@@ -3,21 +3,22 @@
 The user adapter supplies task data, an optional environment, tool handlers,
 an agent launch spec and a reward. No decisions or tool semantics live here.
 """
+
 from __future__ import annotations
 
 import asyncio
+import json
+import secrets
+import time
 from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field
 from importlib import import_module
-import json
 from pathlib import Path
-import secrets
-import time
 from typing import Any
 
-from roboareal.backends.publication import store_json
 from roboareal.backends.continuation import Recovery, SimulatorContinuation
+from roboareal.backends.publication import store_json
 from roboareal.backends.scene_pool import ScenePool
 from roboareal.blackbox import run_external_agent
 from roboareal.inference.episodes import episode_from_calls, scoped_capture, trace_index
@@ -25,6 +26,7 @@ from roboareal.resource_http import serve_gateway
 from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
 from roboareal.transitions import TransitionCache, TransitionOptions
+
 from .reset import ResetPrefetch, prepare_environment
 from .workspace import agent_workspace
 
@@ -32,6 +34,7 @@ from .workspace import agent_workspace
 @dataclass
 class Episode:
     """Per-sample state supplied to the adapter. Never shared between agents."""
+
     directory: Path
     session_id: str
     task: dict
@@ -91,10 +94,12 @@ class _Slot:
     def prepare(self):
         if self.env is None and hasattr(self.backend.adapter, "environment"):
             project = self.backend.adapter
+
             def launch(generation):
                 if generation and hasattr(project, "replacement_environment"):
                     return project.replacement_environment(self.index, self.gpu, generation)
                 return project.environment(self.index, self.gpu)
+
             config = self.backend.recovery
             self.env = SimulatorContinuation(launch, config) if config else launch(0)
 
@@ -141,29 +146,7 @@ class ExternalRollouts:
             raise ValueError("Require positive workers_per_gpu and concurrent_groups")
         self.workers = len(args.render_gpus) * replicas
         self.reuse = opts.get("persistent", True)
-        self.reset_cache = PrefixCache(opts.get("reset_cache_bytes", 0))
-        self.reset_images = opts.get("reset_cache_images", False)
-        self.transition_cache = None
-        if "transition_cache_bytes" in opts:
-            cache = TransitionCache(opts["transition_cache_bytes"], timeout=args.episode_timeout,
-                                    options=opts.get("transition_options"))
-            if cache.entries.budget:
-                if not callable(getattr(self.adapter, "environment", None)):
-                    raise ValueError("Transition reuse requires a managed environment")
-                self.transition_cache = cache
-        self.reset_plan = getattr(self.adapter, "reset_plan", None)
-        if self.reset_cache.budget and (not self.reset_plan or not hasattr(self.adapter, "environment")):
-            raise ValueError("reset_cache_bytes requires an adapter with environment() and reset_plan()")
-        self.prefetch = None
-        self.prefetch_distance = opts.get("reset_prefetch_distance", self.concurrency)
-        if type(self.prefetch_distance) is not int or self.prefetch_distance < 1:
-            raise ValueError("reset_prefetch_distance must be a positive integer")
-        if "reset_prefetch_gpu" in opts:
-            device = opts["reset_prefetch_gpu"]
-            if type(device) is not int or device < 0 or not callable(getattr(self.adapter, "preview_reset", None)):
-                raise ValueError("Provide a reset_prefetch_gpu index and a pure preview_reset(group) hook")
-            self.prefetch = ResetPrefetch(lambda: self.adapter.environment(self.workers, device), self.reset_cache,
-                                          images=self.reset_images)
+        self._configure_reuse(opts)
         self.slots = ScenePool(args.render_gpus * replicas, lambda i, gpu: _Slot(i, gpu, self))
         args.external_capture = args.scoped_capture = True
         args.chat_options = list(opts.get("chat_options", []))
@@ -176,26 +159,60 @@ class ExternalRollouts:
                 bind(self.resources)
             self.service_gpus = tuple(map(int, getattr(self.adapter, "service_gpus", ())))
         except BaseException:
-            self.resources.close()
-            if self.prefetch:
-                self.prefetch.close()
-            self.slots.close()
+            self._close_workers()
             raise
+
+    def _configure_reuse(self, opts):
+        """Allocate shared state only for adapters that own a simulator."""
+        has_world = callable(getattr(self.adapter, "environment", None))
+        self.reset_plan = getattr(self.adapter, "reset_plan", None)
+        self.reset_cache = PrefixCache(opts.get("reset_cache_bytes", 0))
+        self.reset_images = opts.get("reset_cache_images", False)
+        if self.reset_cache.budget and (not callable(self.reset_plan) or not has_world):
+            raise ValueError("reset_cache_bytes requires an adapter with environment() and reset_plan()")
+
+        self.transition_cache = None
+        if budget := opts.get("transition_cache_bytes"):
+            if not has_world:
+                raise ValueError("Transition reuse requires a managed environment")
+            self.transition_cache = TransitionCache(
+                budget, timeout=self.args.episode_timeout, options=opts.get("transition_options")
+            )
+
+        self.prefetch = None
+        self.prefetch_distance = opts.get("reset_prefetch_distance", self.concurrency)
+        if type(self.prefetch_distance) is not int or self.prefetch_distance < 1:
+            raise ValueError("reset_prefetch_distance must be a positive integer")
+        if "reset_prefetch_gpu" in opts:
+            device = opts["reset_prefetch_gpu"]
+            if (
+                type(device) is not int
+                or device < 0
+                or not callable(getattr(self.adapter, "preview_reset", None))
+            ):
+                raise ValueError("Provide a reset_prefetch_gpu index and a pure preview_reset(group) hook")
+            self.prefetch = ResetPrefetch(
+                lambda: self.adapter.environment(self.workers, device),
+                self.reset_cache,
+                images=self.reset_images,
+            )
+
+    def _close_workers(self):
+        """Drain the producer and simulators before closing shared services."""
+        with ExitStack() as stack:
+            stack.callback(self.resources.close)
+            stack.callback(self.slots.close)
+            return self.prefetch.close() if self.prefetch else None
 
     def connect_engine(self, engine, stack, image_token_id):
         if engine.config.backend.startswith("sglang:"):
             from roboareal.inference.areal_proxy import serve_proxy
+
             self.proxy = stack.enter_context(serve_proxy(engine))
             self.image_token_id = image_token_id
 
     def close(self):
-        prep = None
-        try:
-            if self.prefetch:
-                prep = self.prefetch.close()
-            self.slots.close()
-        finally:
-            self.resources.close()
+        prep = self._close_workers()
         profile = self.scheduler.profile()
         profile["scene_pool"] = self.slots.profile()
         worker_metrics = getattr(self.adapter, "worker_metrics", None)
@@ -226,14 +243,25 @@ class ExternalRollouts:
         if spec.timeout_s <= 0:
             raise ValueError("Require a positive agent timeout")
         gateway = episode.gateway
-        negotiated = gateway.negotiate(spec.capabilities, environment_session=episode.environment_id,
-                                       requested_level=1 if gateway.tools.tools else 0)
+        negotiated = gateway.negotiate(
+            spec.capabilities,
+            environment_session=episode.environment_id,
+            requested_level=1 if gateway.tools.tools else 0,
+        )
         run = run_external_agent(
-            spec, gateway_url=endpoints.gateway_url, model_url=endpoints.model_url,
-            model_name=endpoints.model_name, session_id=episode.session_id, task=episode.task,
-            output_dir=episode.directory / "agent", capabilities=negotiated.to_dict(),
-            extra_env={"OPENAI_API_KEY": endpoints.client_key, "ANTHROPIC_API_KEY": endpoints.client_key,
-                       "ROBOAREAL_GATEWAY_TOKEN": endpoints.gateway_key},
+            spec,
+            gateway_url=endpoints.gateway_url,
+            model_url=endpoints.model_url,
+            model_name=endpoints.model_name,
+            session_id=episode.session_id,
+            task=episode.task,
+            output_dir=episode.directory / "agent",
+            capabilities=negotiated.to_dict(),
+            extra_env={
+                "OPENAI_API_KEY": endpoints.client_key,
+                "ANTHROPIC_API_KEY": endpoints.client_key,
+                "ROBOAREAL_GATEWAY_TOKEN": endpoints.gateway_key,
+            },
         )
         store_json(episode.directory / "process.json", run.to_dict())
         truncated = getattr(self.adapter, "truncated", None)
@@ -241,6 +269,47 @@ class ExternalRollouts:
             raise OSError(f"Agent did not finish cleanly, see {run.stderr_path}")
         episode.metrics["truncated"] = bool(run.exit_code)
         return run, negotiated.level
+
+    def _attach_environment(self, episode, env, stack):
+        """Open a private session on the leased world before any policy tool can run."""
+        gateway, sid, task = episode.gateway, episode.session_id, episode.task
+        if isinstance(env, SimulatorContinuation):
+
+            def receipt(record):
+                episode.metrics.setdefault("continuations", []).append(record)
+                gateway.trace.append("environment.continuation", session_id=sid, event=record)
+
+            stack.enter_context(env.events(receipt))
+        gateway.environments.register("env", lambda: env, borrowed=True)
+        episode.environment_id, episode.observation = gateway.open_environment(
+            "env", "external", seed=None if self.reset_plan else task["seed"], options=task, parent_agent=sid
+        )
+        if self.reset_plan:
+            prepare_environment(
+                episode,
+                self.reset_plan(task),
+                self.reset_cache,
+                timeout=self.args.episode_timeout,
+                images=self.reset_images,
+            )
+        if self.transition_cache:
+            gateway.environments.share_transitions(episode.environment_id, self.transition_cache)
+
+    def _run_and_score(self, episode, endpoints):
+        gateway, sid = episode.gateway, episode.session_id
+        process, level = self._run(episode, endpoints)
+        episode.finish()
+        events = gateway.trajectory(sid)["events"]
+        tools = [e for e in events if e["kind"] == "tool.call"]
+        if any(not e["ok"] for e in tools):
+            raise OSError(f"Tool execution error, see {episode.directory}")
+        score = self.adapter.reward(episode, process)
+        if score is not None:
+            gateway.reward(sid, score)
+        outcome = gateway.finalize_session(sid)
+        if not outcome["rewards"]:
+            raise ValueError("The adapter did not provide a reward")
+        return dict(process=process, level=level, events=events, tools=tools, reward=outcome["reward"])
 
     def _sample(self, task, binding, location):
         started = time.time_ns()
@@ -256,77 +325,83 @@ class ExternalRollouts:
             gateway.share_scheduler(self.resources)
             gateway.open_agent_session("external", session_id=sid, policy=binding)
             episode = Episode(folder, sid, task, gateway)
-            episode._workspace = stack.enter_context(agent_workspace(
-                getattr(self.args, "evaluation_workspace", None), folder, task))
+            episode._workspace = stack.enter_context(
+                agent_workspace(getattr(self.args, "evaluation_workspace", None), folder, task)
+            )
             stack.enter_context(episode._cleanup)
             if slot.env is not None:
-                if isinstance(slot.env, SimulatorContinuation):
-                    def receipt(record):
-                        episode.metrics.setdefault("continuations", []).append(record)
-                        gateway.trace.append("environment.continuation", session_id=sid, event=record)
-                    stack.enter_context(slot.env.events(receipt))
-                gateway.environments.register("env", lambda: slot.env, borrowed=True)
-                episode.environment_id, episode.observation = gateway.open_environment(
-                    "env", "external", seed=None if self.reset_plan else task["seed"], options=task, parent_agent=sid)
-                if self.reset_plan:
-                    prepare_environment(episode, self.reset_plan(task), self.reset_cache,
-                                        timeout=self.args.episode_timeout, images=self.reset_images)
-                if self.transition_cache:
-                    gateway.environments.share_transitions(episode.environment_id, self.transition_cache)
+                self._attach_environment(episode, slot.env, stack)
             self.adapter.setup(episode)
             ready = time.time_ns()
             key = secrets.token_urlsafe(24)
+
             def invoke(model_url, client_key):
                 endpoints = Endpoints(model_url, binding["alias"], url, client_key, key)
-                process, level = self._run(episode, endpoints)
-                episode.finish()
-                events = gateway.trajectory(sid)["events"]
-                tools = [e for e in events if e["kind"] == "tool.call"]
-                if any(not e["ok"] for e in tools):
-                    raise OSError(f"Tool execution error, see {folder}")
-                score = self.adapter.reward(episode, process)
-                if score is not None:
-                    gateway.reward(sid, score)
-                outcome = gateway.finalize_session(sid)
-                if not outcome["rewards"]:
-                    raise ValueError("The adapter did not provide a reward")
-                return dict(process=process, level=level, events=events, tools=tools, reward=outcome["reward"])
+                return self._run_and_score(episode, endpoints)
 
-            with (serve_gateway(gateway, api_key=key, default_session_id=sid, tools_only=True) as (_, url),
-                  self.args.router.lease(binding["alias"], binding["weight_sha256"]) as port):
+            with (
+                serve_gateway(gateway, api_key=key, default_session_id=sid, tools_only=True) as (_, url),
+                self.args.router.lease(binding["alias"], binding["weight_sha256"]) as port,
+            ):
                 if self.proxy is not None:
-                    outcome, digest, calls = self.proxy.collect(invoke, binding, sid, self.traces, self.image_token_id)
+                    outcome, digest, calls = self.proxy.collect(
+                        invoke, binding, sid, self.traces, self.image_token_id
+                    )
                 else:
                     plan = getattr(self.args, "evaluation_sampling", None)
                     key_for_case = None
                     if plan is not None:
                         from roboareal.inference.draws import case_key
+
                         key_for_case = case_key(plan, task)
-                    with scoped_capture(self.traces, binding["alias"], draw_key=key_for_case) as (secret, digest):
+                    with scoped_capture(self.traces, binding["alias"], draw_key=key_for_case) as (
+                        secret,
+                        digest,
+                    ):
                         outcome = invoke(f"http://127.0.0.1:{port}/v1", secret)
                     calls = trace_index(self.traces, {digest})
                     if key_for_case is not None:
                         from roboareal.inference.draws import audit
+
                         calls = list(calls)
-                        episode.metrics["sampling"] = audit(calls, key_for_case, self.traces / "sessions" / digest)
+                        episode.metrics["sampling"] = audit(
+                            calls, key_for_case, self.traces / "sessions" / digest
+                        )
             process, level = outcome["process"], outcome["level"]
             events, tools = outcome["events"], outcome["tools"]
             row = episode_from_calls(
-                calls, binding=binding, session_digest=digest,
-                identity=sid, case=json.dumps(task, sort_keys=True, allow_nan=False),
-                reward=outcome["reward"], start_ns=process.started_ns, end_ns=process.ended_ns,
+                calls,
+                binding=binding,
+                session_digest=digest,
+                identity=sid,
+                case=json.dumps(task, sort_keys=True, allow_nan=False),
+                reward=outcome["reward"],
+                start_ns=process.started_ns,
+                end_ns=process.ended_ns,
                 terminal_ns=episode.terminal_ns,
             )
             if self.transition_cache:
-                episode.metrics["transitions"] = [e["transition"] for e in events
-                                                  if e["kind"] == "environment.step" and e.get("transition")]
-            row.update(setup_started_ns=started, leased_ns=leased, ready_ns=ready,
-                       agent=process.name, level=level, metrics=episode.metrics, slot=slot.index,
-                       worker_reused=slot.uses > 0, tool_calls=[e["tool"] for e in tools],
-                       wall_seconds=(time.time_ns() - started) / 1e9, setup_seconds=(ready - started) / 1e9,
-                       simulator_seconds=sum(e["ended_ns"] - e["started_ns"] for e in events
-                                             if e["kind"] == "environment.step") / 1e9,
-                       agent_seconds=process.seconds)
+                episode.metrics["transitions"] = [
+                    e["transition"] for e in events if e["kind"] == "environment.step" and e.get("transition")
+                ]
+            row.update(
+                setup_started_ns=started,
+                leased_ns=leased,
+                ready_ns=ready,
+                agent=process.name,
+                level=level,
+                metrics=episode.metrics,
+                slot=slot.index,
+                worker_reused=slot.uses > 0,
+                tool_calls=[e["tool"] for e in tools],
+                wall_seconds=(time.time_ns() - started) / 1e9,
+                setup_seconds=(ready - started) / 1e9,
+                simulator_seconds=sum(
+                    e["ended_ns"] - e["started_ns"] for e in events if e["kind"] == "environment.step"
+                )
+                / 1e9,
+                agent_seconds=process.seconds,
+            )
             slot.uses += 1
             store_json(folder / "episode.json", row, immutable=True)
             return row
@@ -343,9 +418,13 @@ class ExternalRollouts:
             self.prefetch.submit(self.adapter.preview_reset, preview)
         loop = asyncio.get_running_loop()
         self.slots.request(self.args.group_size, more=False)
-        results = await asyncio.gather(*(loop.run_in_executor(
-            pool, self._sample, deepcopy(task), binding, output) for _ in range(self.args.group_size)),
-            return_exceptions=True)
+        results = await asyncio.gather(
+            *(
+                loop.run_in_executor(pool, self._sample, deepcopy(task), binding, output)
+                for _ in range(self.args.group_size)
+            ),
+            return_exceptions=True,
+        )
         # Wait for every agent to release its simulator before retrying a failed group.
         for result in results:
             if isinstance(result, BaseException):

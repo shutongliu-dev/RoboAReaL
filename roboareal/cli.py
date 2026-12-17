@@ -4,9 +4,9 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 
 def _expand(value):
@@ -52,8 +52,8 @@ def _devices(values, name):
 
 def job_args(job, *, resume=False):
     """Translate declarative jobs through the same parser as the legacy launch scripts."""
-    from .trainer.__main__ import parse_args
     from .rollout.command import adapt_job
+    from .trainer.__main__ import parse_args
 
     job = adapt_job(job)
     required = {"model", "output", "actor_gpus", "inference_gpus", "render_gpus", "rollout"}

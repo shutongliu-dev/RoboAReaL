@@ -1,7 +1,7 @@
 import json
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 
 from roboareal.backends.journal import RunJournal
 from roboareal.backends.publication import binding_path, make_binding, store_json

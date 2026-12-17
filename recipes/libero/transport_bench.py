@@ -1,13 +1,14 @@
 """Pair JSON and MessagePack on one renderer, then migrate to a second process."""
 
 import argparse
+import sys
 from contextlib import ExitStack
 from pathlib import Path
-import sys
 
 from roboareal.backends.environment import EnvironmentWorker, WorkerTarget
 from roboareal.backends.publication import store_json
 from roboareal.states import digest
+
 from .demonstrations import read_demo
 from .fault_bench import execute
 from .worker import SPATIAL

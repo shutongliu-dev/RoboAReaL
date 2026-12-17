@@ -1,11 +1,14 @@
 """Control boundaries, physical reuse, continuation recovery and timing."""
 
+import json
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from roboareal.backends.continuation import Recovery, SimulatorContinuation
@@ -13,7 +16,7 @@ from roboareal.backends.environment import WorkerMetrics
 from roboareal.capabilities import CapabilityError, CapabilityOffer
 from roboareal.resource_plane import ResourceGateway
 from roboareal.reuse import PrefixCache
-from roboareal.rollout.external import Episode
+from roboareal.rollout.external import Episode, ExternalRollouts
 from roboareal.rollout.reset import ResetPlan, ResetPrefetch, prepare_environment
 from roboareal.simulation.controls import (
     RESET_VIEW,
@@ -333,6 +336,73 @@ class ControlTests(unittest.TestCase):
                 list(split_controls(command(1), stride))
         with self.assertRaises(ValueError):
             requested_view(dict(command(1), unknown=True))
+
+
+class GridAdapter:
+    def __init__(self, args, options):
+        self.worker_metrics = WorkerMetrics()
+
+    def environment(self, slot, gpu):
+        return Grid()
+
+    def reset_plan(self, task):
+        return ResetPlan("test", task["seed"], options={RESET_VIEW: "state"})
+
+
+class ManagedSimulationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        options = dict(
+            adapter=f"{__name__}:GridAdapter",
+            reset_cache_bytes=1 << 16,
+            reset_cache_images=True,
+            transition_cache_bytes=1 << 16,
+            transition_options=dict(images=True, terminal=True),
+            simulator_recovery=dict(interval=2),
+        )
+        args = SimpleNamespace(render_gpus=[0], output=self.root, backend_options=options, episode_timeout=2)
+        self.backend = ExternalRollouts(args, None, self.root)
+
+    def test_two_independent_sessions_can_share_a_terminal_transition(self):
+        backend = self.backend
+        try:
+            backend.slots.request(2, more=False)
+            for index in range(2):
+                with backend.slots.lease() as slot, ExitStack() as stack:
+                    folder = self.root / str(index)
+                    gateway = ResourceGateway(folder)
+                    stack.callback(gateway.close)
+                    gateway.share_scheduler(backend.resources)
+                    gateway.open_agent_session("external", session_id="agent")
+                    episode = Episode(folder, "agent", dict(seed=9), gateway)
+                    backend._attach_environment(episode, slot.env, stack)
+                    self.assertEqual(episode.observation["images"], {"camera": [9]})
+                    self.assertTrue(episode.step(command(1))["terminated"])
+                    self.assertEqual(slot.env.worker.moves, 1)
+                    self.assertFalse(slot.env.live)
+                    if index:
+                        self.assertTrue(episode.metrics["reset"]["images_reused"])
+        finally:
+            backend.close()
+        profile = json.loads((self.root / "resource-profile.json").read_bytes())
+        self.assertEqual(profile["reset_cache"]["hits"], 1)
+        self.assertEqual(profile["transition_cache"]["hits"], 1)
+
+    def test_a_prefetch_shutdown_error_still_releases_the_lease_pool_and_services(self):
+        backend = self.backend
+        backend.slots.request(1, more=False)
+        with backend.slots.lease() as slot:
+            world = slot.env.worker
+        released = []
+        backend.resources.on_close(lambda: released.append(world.closed))
+
+        def fail():
+            raise RuntimeError("prefetch shutdown failed")
+
+        backend.prefetch = SimpleNamespace(close=fail)
+        with self.assertRaisesRegex(RuntimeError, "prefetch shutdown failed"):
+            backend.close()
+        self.assertEqual(released, [True])
 
 
 class ProfilingTests(unittest.TestCase):

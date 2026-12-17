@@ -7,15 +7,15 @@ requirements and session/state handles; it never inspects tool semantics.
 """
 from __future__ import annotations
 
+import json
+import math
+import threading
+import time
 from collections import defaultdict
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
-import json
-import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import threading
-import time
 from urllib.request import Request, urlopen
 
 from .capabilities import CapabilityError, CapabilityOffer, negotiate_capabilities
@@ -412,6 +412,7 @@ class ResourceGateway:
         if self._scheduler is not None:
             raise ResourceError("Scheduler already attached")
         import asyncio
+
         from .scheduling import PhysicalAwareScheduler
         # Reject a bad resource configuration on the caller thread.
         scheduler = PhysicalAwareScheduler(capacity, max_queue=max_queue, max_inflight=max_inflight)

@@ -2,13 +2,16 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from itertools import islice
 
 from examples.blackbox_agent.libero_transfer import COMMANDS, TASK
+
+from .program_trace import recover_lengths
 
 EPISODE_FIELDS = frozenset({"agent", "seed", "offset", "actions", "success", "steps"})
 
 
-def choices(run):
+def choices(run, *, recover=False):
     """Export just the task and executed command sequence. Exclude prompts and traces."""
     for path in sorted((run / "groups").glob("*/rollouts.json")):
         group = json.loads(path.read_bytes())
@@ -28,6 +31,8 @@ def choices(run):
             )
             if "program_lengths" in metrics:
                 episode["program_lengths"] = metrics["program_lengths"]
+            elif recover:
+                episode["program_lengths"] = recover_lengths(path.parent, row)
             episodes.append(episode)
         yield dict(group=group["group"], episodes=episodes)
 
@@ -60,10 +65,13 @@ def programs(task, layout):
 
 def load_groups(source, *, limit=None, layout="singles"):
     """Validate the entire selected workload before launching any simulators."""
-    groups = list(choices(source)) if source.is_dir() else json.loads(source.read_bytes())
-    if not isinstance(groups, list):
-        raise ValueError("Expected a list of rollout groups")
-    groups = groups[:limit]
+    if source.is_dir():
+        groups = list(islice(choices(source, recover=layout == "recorded"), limit))
+    else:
+        groups = json.loads(source.read_bytes())
+        if not isinstance(groups, list):
+            raise ValueError("Expected a list of rollout groups")
+        groups = groups[:limit]
     if not groups:
         raise ValueError("Expected at least one nonempty group")
     width = None

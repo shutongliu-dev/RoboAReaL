@@ -22,7 +22,8 @@ from roboareal.states import digest
 from .clients import launch_tool_agent, truncated, validate_agent_result
 
 TASK = SPATIAL[0]
-COMMANDS = {"lift", "transfer", "lower", "release", "hold"}
+COMMAND_STEPS = {"lift": 18, "transfer": 28, "lower": 17, "release": 10, "hold": 5}
+COMMANDS = set(COMMAND_STEPS)
 SYSTEM = """Control a simulated Panda with the supplied robot tools only.
 Start with observe_robot. The views are the scene and the wrist camera.
 The arm is partway through a manipulation. Use live feedback to finish it.
@@ -56,12 +57,13 @@ def velocity_program(command, tcp, released):
     x, y, z = tcp
     # Fixed station on the public tabletop layout. The gripper holds the rim.
     # No per-episode object, goal or contact state is queried.
-    destination, steps = {
-        "lift": ((x, y, 1.08), 18),
-        "transfer": ((0.06, 0.237, z), 28),
-        "lower": ((x, y, 0.928), 17),
-        "release": ((x, y, z), 10),
-        "hold": ((x, y, z), 5),
+    steps = COMMAND_STEPS[command]
+    destination = {
+        "lift": (x, y, 1.08),
+        "transfer": (0.06, 0.237, z),
+        "lower": (x, y, 0.928),
+        "release": (x, y, z),
+        "hold": (x, y, z),
     }[command]
     delta = [
         max(-1.0, min(1.0, 3.7 * (target - pos) / (steps * 0.05)))

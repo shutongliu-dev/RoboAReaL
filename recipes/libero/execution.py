@@ -21,6 +21,7 @@ class Execution:
     bundle_reads: bool = False
     direct_controller: bool = False
     native_actuation: bool = False
+    fused_osc: bool = False
     compact_kinematics: bool = False
     disable_sensors: bool = False
     disable_energy: bool = False
@@ -56,6 +57,8 @@ class Execution:
             )
         if self.native_actuation and (self.backend != "native" or not self.direct_controller):
             raise ValueError("Native actuation requires the native backend and direct_controller=true")
+        if self.fused_osc and (self.backend not in ("lean", "native") or not self.compact_kinematics):
+            raise ValueError("Fused OSC requires lean or native execution with compact kinematics")
         if (self.coalesce_forward or self.compact_kinematics) and not self.direct_controller:
             raise ValueError("Forward coalescing and compact kinematics require direct_controller=true")
 
@@ -82,6 +85,10 @@ class Execution:
             raise ValueError("Provide a mapping of supported LIBERO execution options")
         return cls(**value)
 
+    def options(self):
+        """Keep disabled additions out of jobs sent to older, strict workers."""
+        return {key: value for key, value in asdict(self).items() if value is not False}
+
     @property
     def pipeline(self):
         if self.rigid_pipeline:
@@ -103,6 +110,7 @@ class Execution:
             rigid_pipeline=self.rigid_pipeline,
             version=1,
             **({"native_actuation": True} if self.native_actuation else {}),
+            **({"fused_osc": True} if self.fused_osc else {}),
             **({"strip_visual_assets": True} if self.strip_visual_assets else {}),
         )
 
@@ -168,6 +176,7 @@ class Executor:
             raise ValueError("The controller period must span a physics step")
         self.native = None
         self.kinematics = None
+        self.feedback = None
         self.timers = EngineTimers(mj, self.data, meter) if config.engine_timers else None
         self.hooks = []
         if config.backend != "reference":
@@ -176,6 +185,10 @@ class Executor:
             from .kinematics import ArmKinematics
 
             self.kinematics = ArmKinematics(mj, np, self.sim, self.robot.controller)
+        if config.fused_osc:
+            from .feedback import FusedOSC
+
+            self.feedback = FusedOSC()
         if config.backend in ("native", "native_osc"):
             from .native import NativeChunk
 
@@ -270,7 +283,7 @@ class Executor:
             self.kinematics.refresh(robot.controller, forwarded=self.config.split_step)
         if first:
             robot.controller.set_goal(action[:6])
-        torque = robot.controller.run_controller()
+        torque = self.feedback(robot.controller) if self.feedback else robot.controller.run_controller()
         if self.config.native_actuation:
             # The chunk driver applies these exact torques and integrates the
             # fingers now, before the constraint solve on this same tick.

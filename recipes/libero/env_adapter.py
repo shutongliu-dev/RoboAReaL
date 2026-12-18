@@ -2,7 +2,7 @@
 
 import os
 import sys
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 from roboareal.backends.environment import EnvironmentWorker, WorkerTarget
@@ -61,7 +61,7 @@ class LiberoAdapter(EnvironmentWorker):
             int(gpu),
             target,
             log_path,
-            kwargs=dict(task=task, size=size, execution=asdict(self.execution), role=role),
+            kwargs=dict(task=task, size=size, execution=self.execution.options(), role=role),
             metrics=metrics,
         )
         if renderer is not None:

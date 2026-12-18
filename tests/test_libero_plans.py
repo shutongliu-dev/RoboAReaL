@@ -81,17 +81,21 @@ class ExecutionTests(unittest.TestCase):
                 options = job["options"]
                 self.assertTrue(Execution.parse(options["adapter_options"]["execution"]).profile)
                 self.assertEqual(
-                    Execution.parse(options["adapter_options"]["execution"]).bundle_reads, name == "bundled"
+                    Execution.parse(options["adapter_options"]["execution"]).bundle_reads,
+                    name in ("bundled", "integrated"),
                 )
                 self.assertEqual(
                     Execution.parse(options["adapter_options"]["execution"]).native_actuation,
-                    name == "actuation",
+                    name in ("actuation", "fused", "integrated"),
                 )
+                execution = options["adapter_options"]["execution"]
+                self.assertEqual(execution.get("fused_osc", False), name in ("fused", "integrated"))
                 validate_cache_options(options)
                 if "transition_cache_bytes" in options:
                     self.assertEqual(options["transition_cache_bytes"], 16 << 20)
                 self.assertEqual(
-                    options.get("transition_options", {}).get("share_views", False), name == "projected"
+                    options.get("transition_options", {}).get("share_views", False),
+                    name in ("projected", "integrated"),
                 )
         self.assertNotIn("transition_cache_bytes", jobs["physics"]["options"])
         self.assertNotIn("execution", job_templates()["reference"]["options"]["adapter_options"])
@@ -121,6 +125,16 @@ class ExecutionTests(unittest.TestCase):
             {"backend": "lean", "disable_sensors": True},
             {"backend": "native", "native_actuation": True},
             {"backend": "lean", "native_actuation": True, "direct_controller": True},
+            {"backend": "reference", "fused_osc": True},
+            {"backend": "lean", "fused_osc": True, "direct_controller": True},
+            {"backend": "native", "fused_osc": True, "compact_kinematics": True},
+            {
+                "backend": "native_osc",
+                "fused_osc": True,
+                "direct_controller": True,
+                "compact_kinematics": True,
+                "allow_numerical_changes": True,
+            },
             {"backend": "lean", "direct_controller": True, "coalesce_forward": True},
             {"backend": "native_osc", "direct_controller": True},
             {"backend": "native", "split_step": True},

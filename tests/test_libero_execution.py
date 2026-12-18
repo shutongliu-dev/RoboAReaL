@@ -166,6 +166,19 @@ class LiberoExecutionTests(unittest.TestCase):
             replace(SPLIT, backend="native", rigid_pipeline=True, native_actuation=True, bundle_reads=True)
         )
 
+    @unittest.skipUnless(os.environ.get("ROBOAREAL_TEST_NATIVE"), "requires a locally built extension")
+    def test_fused_osc_matches_on_restore_and_partial_hit(self):
+        self.check_equivalence(
+            replace(
+                SPLIT,
+                backend="native",
+                rigid_pipeline=True,
+                native_actuation=True,
+                fused_osc=True,
+                bundle_reads=True,
+            )
+        )
+
     def test_renderer_reconstructs_both_views_before_and_after_contact(self):
         local = self.worker(SPLIT)
         before = local.reset(2, {"initial": self.options["initial"]})

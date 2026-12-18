@@ -3,7 +3,7 @@
 import argparse
 import json
 from copy import deepcopy
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +17,7 @@ from .execution_bench import run
 
 ROOT = Path(__file__).resolve().parents[2]
 CHOICES = ROOT / "docs/evidence/2026-12-15/bench/transition65/choices.json"
-COMBINED = ("combined", "scheduled", "bundled", "projected", "actuation")
+COMBINED = ("combined", "scheduled", "bundled", "projected", "actuation", "fused", "integrated")
 ARMS = ("reference", "whole", "physics", "views", "reuse", "python", *COMBINED)
 
 
@@ -36,15 +36,17 @@ def _execution_for(arm, fast):
             return replace(fast, strip_visual_assets=True)
         case "bundled":
             return replace(fast, bundle_reads=True)
-        case "actuation":
-            return replace(fast, native_actuation=True)
+        case "actuation" | "fused":
+            return replace(fast, native_actuation=True, fused_osc=arm == "fused")
+        case "integrated":
+            return replace(fast, native_actuation=True, fused_osc=True, bundle_reads=True)
         case "combined" | "projected":
             return fast
         case _:
             raise ValueError(f"Unknown study arm {arm}")
 
 
-def job_templates(profile=False):
+def job_templates(profile=False, *, engine_timers=False):
     """Keep policy, budget, agent, data, horizon, group size and device roles fixed."""
     original = json.loads((ROOT / "configs/libero-transfer.json").read_bytes())
     optimized = json.loads((ROOT / "configs/libero-execution.json").read_bytes())
@@ -54,9 +56,11 @@ def job_templates(profile=False):
         job = deepcopy(original)
         options = job["options"]
         adapter = options["adapter_options"]
-        execution = replace(_execution_for(arm, fast), profile=profile)
+        execution = replace(
+            _execution_for(arm, fast), profile=profile or engine_timers, engine_timers=engine_timers
+        )
         if execution != Execution():
-            adapter["execution"] = asdict(execution)
+            adapter["execution"] = execution.options()
         if arm == "whole":
             options["transition_cache_bytes"] = optimized["options"]["transition_cache_bytes"]
         elif arm in ("reuse", "python", *COMBINED):
@@ -65,7 +69,7 @@ def job_templates(profile=False):
         if arm == "scheduled":
             options["resources"] = {"env": options["workers_per_gpu"], "render": 1}
             adapter["render_service"] = {"max_batch": 4, "window_ms": 1, "cache_bytes": 0}
-        if arm == "projected":
+        if arm in ("projected", "integrated"):
             options["transition_options"]["share_views"] = True
         validate_cache_options(options)
         result[arm] = job
@@ -144,6 +148,9 @@ def main():
     parser.add_argument("--repeats", type=int, default=2, help="Reverse order on odd trials")
     parser.add_argument("--profile", action="store_true", help="Include instrumentation in all arms")
     parser.add_argument(
+        "--engine-timers", action="store_true", help="Profile all arms including inclusive MuJoCo timers"
+    )
+    parser.add_argument(
         "--plans-only", action="store_true", help="Only export plans, without launching simulators"
     )
     args = parser.parse_args()
@@ -157,7 +164,7 @@ def main():
         not args.gpus or min(args.gpus) < 0 or not args.data or args.arms[0] != "reference"
     ):
         parser.error("Replay needs --data, --gpus and reference first")
-    jobs = job_templates(args.profile)
+    jobs = job_templates(args.profile, engine_timers=args.engine_timers)
     if args.host or args.worker_root:
         target = worker_target(args.python, host=args.host, root=args.worker_root)
         for job in jobs.values():

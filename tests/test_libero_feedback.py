@@ -11,6 +11,15 @@ from recipes.libero.torque_audit import compare_torques
 
 
 class FeedbackTests(unittest.TestCase):
+    def test_training_seed_is_opt_in_and_does_not_change_the_replay(self):
+        original = job_templates()
+        for name, job in job_templates(training_seed=0).items():
+            self.assertEqual(job["training"].pop("seed"), 0)
+            self.assertEqual(job, original[name])
+        for invalid in (-1, True, 2**31):
+            with self.assertRaisesRegex(ValueError, "training seed"):
+                job_templates(training_seed=invalid)
+
     def test_engine_timers_apply_to_every_arm_including_stock_physics(self):
         for job in job_templates(engine_timers=True).values():
             config = Execution.parse(job["options"]["adapter_options"]["execution"])

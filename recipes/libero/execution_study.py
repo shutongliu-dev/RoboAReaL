@@ -46,14 +46,18 @@ def _execution_for(arm, fast):
             raise ValueError(f"Unknown study arm {arm}")
 
 
-def job_templates(profile=False, *, engine_timers=False):
+def job_templates(profile=False, *, engine_timers=False, training_seed=None):
     """Keep policy, budget, agent, data, horizon, group size and device roles fixed."""
+    if training_seed is not None and (type(training_seed) is not int or not 0 <= training_seed < 2**31):
+        raise ValueError("Specify a training seed in [0, 2**31)")
     original = json.loads((ROOT / "configs/libero-transfer.json").read_bytes())
     optimized = json.loads((ROOT / "configs/libero-execution.json").read_bytes())
     fast = Execution.parse(optimized["options"]["adapter_options"]["execution"])
     result = {}
     for arm in ARMS:
         job = deepcopy(original)
+        if training_seed is not None:
+            job["training"]["seed"] = training_seed
         options = job["options"]
         adapter = options["adapter_options"]
         execution = replace(
@@ -146,6 +150,7 @@ def main():
     parser.add_argument("--layout", choices=["singles", "pairs", "recorded"], default="singles")
     parser.add_argument("--groups", type=int)
     parser.add_argument("--repeats", type=int, default=2, help="Reverse order on odd trials")
+    parser.add_argument("--training-seed", type=int, help="Set the same seed in every exported training job")
     parser.add_argument("--profile", action="store_true", help="Include instrumentation in all arms")
     parser.add_argument(
         "--engine-timers", action="store_true", help="Profile all arms including inclusive MuJoCo timers"
@@ -164,7 +169,7 @@ def main():
         not args.gpus or min(args.gpus) < 0 or not args.data or args.arms[0] != "reference"
     ):
         parser.error("Replay needs --data, --gpus and reference first")
-    jobs = job_templates(args.profile, engine_timers=args.engine_timers)
+    jobs = job_templates(args.profile, engine_timers=args.engine_timers, training_seed=args.training_seed)
     if args.host or args.worker_root:
         target = worker_target(args.python, host=args.host, root=args.worker_root)
         for job in jobs.values():

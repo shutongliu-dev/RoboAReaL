@@ -40,7 +40,7 @@ td,th{padding:7px 5px;border-bottom:1px solid #e7edf0}td:first-child,th:first-ch
 i{width:8px;height:8px;display:inline-block;border-radius:3px;margin-right:7px}
 .meter{margin:17px 0}.meter>div:first-child{display:flex;justify-content:space-between;font-size:13px}
 .track{height:8px;background:#eaf0f4;border-radius:3px;margin-top:7px}.fill{height:100%;border-radius:3px}
-#note{border-top:1px solid var(--line);padding-top:13px;margin-top:20px}
+#note,#environment{border-top:1px solid var(--line);padding-top:13px;margin-top:20px}
 footer{padding:13px 0;color:var(--soft);font-size:12px}
 @media(max-width:870px){.lower{grid-template-columns:1fr}.kpi{grid-template-columns:1fr 1fr}.top{align-items:flex-start}header small{display:none}}
 @media(max-width:500px){article{padding:12px}article strong{font-size:22px}article small{font-size:11px}.kpi{gap:7px}#interval{width:100%}header strong{font-size:17px}.lower section{padding:12px}}
@@ -67,6 +67,7 @@ footer{padding:13px 0;color:var(--soft);font-size:12px}
 <table><thead><tr><th>Stage</th><th>Calls</th><th>Occupied</th><th>p50</th><th>p95</th><th>p99</th></tr></thead><tbody id="stages"></tbody></table></section>
 <section><h2>Overlap with training</h2><p>Share of training time with each stage active. Rows can overlap.</p>
 <div id="overlap"></div>
+<div id="environment" hidden></div>
 <p id="note"></p>
 </section></div>
 <footer>Times are relative to the first recorded interval. GPU samples include other work on the same device. A group may be in progress while its workers wait.</footer>
@@ -100,6 +101,18 @@ for(const [key,value] of Object.entries(stats.overlap_with_train_s)){
   fill.style.background=color(key);fill.style.width=Math.min(100,100*value/tTrain)+"%";
 }
 if(!el("overlap").children.length)add(el("overlap"),"p","No matching training intervals were recorded.");
+const env=stats.environment_activity;
+if(env){
+  const box=el("environment");box.hidden=false;
+  add(box,"h2","Environment requests");
+  add(box,"p","Concurrent requests count once. Durations include waiting and transport.");
+  for(const [key,label] of [["occupied_s","Total active"],["during_train_s","During training"],["outside_train_s","Outside training"],["outside_train_and_recorded_model_s","Outside training and timed model calls"]]){
+    if(env[key]===undefined)continue;
+    const line=add(add(box,"div"),"div");line.parentNode.className="meter";
+    add(line,"span",label);add(line,"b",time(env[key]*1000));
+  }
+  add(box,"p","Other work may overlap these intervals. They do not measure time saved.");
+}
 const retained=spans.reduce((n,x)=>n+(x.name==="agent"?x.args.calls||0:0),0);
 el("note").textContent=count("model")?fmt(count("model"))+" of "+fmt(retained)+" retained calls have timings. Model spans include service queueing. Tool and simulation times can be nested.":"This run has no retained model-call timings. Missing observations are not measured idle time.";
 const labels=["","Trainer","Groups","Simulator","GPU","Prepare","Agent","Model","Tool","World","Reset","Recovery","Launch","Rank"];

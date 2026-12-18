@@ -57,6 +57,9 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(summary["overlap_with_train_s"]["model"], .0005)
         self.assertEqual(summary["stages"]["reuse"]["count"], 1)
         self.assertEqual(summary["stages"]["recover"]["latency_ms"]["p95"], .1)
+        self.assertEqual(summary["environment_activity"], dict(
+            occupied_s=.0006, during_train_s=.0005, outside_train_s=.0001,
+            outside_train_and_recorded_model_s=.0001))
         self.assertEqual(summary["elapsed_s"], .009)
         self.assertEqual(data["otherData"], summary)
         job = RoboAReaL({"output": str(self.run)})
@@ -100,6 +103,21 @@ class ReportTests(unittest.TestCase):
             timeline(self.run)
         with self.assertRaisesRegex(ValueError, "Negative"):
             overlap([(5, 4)], [])
+
+    def test_concurrent_environment_requests_and_missing_timings(self):
+        def span(name, start, end):
+            return dict(ph="X", name=name, ts=start * 1_000_000, dur=(end - start) * 1_000_000)
+
+        events = [span("physics", 1, 6), span("prefix", 0, 4), span("reuse", 5, 7),
+                  span("snapshot", 2, 3), span("recover", 9, 11), span("tool", 0, 15)]
+        self.assertEqual(coverage(events)["environment_activity"], {"occupied_s": 9})
+        events.extend([span("train", 3, 5), span("train", 4, 10)])
+        activity = dict(occupied_s=9, during_train_s=5, outside_train_s=4)
+        self.assertEqual(coverage(events)["environment_activity"], activity)
+        events.extend([span("model", 1, 4), span("model", 2, 3), span("model", 12, 15)])
+        self.assertEqual(coverage(events)["environment_activity"],
+                         dict(activity, outside_train_and_recorded_model_s=2))
+        self.assertNotIn("environment_activity", coverage([span("train", 1, 2)]))
 
     def test_empty_and_inline_escaping_and_overlapping_intervals(self):
         self.assertEqual(coverage([])["elapsed_s"], 0)

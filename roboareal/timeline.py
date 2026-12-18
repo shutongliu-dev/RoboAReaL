@@ -36,6 +36,27 @@ def overlap(a, b):
     return total
 
 
+ENVIRONMENT_STAGES = ("prefix", "physics", "reuse", "snapshot", "recover")
+
+
+def environment_activity(windows):
+    """Count concurrent or nested environment requests once, including queueing."""
+    periods = merged(span for key in ENVIRONMENT_STAGES for span in windows.get(key, ()))
+    if not periods:
+        return None
+    occupied = sum(b - a for a, b in periods)
+    result = {"occupied_s": occupied / 1e6}
+    train = windows.get("train")
+    if train:
+        shared = overlap(periods, train)
+        result["during_train_s"] = shared / 1e6
+        result["outside_train_s"] = (occupied - shared) / 1e6
+        if windows.get("model"):
+            covered = overlap(periods, [*train, *windows["model"]])
+            result["outside_train_and_recorded_model_s"] = (occupied - covered) / 1e6
+    return result
+
+
 def coverage(events):
     windows = defaultdict(list)
     for event in events:
@@ -49,10 +70,14 @@ def coverage(events):
                             latency_ms=percentiles((b-a)/1000 for a, b in intervals))
     periods = merged(interval for values in windows.values() for interval in values)
     elapsed = (periods[-1][1] - periods[0][0])/1e6 if periods else 0
-    train = windows["train"]
-    return dict(elapsed_s=elapsed, stages=summary,
-                overlap_with_train_s={key: overlap(train, windows[key])/1e6 for key in
-                                      ("agent", "model", "group", "physics", "tool", "prepare", "prefix")})
+    overlap_stages = ("agent", "model", "group", "physics", "tool", "prepare", "prefix")
+    result = dict(elapsed_s=elapsed, stages=summary,
+                  overlap_with_train_s={key: overlap(windows["train"], windows[key]) / 1e6
+                                        for key in overlap_stages})
+    activity = environment_activity(windows)
+    if activity:
+        result["environment_activity"] = activity
+    return result
 
 
 def gpu_events(path, events):

@@ -1,0 +1,8 @@
+{
+  "libero_spatial/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate": "e5c91a96fb3c00ba6c12610803a054a4aac85730ea383d05c87da89a0ba5fd9a",
+  "libero_spatial/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate": "ece7b5d2c54c89d6cfb36a4a52afadd1b7d0438e61de6223cbc89bf2175040b9",
+  "libero_spatial/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate": "71d5ee81ba3a356a27bd81ec2dfcbae5fa6741b9f700134c162e9a5f2caeab4d",
+  "libero_goal/put_the_bowl_on_the_plate": "45c1d217beec5727e0fc870088ef1c00d919afa421bc146012efc66844370f69",
+  "libero_goal/push_the_plate_to_the_front_of_the_stove": "9e0bccc0e1ee59e72851844c444f19da61363fca1e6977deac1e167ca25fc04d",
+  "libero_goal/open_the_middle_drawer_of_the_cabinet": "02262b7c0fdaf292d49ba49defc76b9f2036eb5ee8f043bbf423e6f79d5bc0c4"
+}

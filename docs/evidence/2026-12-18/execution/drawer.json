@@ -1,0 +1,276 @@
+{
+  "task": "libero_goal/open_the_middle_drawer_of_the_cabinet",
+  "geometry": "robot0_link7_collision",
+  "rows": [
+    {
+      "demo": 0,
+      "first_contact": null,
+      "first_difference": null,
+      "standard": {
+        "observations": "70fb8fa63fcb1604efe40dd63de52750fdcc1a6adb4423a7b0dfe53545d9fc8a",
+        "final": "1cfc1ed9350c2729d5f8ccc5226aecab570cde8e5e28d36b8a453dc5a57b3b03",
+        "controls": 127,
+        "success": true,
+        "terminal": true,
+        "contact_steps": 0,
+        "midpoint": "6b7eeefa44b42309af1f4b4ceb58fc5c4ea049c20582000d0229c1f8d9d67ec6",
+        "ticks": 3175,
+        "torque_sha256": "1909dcf9946392c33d90492c59c289ee20f9fb35b11f7376bf8fa088f56d9ebe"
+      },
+      "masked": {
+        "observations": "70fb8fa63fcb1604efe40dd63de52750fdcc1a6adb4423a7b0dfe53545d9fc8a",
+        "final": "1cfc1ed9350c2729d5f8ccc5226aecab570cde8e5e28d36b8a453dc5a57b3b03",
+        "controls": 127,
+        "success": true,
+        "terminal": true,
+        "contact_steps": 0,
+        "midpoint": "6b7eeefa44b42309af1f4b4ceb58fc5c4ea049c20582000d0229c1f8d9d67ec6",
+        "ticks": 3175,
+        "torque_sha256": "1909dcf9946392c33d90492c59c289ee20f9fb35b11f7376bf8fa088f56d9ebe"
+      }
+    },
+    {
+      "demo": 6,
+      "first_contact": null,
+      "first_difference": null,
+      "standard": {
+        "observations": "70f2bd207656b4569136d5d075a9b76e9b1ff54cd281422a88dec1f7202bd253",
+        "final": "ca5bb980db34d782f6fa7ffd3442e0b646bb769872d9936a7312a4f50f3f3b51",
+        "controls": 121,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "7d2ac013771a14a2df5f8eb1c20399817fcf734cfb131993c2fcd69024eb24a2",
+        "ticks": 3025,
+        "torque_sha256": "d0bec5e59dc5de4586709509afa9e5303b3c2b5023b7a951b7ae0acde481c50f"
+      },
+      "masked": {
+        "observations": "70f2bd207656b4569136d5d075a9b76e9b1ff54cd281422a88dec1f7202bd253",
+        "final": "ca5bb980db34d782f6fa7ffd3442e0b646bb769872d9936a7312a4f50f3f3b51",
+        "controls": 121,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "7d2ac013771a14a2df5f8eb1c20399817fcf734cfb131993c2fcd69024eb24a2",
+        "ticks": 3025,
+        "torque_sha256": "d0bec5e59dc5de4586709509afa9e5303b3c2b5023b7a951b7ae0acde481c50f"
+      }
+    },
+    {
+      "demo": 16,
+      "first_contact": {
+        "tick": 4256,
+        "others": [
+          "akita_black_bowl_1_g27"
+        ]
+      },
+      "first_difference": {
+        "control": 170,
+        "substep": 7,
+        "joint": 0
+      },
+      "standard": {
+        "observations": "ff3e8ab2c2a81f2af35e615cda453cb9da2f1191df9bc676820ad0f9538fa6b1",
+        "final": "0c5a56796d1968ac9b4c5ebff1081a425a1c2719fcc2d494cef799b011690a9f",
+        "controls": 185,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 3,
+        "midpoint": "83c6c97994a6ac4f1a8604732a4e8fa0a0ffa0f090976a035ed8b748add9af18",
+        "ticks": 4625,
+        "torque_sha256": "a007bdfc50b8c3aa01a8c20b5e317d820c3ad913e657e2f8828d46893f8d9e82"
+      },
+      "masked": {
+        "observations": "b8c2b0b9e13f7a5008ba1eb27d911121f857ee8f04c0cd9d194a48133e30e680",
+        "final": "a6ee2a13f7f65209571fd8b499ce3b9ffa89cad2b96cfce3df5da894d0732c7d",
+        "controls": 185,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 3,
+        "midpoint": "83c6c97994a6ac4f1a8604732a4e8fa0a0ffa0f090976a035ed8b748add9af18",
+        "ticks": 4625,
+        "torque_sha256": "b4017253a1b9b70c216b7e8cc991ff898ccb2ef267830d749a0bfa2d97b0e620"
+      }
+    },
+    {
+      "demo": 17,
+      "first_contact": {
+        "tick": 3173,
+        "others": [
+          "cream_cheese_1_g1"
+        ]
+      },
+      "first_difference": {
+        "control": 126,
+        "substep": 24,
+        "joint": 0
+      },
+      "standard": {
+        "observations": "b2a6ecdc36f515c8a1155338474b4b52b4692b98cd37cc27b72cee0de76ed70e",
+        "final": "50023da76a4261e13ddfd17801147862b9dc76d683430ff348a01b5e3a57619c",
+        "controls": 195,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 7,
+        "midpoint": "015849165ee2402795fe1a0d9f86940fae03a2e232ffd5cb4679766b726faae5",
+        "ticks": 4875,
+        "torque_sha256": "c6fce95b37066468495152c500002f1515a2881ee3063a21c6d1c40f3910f9a5"
+      },
+      "masked": {
+        "observations": "55f1dc96271dba019d151971bf824c0f8e9cb8e4269649de6fd02ca0ff33358a",
+        "final": "44934156019a9f0077af30e9f8897f6d2af4202a265805a248a33d9dc43dff54",
+        "controls": 195,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 7,
+        "midpoint": "015849165ee2402795fe1a0d9f86940fae03a2e232ffd5cb4679766b726faae5",
+        "ticks": 4875,
+        "torque_sha256": "5cf0d06cd1f341fc208bcae0409d95142b202b0d3ae64af1614a48333df2c800"
+      }
+    },
+    {
+      "demo": 22,
+      "first_contact": {
+        "tick": 2510,
+        "others": [
+          "akita_black_bowl_1_g26"
+        ]
+      },
+      "first_difference": {
+        "control": 100,
+        "substep": 11,
+        "joint": 0
+      },
+      "standard": {
+        "observations": "6009c381782665db5a6ec649ee398e09e774eb0e2454983a3f870ba0e4df2377",
+        "final": "eb6d0cb4680f2e67d783270e3e84b211775be9e3bd29f0acd72d603a8bbe0d4a",
+        "controls": 129,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "43b4723f050ae8be8125954578f7b34befcb30125bd332923ebbe07c6ecc445f",
+        "ticks": 3225,
+        "torque_sha256": "53a9a1743574b8f5df601e16fb7df80d03abb7ad717aaff9890364a20b19badd"
+      },
+      "masked": {
+        "observations": "ec897d95c5d0be654e15c441dae5d583d59b00909e42d5ed378037b8fa2a64a0",
+        "final": "9752401e32ff11e1bb10b317ad3e349e662ab8687621da2f378de8ddd3e4d856",
+        "controls": 129,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "43b4723f050ae8be8125954578f7b34befcb30125bd332923ebbe07c6ecc445f",
+        "ticks": 3225,
+        "torque_sha256": "c5ca73a24ba9cd4b6506107556186f3b26975c2f5863a5586a7d290ab0c436ef"
+      }
+    },
+    {
+      "demo": 28,
+      "first_contact": {
+        "tick": 2771,
+        "others": [
+          "plate_1_g4"
+        ]
+      },
+      "first_difference": {
+        "control": 110,
+        "substep": 22,
+        "joint": 0
+      },
+      "standard": {
+        "observations": "0f27d2c30432c695e2b2ce614a186a16ad7cfafb96b4ca007f1c1d9c1bcee386",
+        "final": "ce0fa4d8118b73aecff1486789dddfb6a5b274717732dd9f5b724a73bdf9c09c",
+        "controls": 187,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "985f17052e809591d49a42a98a79f6cd904854f53b9cf9a3e503be1e8631c787",
+        "ticks": 4675,
+        "torque_sha256": "46a32a0bb03af6a31fdcfc264dc49c13dd9f998243fca409e2e171a1a5d5c7cf"
+      },
+      "masked": {
+        "observations": "d502d438c13c01776d4dd16252699ac2f453562c6d55bcf79a2bf57107ed8eaa",
+        "final": "35f2d73c8e327b6e00dcbdbafcfd2196cf57f729e44c2069dbe5c530c058247c",
+        "controls": 187,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "985f17052e809591d49a42a98a79f6cd904854f53b9cf9a3e503be1e8631c787",
+        "ticks": 4675,
+        "torque_sha256": "85d8dab15e594a194b7d453601ad3234c8885b122299d9e8e8f74b5782088595"
+      }
+    },
+    {
+      "demo": 42,
+      "first_contact": {
+        "tick": 3058,
+        "others": [
+          "cream_cheese_1_g1"
+        ]
+      },
+      "first_difference": {
+        "control": 122,
+        "substep": 9,
+        "joint": 0
+      },
+      "standard": {
+        "observations": "fa78f4e1b36db0455c1e3f5ad5ae6e78f89ec97d198f66cfada7b2a1fbd74629",
+        "final": "73b657ac95bca78fedd1c1d48e622ab22682e53eaa0e80c62e042463517bdc13",
+        "controls": 131,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "c347156196ffa5b04f9089e88635515c04c202531ce149456839f7fdb782e955",
+        "ticks": 3275,
+        "torque_sha256": "dceb832269df3f29903fc90b72ebec6c52f242df00f91fc1be1eaff42c122f57"
+      },
+      "masked": {
+        "observations": "e5279178aebb39095731ba8d932fe0ca1f61bb64aa127e5d633a9466858ef53f",
+        "final": "f21e556e285559c4671db152cea263f5b1a94f12d437fb4fbc45c8e8a58a633c",
+        "controls": 131,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "c347156196ffa5b04f9089e88635515c04c202531ce149456839f7fdb782e955",
+        "ticks": 3275,
+        "torque_sha256": "859ea1ece99976f781b599cdd02d81174f515b4da2d67ff95e038de24fb41c5b"
+      }
+    },
+    {
+      "demo": 43,
+      "first_contact": {
+        "tick": 2597,
+        "others": [
+          "akita_black_bowl_1_g27"
+        ]
+      },
+      "first_difference": {
+        "control": 103,
+        "substep": 23,
+        "joint": 0
+      },
+      "standard": {
+        "observations": "3e25b1761c0c0a884defcb31cd59e9cbb9c102bac1e20a10d58bae725ef7446a",
+        "final": "8920b6cfdc4b9edffc4e0ea8ebc383e214f800eca6c4d05efe7b396a6c3e9d02",
+        "controls": 130,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "d950226ae95b86df3e98ade6d4dc7b94e0d3671449b6f159ac98d8aed6ab1484",
+        "ticks": 3250,
+        "torque_sha256": "40e0db4761e654ee73153f2fd0e0fff6e524a3881013eaae50a921735a240724"
+      },
+      "masked": {
+        "observations": "34b931d5c1ed77ab086039a7a48023670129b65d05391c29e7ed8d04f0c95629",
+        "final": "4a5b643ba5f4b5a9c8b8b202a591dc3818a3653d10d0aa5c091dee8acf343c4c",
+        "controls": 130,
+        "success": false,
+        "terminal": false,
+        "contact_steps": 0,
+        "midpoint": "d950226ae95b86df3e98ade6d4dc7b94e0d3671449b6f159ac98d8aed6ab1484",
+        "ticks": 3250,
+        "torque_sha256": "7efb8eb16e69c43e6feddd06be9081bb902fdeb7c36666fb885803feb73bf1ef"
+      }
+    }
+  ]
+}

@@ -27,6 +27,12 @@ Select a rollout group to zoom in. Click a bar for its version, duration and oth
 
 For each stage, occupied time is the union of its measured intervals. Training overlap intersects each union with the union of training intervals. A tool can call a simulator while the trainer is active. Adding both percentages would double count the same wall time. The first and last recorded spans define the report window. `status --summary` also includes decisions about incomplete groups, so its denominator can differ.
 
+### How much environment work overlaps training?
+
+The **Environment requests** panel combines reset prefixes, physics, reused transitions, snapshots and recovery. Parallel calls and nested intervals count once. These spans include waiting and transport. The `environment_activity` section in `coverage.json` reports their union in seconds. When training spans exist it partitions the union into `during_train_s` and `outside_train_s`. If recorded model calls exist, `outside_train_and_recorded_model_s` further removes their union from the latter interval.
+
+For example, [one historical LIBERO run](evidence/2026-12-18/libero-execution.md) recorded 222.54 seconds of environment requests, including 134.75 seconds during training. Only 21.84 seconds fell outside both training and timed model calls. Unmeasured calls, publication and other work can still overlap that time. Measuring how many seconds an optimization saves requires matched training runs.
+
 ## Attribute an expensive update
 
 Both distributed training and offline `roboareal.trainer.scaling` record per-rank phase offsets using monotonic time. Click a stage to see the total input tokens on that rank, process CPU milliseconds and optional CUDA stream time. The CUDA markers query completion without an extra synchronization. Stream intervals include idle time and work dependencies. They do not measure kernel occupancy. Process CPU time can exceed wall time across threads.

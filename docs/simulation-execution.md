@@ -6,6 +6,8 @@ Use one simulator build, graphics driver and JPEG codec throughout a run. Change
 
 On the [CPU replay with software EGL](evidence/2026-12-17/libero-execution.md), the combined job processed 1.243 episodes/s over two passes. The reference processed 0.482. All 180 episode records matched in every pass. Use a separate training experiment to measure policy updates per hour.
 
+The [H100 replay and torque checks](evidence/2026-12-18/libero-execution.md) use recovered program boundaries, the original control vectors and an NVIDIA EGL renderer. The `fused` arm reached 5.262 episodes/s against 1.594 for the reference on the first 180 episodes. MuJoCo and the controller ran on the CPU. The [recorded input](evidence/2026-12-18/execution/choices-60.json) contains command names and program lengths and omits prompts, images and tensors.
+
 ## Run a comparison
 
 Use a RoboAReaL source checkout on a Linux simulator host. The optional recipes and C++ sources live outside the trainer wheel. Install LIBERO, robosuite 1.4.1, MuJoCo 3.9.0, NumPy, h5py, Pillow, MessagePack and their runtime dependencies in the simulator interpreter. Configure LIBERO's asset and BDDL paths. Use the same public [demonstration data](evidence/2026-12-15/libero.md) as the transfer recipe. The main replay needs the table-center HDF5 file under `$LIBERO_DATA/libero_spatial`.
@@ -54,7 +56,9 @@ Select a free rendering GPU for the study. For a first run without a compiler, s
 
 Each output directory must be new. The runner warms every slot, resets the timing counters and replays equal-width groups through the actual tool handler and scheduler. It times all group work including prefix setup, state transfer, observations, tools and final verification. Startup is separate. Each subsequent arm checks the first arm's per-episode observation sequence digest and final physical state digest, control count and outcome. The report is written before a mismatch causes a nonzero exit. The original actions and historical outcomes come from [60 logged groups](evidence/2026-12-15/bench/transition65/choices.json). For a different run, pass `--source` with a training directory or exported `choices.json`.
 
-Old logs contain ordered commands but omit tool boundaries. The default `--layout singles` issues one program per command. `--layout pairs` is a synthetic experiment that groups adjacent commands. New jobs record `program_lengths` so `--layout recorded` can reproduce real boundaries. A terminal control stops the program immediately, including when it ends inside the first command.
+The default `--layout singles` issues one program per command. `--layout pairs` groups adjacent commands synthetically. Use `--layout recorded` for real boundaries. A terminal control stops the program immediately, including when it ends inside the first command.
+
+New jobs record `program_lengths`. When reading a legacy training directory, the recorded layout can recover missing lengths from each episode's gateway trace. It checks the binding, prefix, command sizes, call order and time intervals. Each post-reset motion must belong to one completed program. Invalid attempts and calls after termination add no motion. Missing or ambiguous evidence raises an error. A standalone choices file needs explicit lengths for this layout.
 
 | Arm | What changes from the reference |
 | --- | --- |
@@ -69,8 +73,37 @@ Old logs contain ordered commands but omit tool boundaries. The default `--layou
 | `bundled` | Combined settings with a verified snapshot included in step and restore replies |
 | `projected` | Combined settings with physical transitions shared across state-only and camera requests |
 | `actuation` | Combined settings with native torque clipping and finger integration after each stock OSC update |
+| `fused` | Actuation plus the compiled Panda feedback function, with regular local observations |
+| `integrated` | Fused feedback plus cross-view sharing and bundled worker replies |
 
-Every arm writes a job under `jobs/`. To export only, use `--plans-only` and select the arms you want. The jobs share model, training parameters and data bindings. Assign each a distinct `OUT` and keep the same device allocation. Follow the [training and held-out evaluation procedure](evidence/2026-12-15/libero.md#reproduction). Record throughput, reward, trained response tokens, policy lag and time to the same held-out score. Offline replay does not measure model training speed.
+Every arm writes a job under `jobs/`. To export only, use `--plans-only` and select the arms you want. The jobs share model, training parameters and data bindings. Add `--training-seed 812` to set the same initialization, training and serving seed in each exported job. It leaves the replay inputs unchanged. Assign each job a distinct `OUT` and keep the same device allocation. Follow the [training and held-out evaluation procedure](evidence/2026-12-15/libero.md#reproduction). Pass the same `--sampling-seed` to each evaluation to pair model draws by task and request ordinal. Record throughput, reward, trained response tokens, policy lag and time to the same held-out score. Offline replay does not measure model training speed.
+
+### Check the controller before timing it
+
+`execution.fused_osc` is off by default. It needs the stock fixed-gain Panda OSC_POSE, robosuite 1.4.0 or 1.4.1 with Numba enabled, a `lean` or `native` worker, `direct_controller` and `compact_kinematics`. It keeps robosuite's orientation error, operational-space matrices and nullspace functions. The surrounding array operations run in one compiled function with fast math disabled. The first feedback sample must agree byte for byte with the stock controller before actuation. Run the full check below whenever the simulator, BLAS, compiler or hardware changes. A first-sample check alone cannot establish equivalence.
+
+```bash
+"$LIBERO_PYTHON" -m recipes.libero.execution_study runs/controller-plans \
+  --plans-only --arms reference actuation fused integrated
+execution() {
+  "$LIBERO_PYTHON" -c 'import json,sys
+cfg=json.load(open(sys.argv[1]))["options"]["adapter_options"]["execution"]
+print(json.dumps(dict(cfg, lazy_render=False, cache_render=False)))' \
+    "runs/controller-plans/jobs/$1.json"
+}
+for suite in spatial goal; do
+  "$LIBERO_PYTHON" -m recipes.libero.dynamics_bench "$LIBERO_DATA" "runs/check-$suite" \
+    --suite "$suite" --execution "$(execution fused)" --audit-torques --demos $(seq 0 49)
+  "$LIBERO_PYTHON" -m recipes.libero.dynamics_bench "$LIBERO_DATA" "runs/time-$suite" \
+    --suite "$suite" --reference-execution "$(execution actuation)" \
+    --execution "$(execution fused)" --repeats 4
+done
+"$LIBERO_PYTHON" -m recipes.libero.execution_study runs/recorded-60 \
+  --source docs/evidence/2026-12-18/execution/choices-60.json --layout recorded \
+  --data "$LIBERO_DATA" --gpus 0 --arms reference combined projected actuation fused integrated
+```
+
+This requires all three demonstration files in each suite. The first command per suite checks every raw torque before clipping. It compares seven little-endian doubles per substep, retains SHA-256 digests, and reports the first mismatching control, substep and joint using zero-based indices. A trace ending early has no mismatching joint. Audit traffic and callback work are excluded from speed comparisons by running the second command without instrumentation. That comparison changes only `fused_osc` and alternates the first worker across tasks, demonstrations and repeats. The experimental Eigen controller runs entirely inside its native loop and cannot use this audit.
 
 ### Run workers over SSH
 
@@ -142,7 +175,7 @@ ROBOAREAL_TEST_LIBERO="$LIBERO_DATA" ROBOAREAL_TEST_NATIVE=1 LIBERO_GPU=0 \
   "$LIBERO_PYTHON" -m unittest discover -s tests -p 'test_libero*.py'
 ```
 
-For individual experiments, `python -m recipes.libero.execution_bench --help` provides controls for cache budgets, segmentation, render workers and matching a reference report. The study's `--profile` enables per-stage counters in all arms. For deeper inspection set `engine_timers=true` alongside `profile=true` in an execution JSON object. MuJoCo's global time callback is installed only inside the isolated worker for the duration of the control chunk. It adds overhead. The rigid path directly invokes lower-level components, so the enclosing stock `mj_step` timer does not count those calls.
+For individual experiments, `python -m recipes.libero.execution_bench --help` provides controls for cache budgets, segmentation, render workers and matching a reference report. The study's `--profile` enables per-stage counters in all arms. For deeper inspection use `--engine-timers` on the study or set `engine_timers=true` alongside `profile=true` in an execution JSON object. MuJoCo's global time callback is installed only inside the isolated worker for the duration of the control chunk. It adds overhead. The rigid path directly invokes lower-level components, so the enclosing stock `mj_step` timer does not count those calls.
 
 Add `--suite goal` to the dynamics command and use a fresh output directory to check bowl placement, plate pushing and opening the middle drawer. These runs require the three corresponding LIBERO Goal HDF5 files listed in [the task registry](../recipes/libero/worker.py). A push or a slide need not close the fingers on a movable body. These cases compare at the midpoint and at completion and retain contact counts. Use full assets for Goal.
 

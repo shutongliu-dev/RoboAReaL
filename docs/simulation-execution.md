@@ -100,6 +100,18 @@ Read `comparison.json` for each arm's change from its own step zero. The fused a
 
 Keep the resolved plan and job files private because they include machine paths. The offline report needs the original study directory and reads only saved receipts. Use multiple paired seeds to assess run-to-run variation.
 
+### Reuse a completed reference for Integrated
+
+With the original environment, devices, seed options and target, run the following in the same study directory layout. The dry run checks the reference training journal and all four evaluation panels without starting a model. A missing case or changed reference configuration blocks the launch.
+
+```bash
+python -m recipes.libero.training_study runs/pair-812 --add-integrated --dry-run
+python -m recipes.libero.training_study runs/pair-812 --add-integrated
+python -m recipes.libero.training_study runs/pair-812 --add-integrated --report-only
+```
+
+The launcher verifies the archived weights and trains only `integrated`, which enables bundled reads and shared views on top of the fused simulator. It keeps the original plan and reference panel intact. The new plan and comparison use `study-integrated.json` and `comparison-integrated.json`. To continue an interrupted Integrated launch, use `--add-integrated --resume`. Record other workloads on the host when comparing throughput across different time windows.
+
 ### Check the controller before timing it
 
 `execution.fused_osc` is off by default. It needs the stock fixed-gain Panda OSC_POSE, robosuite 1.4.0 or 1.4.1 with Numba enabled, a `lean` or `native` worker, `direct_controller` and `compact_kinematics`. It keeps robosuite's orientation error, operational-space matrices and nullspace functions. The surrounding array operations run in one compiled function with fast math disabled. The first feedback sample must agree byte for byte with the stock controller before actuation. Run the full check below whenever the simulator, BLAS, compiler or hardware changes. A first-sample check alone cannot establish equivalence.

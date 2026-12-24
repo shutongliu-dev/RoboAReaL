@@ -125,8 +125,19 @@ def install(chat, registry, traces):
         chat.chat_completion_stream_generator = stream
 
     async def render(self, request):
-        rendered = await original_render(self, request)
         trace = active.get()
+        try:
+            rendered = await original_render(self, request)
+        except ValueError as exc:
+            # The renderer rejects oversized prompts before the engine can sample.
+            # Do not classify failures during generation, streaming or persistence.
+            if trace is not None and "draw" in trace and getattr(exc, "parameter", None) == "input_tokens":
+                from vllm.exceptions import VLLMValidationError
+                from .draws import record_context_rejection
+
+                if isinstance(exc, VLLMValidationError):
+                    record_context_rejection(traces / "sessions" / trace["session_digest"], trace)
+            raise
         if trace is not None and isinstance(rendered, tuple):
             _, inputs = rendered
             if len(inputs) != 1:

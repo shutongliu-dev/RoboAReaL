@@ -69,10 +69,35 @@ def _prompt_hash(trace):
     return _digest([trace["prompt_ids"], layout, refs or []])
 
 
-def audit(calls, key, directory):
-    """Verify every admitted draw, including post-terminal requests, before scoring."""
+def record_context_rejection(directory, trace):
+    """Record a render-time rejection separately. Never recycle its ordinal."""
+    from roboareal.backends.publication import store_json
+
+    fields = {k: trace[k] for k in ("draw", "sampling_seed", "captured_at_ns", "session_digest")}
+    store_json(directory / f"rejected-{trace['draw']}.json",
+               dict(fields, reason="input_tokens"), immutable=True)
+
+
+def _check_rejections(receipt, key):
+    tail = receipt.get("rejected_after_terminal", [])
+    if not isinstance(tail, list):
+        raise ValueError("Invalid rejection receipts")
+    for i, row in enumerate(tail, len(receipt["draws"])):
+        if (row.get("reason") != "input_tokens" or row.get("draw") != i
+                or row.get("sampling_seed") != draw_seed(key, i)
+                or type(row.get("captured_at_ns")) is not int
+                or type(receipt.get("terminal_ns")) is not int
+                or not 0 < receipt["terminal_ns"] <= row["captured_at_ns"]):
+            raise ValueError("Invalid post-terminal rejection receipt")
+
+
+def audit(calls, key, directory, *, terminal_ns=None):
+    """Require every completion, plus evidence for any rejected post-terminal suffix."""
+    directory = Path(directory)
     calls = sorted(calls, key=lambda pair: pair[1]["draw"])
-    if not calls or {p.name for p in (Path(directory) / "draws").iterdir()} != {str(i) for i in range(len(calls))}:
+    rejected = list(directory.glob("rejected-*.json"))
+    total = len(calls) + len(rejected)
+    if not calls or {p.name for p in (directory / "draws").iterdir()} != {str(i) for i in range(total)}:
         raise ValueError("Incomplete evaluation draw receipts")
     rows = []
     for index, (_, trace) in enumerate(calls):
@@ -80,7 +105,18 @@ def audit(calls, key, directory):
         if (trace["draw"], trace["sampling_seed"]) != (index, seed):
             raise ValueError("Duplicate or mismatched evaluation draw")
         rows.append({"seed": seed, "prompt": _prompt_hash(trace), "reply": _digest(trace["response_ids"])})
-    return {"case_key": key, "draws": rows}
+    receipt = {"case_key": key, "draws": rows}
+    if rejected:
+        tail = []
+        for path in rejected:
+            record = json.loads(path.read_bytes())
+            if (record.pop("session_digest") != directory.name
+                    or path.name != f"rejected-{record['draw']}.json"):
+                raise ValueError("Mismatched rejection receipt")
+            tail.append(record)
+        receipt.update(rejected_after_terminal=sorted(tail, key=lambda r: r["draw"]), terminal_ns=terminal_ns)
+        _check_rejections(receipt, key)
+    return receipt
 
 
 def validate(receipt, plan, task):
@@ -91,6 +127,7 @@ def validate(receipt, plan, task):
     key = case_key(plan, task)
     if not receipt or receipt.get("case_key") != key or not receipt.get("draws"):
         raise ValueError("Different evaluation schedule or task")
+    _check_rejections(receipt, key)
     for i, draw in enumerate(receipt["draws"]):
         if (draw.get("seed") != draw_seed(key, i) or not re.fullmatch("[0-9a-f]{64}", draw.get("reply") or "")
                 or (draw.get("prompt") is not None and not re.fullmatch("[0-9a-f]{64}", draw["prompt"]))):

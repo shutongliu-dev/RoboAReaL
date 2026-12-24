@@ -139,6 +139,43 @@ class TrainingStudyTests(unittest.TestCase):
             self.assertIsNone(alternate["target_speedup"])
         self.assertIsNone(alternate["fused"]["first_target"])
 
+    def test_integrated_reuses_only_a_complete_matching_reference(self):
+        write(self.root / "study.json", self.plan)
+        write(self.root / "reference.json", self.plan["jobs"]["reference"])
+        self._run("reference", 2, [36, 44, 54, 51])
+        with patch.dict(os.environ, MODEL=str(self.root.parent), TRAIN_GPU="0", POLICY_GPU="1",
+                        LIBERO_DATA=str(self.root.parent), LIBERO_PYTHON="python"):
+            with self.assertRaisesRegex(ValueError, "original reference"):
+                make_plan(self.root, 812, 732, 42, add_integrated=True)
+            self.plan = make_plan(self.root, 812, 731, 42, add_integrated=True)
+            case = self.root / "reference-panel/step-36/case-00046.json"
+            data = read_json(case)
+            case.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing"):
+                make_plan(self.root, 812, 731, 42, add_integrated=True)
+            write(case, data)
+        options = self.plan["jobs"]["integrated"]["options"]
+        self.assertTrue(options["adapter_options"]["execution"]["bundle_reads"])
+        self.assertTrue(options["transition_options"]["share_views"])
+        original = (self.root / "study.json").read_bytes()
+        with patch("subprocess.run") as run:
+            run.side_effect = [None, subprocess.CalledProcessError(1, "train")]
+            with self.assertRaises(subprocess.CalledProcessError):
+                launch(self.root, self.plan)
+            verify, train = [call.args[0][3:] for call in run.call_args_list]
+            self.assertEqual(verify, ["verify", "--all", str(self.root / "reference")])
+            self.assertEqual(train[:3], ["train", "--config", str(self.root / "integrated.json")])
+        self.assertEqual(original, (self.root / "study.json").read_bytes())
+        self.assertEqual(read_json(self.root / "study-integrated.json"), self.plan)
+        self._run("integrated", 1, [36, 43, 50, 52])
+        with patch("subprocess.run") as run:
+            launch(self.root, self.plan, resume=True)
+            self.assertEqual([c.args[0][3] for c in run.call_args_list], ["verify", "verify", "evaluate"])
+            self.assertIn(str(self.root / "integrated-panel"), run.call_args.args[0])
+        result = report(self.root, self.plan, draws=0)
+        self.assertEqual(result["integrated"]["steps"][-1]["hits"], 52)
+        self.assertNotIn("fused", result)
+
     def test_reject_stale_panel_incomplete_run_and_invalid_clock(self):
         self._run("reference", 1, [30]*4)
         plan = self.root / "reference-panel/evaluation-plan.json"

@@ -398,7 +398,8 @@ class ExternalRollouts:
 
                         calls = list(calls)
                         episode.metrics["sampling"] = audit(
-                            calls, key_for_case, self.traces / "sessions" / digest
+                            calls, key_for_case, self.traces / "sessions" / digest,
+                            terminal_ns=episode.terminal_ns,
                         )
             process, level = outcome["process"], outcome["level"]
             events, tools = outcome["events"], outcome["tools"]

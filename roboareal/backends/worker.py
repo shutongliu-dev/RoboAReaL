@@ -5,8 +5,12 @@ import json
 import shlex
 import os
 from pathlib import Path
+from threading import Lock
 
 from .wire import LIMIT, frame, json_line, length, unpack
+
+# uvloop's fork guard is process-wide, even across independent runner threads.
+_spawn_lock = Lock()
 
 
 def worker_command(python, root, module, *, gpu, host=None, arguments=()):
@@ -102,7 +106,9 @@ class WorkerClient:
         self.runner = asyncio.Runner()
         self.closed = False
         try:
-            self._run(self.worker.__aenter__())
+            # Serialize only child creation. RPCs and simulator setup stay parallel.
+            with _spawn_lock:
+                self._run(self.worker.__aenter__())
         except BaseException:
             self._shutdown()
             raise

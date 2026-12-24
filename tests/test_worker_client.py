@@ -1,10 +1,13 @@
 """Environment RPC conformance with a real child process."""
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
 from pathlib import Path
 import sys
 import tempfile
+from threading import Barrier, Lock
 import unittest
+from unittest.mock import patch
 
 from roboareal.backends.worker import WorkerClient
 
@@ -49,6 +52,35 @@ class WorkerClientTests(unittest.TestCase):
 
     def test_json(self):
         self.roundtrip(False)
+
+    def test_concurrent_clients_serialize_spawn_across_loops(self):
+        # Model uvloop's process-wide fork guard without requiring uvloop in CI.
+        spawn = asyncio.create_subprocess_exec
+        guard = Lock()
+        ready = Barrier(6, timeout=10)
+        cmd = [sys.executable, "-u", "-c", ECHO, "text"]
+
+        async def guarded_spawn(*args, **kwargs):
+            if not guard.acquire(blocking=False):
+                raise RuntimeError("overlapping process creation")
+            try:
+                await asyncio.sleep(.01)
+                return await spawn(*args, **kwargs)
+            finally:
+                guard.release()
+
+        def run(i):
+            ready.wait()
+            client = WorkerClient(cmd, Path(tmp) / f"{i}.log", 10)
+            try:
+                return client.exchange({"payload": i})
+            finally:
+                client.close()
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(asyncio, "create_subprocess_exec", guarded_spawn):
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                replies = list(pool.map(run, range(6)))
+        self.assertEqual(replies, [dict(payload=i, idx=0) for i in range(6)])
 
     @unittest.skipUnless(find_spec("msgpack"), "install msgpack for binary workers")
     def test_binary(self):

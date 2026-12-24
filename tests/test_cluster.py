@@ -88,6 +88,38 @@ assert os.environ["ROBOAREAL_GATEWAY_TOKEN"] != os.environ["OPENAI_API_KEY"]
 
 @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_PROCESSOR"), "requires AReaL 2.1.1 and local processor")
 class NativeTests(unittest.TestCase):
+    def test_local_six_gpu_pair(self):
+        from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
+        from omegaconf import OmegaConf
+
+        config = Path(__file__).resolve().parents[1] / "configs/cluster/libero-6gpu.yaml"
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            os.environ, AREAL_ROOT=root, MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"],
+            LIBERO_DATA=root, LIBERO_PYTHON=sys.executable,
+        ):
+            for arm, overrides in [("integrated", []), ("reference", ["train_dataset.path=libero-reference.json"])]:
+                raw, _ = parse_cli_args(["--config", str(config), "+total_train_steps=2", *overrides])
+                cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
+                robot = driver.load_robot(config.parent / cfg.train_dataset.path)
+                plan = driver.plan(cfg, robot)
+                self.assertEqual((plan["scheduler"], plan["nodes"], plan["gpus_per_node"]), ("local", 1, 6))
+                self.assertEqual((plan["actor_gpus"], plan["rollout_gpus"]), (2, 4))
+                self.assertEqual((plan["samples_per_batch"], cfg.rollout.max_concurrent_rollouts), (24, 8))
+                self.assertEqual(plan["optimizations"]["arm"], arm)
+                self.assertEqual(plan["optimizations"]["prefetch"], arm == "integrated")
+                self.assertEqual((cfg.seed, cfg.total_train_steps), (812, 2))
+                with patch.object(cfg.cluster, "n_gpus_per_node", 5), self.assertRaisesRegex(ValueError, "capacity"):
+                    driver.plan(cfg, robot)
+
+    def test_local_gpu_visibility(self):
+        with patch.dict(os.environ, CUDA_VISIBLE_DEVICES="5,1,2,0,4,3"), patch("torch.cuda.device_count", return_value=6):
+            driver.check_local_devices(6)
+            with self.assertRaisesRegex(ValueError, "CUDA sees 6"):
+                driver.check_local_devices(7)
+            for mask in ("", "0,1,2,3,4,0", "0,1,2,3,4,-1"):
+                with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=mask), self.assertRaisesRegex(ValueError, "unique"):
+                    driver.check_local_devices(6)
+
     def test_sglang_lora_dimensions(self):
         from areal.api.cli_args import SGLangConfig, conf_as_dict
         from roboareal.trainer.sglang import server_config

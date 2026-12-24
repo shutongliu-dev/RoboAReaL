@@ -1,6 +1,7 @@
 """Launch a single native AReaL controller for the entire job, outside torchrun."""
 
 import json
+import os
 import secrets
 from pathlib import Path
 
@@ -131,6 +132,20 @@ def plan(config, robot):
                 optimizations=settings)
 
 
+def check_local_devices(required):
+    """Prevent LocalScheduler from wrapping around onto an already assigned GPU."""
+    import torch
+
+    mask = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if mask is not None:
+        ids = [item.strip() for item in mask.split(",")]
+        if not all(item.isdecimal() for item in ids) or len(set(map(int, ids))) != len(ids):
+            raise ValueError("Local AReaL requires unique numeric GPU IDs in CUDA_VISIBLE_DEVICES")
+    visible = torch.cuda.device_count()
+    if visible < required:
+        raise ValueError(f"Local job requires {required} GPUs but CUDA sees {visible}")
+
+
 def train(config, robot):
     from areal import PPOTrainer
     from areal.infra.utils.http import DEFAULT_ADMIN_API_KEY
@@ -175,4 +190,6 @@ def launch(argv, *, dry_run=False):
     resolved = plan(config, robot)
     print(json.dumps(resolved, indent=2), flush=True)
     if not dry_run:
+        if resolved["scheduler"] == "local":
+            check_local_devices(resolved["allocated_gpus"])
         train(config, robot)

@@ -43,6 +43,7 @@ export MODEL=/shared/models/Qwen3.5-4B
 export LIBERO_DATA=/shared/libero/datasets
 export LIBERO_PYTHON=/shared/libero/runtime/libero-python
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
+mkdir -p "$AREAL_ROOT/names"
 cfg=configs/cluster/libero.yaml
 
 # 本机 2 卡，1 训练 + 1 采样
@@ -69,10 +70,28 @@ roboareal cluster --config "$cfg" --dry-run trial_name=scale128 \
 | 方案 | 每批组数 | 每组采样 | 名义每批局数 | 每轮名义批次 |
 |---|---:|---:|---:|---:|
 | 本机 2 卡 | 2 | 3 | 6 | 128，示例限 2 步 |
+| 本机 6 卡 | 8 | 3 | 24 | 32 |
 | Ray 16 卡 | 8 | 3 | 24 | 32 |
 | Ray 128 卡 | 64 | 3 | 192 | 4 |
 
 预检查只读配置、解析角色和检查容量，无法确认实际设备可用性、驱动、显存或共享目录。GPU 编号默认取每个 worker 的 `CUDA_VISIBLE_DEVICES` 第一项。对 UUID 或容器重映射，先确认 EGL 设备映射，必要时在机器人 JSON 设定 `render_gpu`。只有各 worker 都能安全使用同一个局部序号时才应覆盖。每进程最多六个仿真槽，需评估 CPU、内存与 GPU 渲染空间。
+
+### 单机六卡对照
+
+[六卡配置](../configs/cluster/libero-6gpu.yaml) 继承同一份 LIBERO 配置，使用 AReaL LocalScheduler，单机无需启动 Ray。两张卡运行 FSDP，四张卡分别运行 SGLang 和同卡仿真。全局最多并发 8 组，均匀派发时每个副本同时处理 2 组、6 局。这个分配适合先测采样瓶颈，最优比例仍需实测。
+
+沿用上面的环境变量。下面假设作业获分配 GPU 0–5。在共享机器上使用实际获分配的数字编号，不要覆盖资源管理器给出的限制。实际启动会检查编号是否重复和 CUDA 可见卡数，无法判断其他作业是否占卡。
+
+```bash
+six=configs/cluster/libero-6gpu.yaml
+run_id=$(date +%Y%m%d%H%M%S)
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 roboareal cluster --config "$six" --dry-run \
+  trial_name="ref6_$run_id" +total_train_steps=2 train_dataset.path=libero-reference.json
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 roboareal cluster --config "$six" --dry-run \
+  trial_name="opt6_$run_id" +total_train_steps=2
+```
+
+六张卡都可用后，去掉 `--dry-run`，先后运行两组。两步只验证权重发布和训练闭环。正式对照换一组试验名，去掉两处 `+total_train_steps=2`，保持种子、批次和 GPU 分配一致。分开记录启动耗时、有效更新数、丢组率、策略滞后和显存峰值。每次有效更新的 GPU 小时按六卡占用秒数乘 6 再除以 3600 和实际有效更新数计算。异步调度和丢组可能改变样本顺序，另需核对实际任务分布。
 
 机器人记录位于 `$AREAL_ROOT/robot/<experiment_name>/<trial_name>/<worker-id>/<episode-id>/`，其中 `episode.json` 保存归一化前的奖励、场景槽、工具名和指标。AReaL 单独写训练日志、模型和恢复数据。控制器被强制退出时不能依赖进程退出钩子生成完整的资源报告。
 

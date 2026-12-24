@@ -1,0 +1,17 @@
+# Reuse the same robot, model and optimization settings as the multi-node job.
+defaults:
+  - libero
+  - _self_
+
+trial_name: local6
+cluster:
+  n_nodes: 1
+  n_gpus_per_node: 6
+scheduler:
+  type: local
+actor:
+  backend: fsdp:d2
+rollout:
+  backend: sglang:d4
+  # Two groups of three samples per replica at even dispatch.
+  max_concurrent_rollouts: 8

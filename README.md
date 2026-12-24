@@ -19,7 +19,7 @@ Suppose a robot has just picked up a cup. Should it place the cup, adjust its gr
 
 While one group explores those choices, workers can prepare the next scene and [AReaL](https://github.com/areal-project/AReaL) can train on completed rollouts. Both the local `train` driver and the LIBERO cluster workflow pin the policy version for each group.
 
-For multi-node training, [the native AReaL controller guide and reuse audit](docs/native-areal-cluster.md) covers `roboareal cluster`, Ray and Slurm, and a [LIBERO config](configs/cluster/libero.yaml). The 128-GPU example is a placement plan. Multi-node throughput and learning quality are unmeasured.
+On one six-GPU host, the [LIBERO preset](configs/cluster/libero-6gpu.yaml) runs the native AReaL local scheduler with two FSDP training GPUs and four SGLang rollout GPUs. The [controller guide and reuse audit](docs/native-areal-cluster.md) covers the reference comparison and [multi-node deployment](configs/cluster/libero.yaml) with Ray or Slurm. The 128-GPU example is a placement plan. Multi-node throughput and learning quality are unmeasured.
 
 > Save a decision point once. Explore several continuations. Train on the actions each branch actually sampled.
 

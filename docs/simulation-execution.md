@@ -78,6 +78,28 @@ New jobs record `program_lengths`. When reading a legacy training directory, the
 
 Every arm writes a job under `jobs/`. To export only, use `--plans-only` and select the arms you want. The jobs share model, training parameters and data bindings. Add `--training-seed 812` to set the same initialization, training and serving seed in each exported job. It leaves the replay inputs unchanged. Assign each job a distinct `OUT` and keep the same device allocation. Follow the [training and held-out evaluation procedure](evidence/2026-12-15/libero.md#reproduction). Pass the same `--sampling-seed` to each evaluation to pair model draws by task and request ordinal. Record throughput, reward, trained response tokens, policy lag and time to the same held-out score. Offline replay does not measure model training speed.
 
+### Measure training time to a held-out score
+
+Use the [training study](../recipes/libero/training_study.py) after checking the fused controller on your target machine. Install the [external agent dependencies](external-training.md) in addition to the simulator setup above. Set `MODEL`, `LIBERO_DATA`, `LIBERO_PYTHON` and the agent paths. Reserve two GPUs and ports 29871 and 29992. Run from the repository root in the trainer environment.
+
+```bash
+export TRAIN_GPU=0 POLICY_GPU=1
+python -m recipes.libero.training_study runs/pair-812 --dry-run
+python -m recipes.libero.training_study runs/pair-812 --target-hits 42
+python -m recipes.libero.training_study runs/pair-812 --report-only
+```
+
+The dry run validates both job configurations without opening a simulator or loading the model. A new study saves the resolved plan locally, then trains, verifies all checkpoints and evaluates each arm sequentially. Use the same arguments plus `--resume` after an interruption. The launcher checks the saved plan and reuses complete cases. Check for [stale agent workspaces](evaluation.md) before restarting. Use a fresh output directory for each repeat, for example `runs/pair-2027 --training-seed 2027 --reverse` to run fused first.
+
+Both arms use training seed 812 by default. Evaluation uses sampling seed 731, stable task workspaces and the same 34 held-out demos (16–49) with URA and Qwen Code. Choose the target before launching. The default 42/68 comes from the [earlier continuation runs](evidence/2026-12-15/libero.md). The study checks initial adapter equality and matches every evaluated digest to the corresponding training journal.
+
+Read `comparison.json` for each arm's change from its own step zero. The fused arm's `against` fields compare with the reference at the same update. The two ratios answer different questions.
+
+- `updates_per_hour_ratio` divides fused by reference throughput over the [recorded training interval](../roboareal/metrics.py), including rejections and restarts. Allocated GPU hours multiply that interval by the number of distinct planned GPUs. They exclude startup and separate evaluation.
+- `target_speedup` divides reference by fused training time to the first observed qualifying checkpoint at step 0, 12, 24 or 36. Time starts at first admission and ends at that checkpoint's routing commit. The report does not interpolate. The ratio is null if either baseline already qualifies or either run misses the target.
+
+Keep the resolved plan and job files private because they include machine paths. The offline report needs the original study directory and reads only saved receipts. Use multiple paired seeds to assess run-to-run variation.
+
 ### Check the controller before timing it
 
 `execution.fused_osc` is off by default. It needs the stock fixed-gain Panda OSC_POSE, robosuite 1.4.0 or 1.4.1 with Numba enabled, a `lean` or `native` worker, `direct_controller` and `compact_kinematics`. It keeps robosuite's orientation error, operational-space matrices and nullspace functions. The surrounding array operations run in one compiled function with fast math disabled. The first feedback sample must agree byte for byte with the stock controller before actuation. Run the full check below whenever the simulator, BLAS, compiler or hardware changes. A first-sample check alone cannot establish equivalence.

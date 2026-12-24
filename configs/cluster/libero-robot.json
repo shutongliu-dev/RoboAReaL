@@ -1,0 +1,17 @@
+{
+  "groups_per_epoch": 256,
+  "turn_limit": 6,
+  "episode_timeout": 480,
+  "options": {
+    "adapter": "examples.blackbox_agent.libero_transfer:BowlTransfer",
+    "workers_per_gpu": 6,
+    "adapter_options": {
+      "data": "${LIBERO_DATA}",
+      "python": "${LIBERO_PYTHON}",
+      "agents": ["ura", "qwen-code"],
+      "size": 160,
+      "offsets": [14]
+    },
+    "reset_cache_bytes": 16777216
+  }
+}

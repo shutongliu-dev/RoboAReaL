@@ -65,6 +65,14 @@ def engine_config(args, *, full, experiment, trial, concurrency):
     )
 
 
+def sglang_text_dimensions(config):
+    """Expose missing text dimensions to SGLang 0.5.10.post1's LoRA manager."""
+    fields = ("vocab_size", "hidden_size", "head_dim", "num_attention_heads", "num_key_value_heads",
+              "intermediate_size", "num_hidden_layers")
+    text = config.get("text_config", {})
+    return {k: text[k] for k in fields if k not in config and k in text}
+
+
 def sglang_options(args, options):
     words = list(options.get("sglang_options", []))
     if options.get("sglang_text_dimensions"):
@@ -74,10 +82,7 @@ def sglang_options(args, options):
         if "--json-model-override-args" in words:
             raise ValueError("Choose either text dimension forwarding or an explicit override")
         config = json.loads((Path(args.model) / "config.json").read_text(encoding="utf-8"))
-        fields = ("vocab_size", "hidden_size", "head_dim", "num_attention_heads", "num_key_value_heads",
-                  "intermediate_size", "num_hidden_layers")
-        text = config.get("text_config", {})
-        overrides = {k: text[k] for k in fields if k not in config and k in text}
+        overrides = sglang_text_dimensions(config)
         if overrides:
             words.extend(["--json-model-override-args", json.dumps(overrides)])
     return words

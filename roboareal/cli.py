@@ -121,6 +121,11 @@ def job_plan(job, *, resume=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, prog="roboareal")
     commands = parser.add_subparsers(dest="command", required=True)
+    cluster = commands.add_parser("cluster", allow_abbrev=False,
+                                  help="Use AReaL's native single-controller trainer and scheduler")
+    cluster.add_argument("--config", required=True, help="Native GRPO YAML pointing to a robot job")
+    cluster.add_argument("--dry-run", action="store_true", help="Resolve allocations without launching workers")
+    cluster.add_argument("overrides", nargs="*", help="AReaL Hydra overrides such as scheduler.type=ray")
     train = commands.add_parser("train", help="Launch an asynchronous training job")
     train.add_argument("--config", type=Path, required=True)
     train.add_argument("--resume", action="store_true", help="Continue from the last committed policy")
@@ -166,6 +171,9 @@ def main(argv=None):
                          help="Compare a second set of panels with the same task-level draw schedule")
     compare.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     cli = parser.parse_args(argv)
+    if cli.command == "cluster":
+        from .trainer.cluster import launch
+        return launch(["--config", cli.config, *cli.overrides], dry_run=cli.dry_run)
     if cli.command == "report":
         from .timeline import report as export_report
         summary = export_report(cli.run, cli.output, legacy=cli.read_legacy_traces)

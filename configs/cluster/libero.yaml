@@ -1,0 +1,132 @@
+# AReaL v2.1.1 single controller. Run once per job, not once per host.
+experiment_name: robo_libero
+trial_name: native01
+seed: 812
+total_train_epochs: 1
+tokenizer_path: ${actor.path}
+cluster:
+  n_nodes: 2
+  n_gpus_per_node: 8
+  fileroot: ${oc.env:AREAL_ROOT}
+  name_resolve:
+    type: nfs
+    nfs_record_root: ${cluster.fileroot}/names
+scheduler:
+  type: ray
+
+train_dataset:
+  path: libero-robot.json
+  type: rl
+  batch_size: 8
+  shuffle: true
+  num_workers: 0
+  drop_last: true
+
+gconfig:
+  n_samples: 3
+  drop_incomplete_group: true
+  min_new_tokens: 0
+  max_new_tokens: 1024
+  temperature: 1.0
+  lora_name: libero
+  reward_normalization: true
+
+rollout:
+  backend: sglang:d8
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  tokenizer_path: ${tokenizer_path}
+  fileroot: ${cluster.fileroot}
+  consumer_batch_size: ${train_dataset.batch_size}
+  max_concurrent_rollouts: 16
+  max_head_offpolicyness: 1
+  use_lora: ${actor.use_lora}
+  scheduling_spec: ${actor.scheduling_spec}
+  agent:
+    agent_cls_path: roboareal.rollout.cluster.RobotAgent
+    mode: inline
+    export_style: individual
+    turn_discount: 1.0
+    tool_call_parser: qwen3_coder
+    reasoning_parser: qwen3
+    chat_template_type: hf
+    chat_template_kwargs:
+      enable_thinking: false
+    engine_max_tokens: 24576
+
+actor:
+  backend: fsdp:d8
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  path: ${oc.env:MODEL}
+  attn_impl: sdpa
+  logprobs_chunk_size: 128
+  disable_dropout: true
+  gradient_checkpointing: true
+  dtype: bfloat16
+  use_lora: true
+  peft_type: lora
+  lora_rank: 8
+  lora_alpha: 16
+  target_modules: [q_proj, v_proj, o_proj]
+  weight_update_mode: disk
+  mb_spec:
+    max_tokens_per_mb: 24576
+  optimizer:
+    type: adam
+    lr: 0.0001
+    gradient_clipping: 1.0
+    lr_scheduler_type: constant
+  temperature: ${gconfig.temperature}
+  max_new_tokens: ${gconfig.max_new_tokens}
+  kl_ctl: 0.0
+  reward_norm: null
+  adv_norm: null
+  recompute_logprob: true
+  use_decoupled_loss: true
+  rejection_sampling:
+    metric: ratio
+    upper: 5.0
+  scheduling_spec:
+    - task_type: worker
+      port_count: 2
+      gpu: 1
+      mem: 32
+      cmd: python3 -m areal.infra.rpc.rpc_server
+      env_vars: {}
+
+sglang:
+  model_path: ${actor.path}
+  random_seed: ${seed}
+  dtype: ${actor.dtype}
+  context_length: 24576
+  max_running_requests: 8
+  mem_fraction_static: 0.6
+  enable_multimodal: true
+  attention_backend: triton
+  sampling_backend: pytorch
+  disable_radix_cache: true
+  disable_cuda_graph: true
+  enable_lora: ${actor.use_lora}
+  max_lora_rank: ${actor.lora_rank}
+
+saver:
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  freq_epochs: 1
+recover:
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  mode: disabled
+evaluator:
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+stats_logger:
+  experiment_name: ${experiment_name}
+  trial_name: ${trial_name}
+  fileroot: ${cluster.fileroot}
+  wandb:
+    mode: disabled

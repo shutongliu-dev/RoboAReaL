@@ -1,0 +1,237 @@
+"""CPU contracts plus opt-in integration with AReaL's real HTTP proxy."""
+
+import asyncio
+import atexit
+import json
+import logging
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from roboareal.rollout import cluster
+from roboareal.trainer import cluster as driver
+
+
+def score(episode, process):
+    return float(episode.task["score"])
+
+
+def model_score(episode, process):
+    return float(Path(process.stdout_path).read_text().strip())
+
+
+def fixture(command):
+    return dict(groups_per_epoch=8, episode_timeout=45, turn_limit=4, render_gpu=0,
+                options=dict(adapter="roboareal.rollout.command:CommandAgent",
+                             adapter_options=dict(command=[sys.executable, "-c", command],
+                                                  tasks=[{"score": 1}, {"score": 0}],
+                                                  reward=__name__ + ":score")))
+
+
+def cleanup():
+    for pool in list(cluster._pools.values()):
+        atexit.unregister(pool.close)
+        pool.close()
+    cluster._pools.clear()
+
+
+class RobotTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.output = temp.name
+        self.addCleanup(cleanup)
+
+    def agent(self, robot):
+        return cluster.RobotAgent(robot=robot, output=self.output, model_name="test")
+
+    def test_gpu_selection(self):
+        with patch.dict(os.environ, CUDA_VISIBLE_DEVICES="5,3"):
+            self.assertEqual(cluster._device({}), 5)
+            self.assertEqual(cluster._device({"render_gpu": 0}), 0)
+        with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=""):
+            with self.assertRaises(ValueError):
+                cluster._device({})
+
+    def test_invalid_config(self):
+        robot = fixture("pass")
+        for item in [dict(robot, turn_limit=0), dict(robot, render_gpu=-1), dict(robot, unexpected=1),
+                     dict(robot, options=dict(robot["options"], provider="ignored"))]:
+            with self.assertRaises(ValueError):
+                cluster.validate_robot(item)
+
+    async def test_sessions_and_persistent_slots(self):
+        robot = fixture("""
+import os
+assert os.environ["OPENAI_BASE_URL"] == "http://test/v1"
+assert os.environ["OPENAI_API_KEY"] in {"sessionA", "sessionB"}
+assert os.environ["ROBOAREAL_GATEWAY_TOKEN"] != os.environ["OPENAI_API_KEY"]
+""")
+        jobs = [self.agent(robot).run({"robot_group": i}, base_url=url, api_key=key)
+                for i, url, key in [(0, "http://test", "sessionA"), (1, "http://test/v1/", "sessionB")]]
+        self.assertEqual(await asyncio.gather(*jobs), [1., 0.])
+        self.assertEqual(len(cluster._pools), 1)
+        rows = [json.loads(f.read_text()) for f in Path(self.output).glob("*/*/episode.json")]
+        self.assertEqual(sorted(row["worker_reused"] for row in rows), [False, True])
+
+    async def test_failed_agent_is_not_zero_reward(self):
+        agent = self.agent(fixture("raise SystemExit(1)"))
+        with self.assertRaises(OSError):
+            await agent.run({"robot_group": 1}, base_url="http://test", api_key="session")
+        with self.assertRaises(ValueError):
+            await agent.run({"robot_group": -1}, base_url="http://test", api_key="session")
+        self.assertFalse(list(Path(self.output).rglob("episode.json")))
+
+
+@unittest.skipUnless(os.getenv("ROBOAREAL_TEST_PROCESSOR"), "requires AReaL 2.1.1 and local processor")
+class NativeTests(unittest.TestCase):
+    def test_sglang_lora_dimensions(self):
+        from areal.api.cli_args import SGLangConfig, conf_as_dict
+        from roboareal.trainer.sglang import server_config
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "config.json"
+            model = dict(model_type="qwen3_5", hidden_size=32, text_config=dict(hidden_size=16, head_dim=8))
+            path.write_text(json.dumps(model))
+            cfg = server_config(SGLangConfig(model_path=root, enable_lora=True))
+            self.assertIs(server_config(cfg), cfg)
+            cmd = SGLangConfig.build_cmd_from_args(conf_as_dict(cfg))
+            self.assertEqual(json.loads(cmd[cmd.index("--json-model-override-args") + 1]), {"head_dim": 8})
+            self.assertEqual(json.loads(path.read_text()), model)
+
+    def test_native_controller_reaches_actor_start(self):
+        from areal import PPOTrainer
+        from areal.infra.controller.train_controller import TrainController
+        from roboareal.cli import main
+
+        class WorkerStart(Exception):
+            pass
+
+        config = Path(__file__).resolve().parents[1] / "configs/cluster/libero.yaml"
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.dict(os.environ, AREAL_ROOT=root, MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"],
+                       LIBERO_DATA=root, LIBERO_PYTHON=sys.executable),
+            patch.object(PPOTrainer, "_init_scheduler"),
+            patch("areal.trainer.rl_trainer.logging.setup_file_logging"),
+            patch.object(TrainController, "initialize", side_effect=WorkerStart) as init,
+            self.assertRaises(WorkerStart),
+        ):
+            main(["cluster", "--config", str(config), "cluster.n_nodes=16",
+                  "actor.backend=fsdp:d32", "rollout.backend=sglang:d96",
+                  "train_dataset.batch_size=64", "rollout.max_concurrent_rollouts=128"])
+        self.assertEqual(init.call_args.kwargs["role"], "actor")
+        self.assertEqual(init.call_args.kwargs["ft_spec"].train_batch_size, 64)
+
+    def test_native_plan_and_controller(self):
+        import areal
+        from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
+        from omegaconf import OmegaConf
+
+        config = Path(__file__).resolve().parents[1] / "configs/cluster/libero.yaml"
+        robot = fixture("pass")
+        robot["groups_per_epoch"] = 256
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            os.environ, AREAL_ROOT=root, MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"]
+        ):
+            raw, _ = parse_cli_args(["--config", str(config), "cluster.n_nodes=16",
+                                     "actor.backend=fsdp:d32", "rollout.backend=sglang:d96",
+                                     "train_dataset.batch_size=64", "rollout.max_concurrent_rollouts=128"])
+            cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
+            self.assertEqual(driver.plan(cfg, robot)["allocated_gpus"], 128)
+            with patch.object(areal, "PPOTrainer") as trainer:
+                driver.train(cfg, robot)
+                self.assertNotEqual(cfg.rollout.agent.admin_api_key, "areal-admin-key")
+                self.assertEqual(trainer.call_args.kwargs["train_dataset"][255], {"robot_group": 255})
+                call = trainer.return_value.__enter__.return_value.train.call_args
+                self.assertEqual(call.kwargs["workflow"], driver.WORKFLOW)
+            with patch.dict(os.environ, AREAL_SPMD_MODE="1"), self.assertRaises(ValueError):
+                driver.plan(cfg, robot)
+            cfg.scheduler.type = "local"
+            with self.assertRaises(ValueError):
+                driver.plan(cfg, robot)
+            cfg.scheduler.type = "slurm"
+            self.assertEqual(driver.plan(cfg, robot)["actor_gpus"], 32)
+            with patch.object(cfg.rollout, "backend", "vllm:d96"), self.assertRaisesRegex(ValueError, "SGLang"):
+                driver.plan(cfg, robot)
+            cfg.cluster.n_nodes = 15
+            with self.assertRaises(ValueError):
+                driver.plan(cfg, robot)
+
+    def test_inline_agent_with_upstream_session(self):
+        from areal.api.cli_args import AgentConfig, InferenceEngineConfig
+        from areal.api.io_struct import ModelResponse
+        from areal.engine.sglang_remote import SGLangBackend
+        from areal.infra import workflow_context
+        from areal.infra.remote_inf_engine import RemoteInfEngine
+        from roboareal.inference.areal_proxy import serve_proxy
+
+        class Source:
+            logger = logging.getLogger(__name__)
+            requests = []
+            config = InferenceEngineConfig(
+                backend="sglang:d1", tokenizer_path=os.environ["ROBOAREAL_TEST_PROCESSOR"],
+                experiment_name="test", trial_name="proxy", use_lora=True, lora_name="libero",
+                agent=AgentConfig(tool_call_parser="qwen3_coder", reasoning_parser="qwen3",
+                    agent_cls_path=driver.WORKFLOW, mode="inline", admin_api_key=os.urandom(32).hex(),
+                    chat_template_kwargs={"enable_thinking": False}, engine_max_tokens=4096))
+            _wrap_openai_agent = RemoteInfEngine._wrap_openai_agent
+            _proxy_gateway_addr = None
+
+            def get_version(self):
+                return 3
+
+            async def agenerate(self, req):
+                wire = SGLangBackend().build_generation_request(req, with_lora=True, version=3)
+                self.requests.append((len(wire.payload["image_data"]), wire.payload["lora_path"]))
+                answer = req.tokenizer.encode(str(len(self.requests) - 1), add_special_tokens=False)
+                answer.append(req.tokenizer.eos_token_id)
+                return ModelResponse(input_tokens=req.input_ids, input_images=req.image_data,
+                                     output_tokens=answer, output_versions=[3] * len(answer),
+                                     latency=.01, ttft=.01, output_logprobs=[-.1] * len(answer),
+                                     tokenizer=req.tokenizer, processor=req.processor)
+
+        robot = fixture("""
+import base64, io, json, os, urllib.request
+from PIL import Image
+buf = io.BytesIO()
+Image.new("RGB", (128, 128), "orange").save(buf, format="PNG")
+image = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+content = [{"type":"text","text":"Look at the robot."},{"type":"image_url","image_url":{"url":image}}]
+payload = {"model":"default","max_tokens":12,"messages":[{"role":"user","content":content}]}
+req = urllib.request.Request(os.environ["OPENAI_BASE_URL"]+"/chat/completions",
+    json.dumps(payload).encode(), {"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"],
+                                   "Content-Type":"application/json"})
+with urllib.request.urlopen(req, timeout=30) as reply:
+    print(json.load(reply)["choices"][0]["message"]["content"])
+""")
+        robot["options"]["workers_per_gpu"] = 3
+        robot["options"]["adapter_options"]["reward"] = __name__ + ":model_score"
+        engine = Source()
+
+        async def collect():
+            workflow_context.set(workflow_context.WorkflowContext(task_id=17, group_size=3))
+            wf = RemoteInfEngine._resolve_workflow(
+                engine, driver.WORKFLOW, dict(robot=robot, output=root, model_name="default"),
+                proxy_addr=proxy.address, group_size=3, drop_incomplete_group=True, reward_normalization=True)
+            return await wf.arun_episode(engine, {"robot_group": 0})
+
+        # Reuse the test listener with the unmodified upstream session-key routes.
+        with tempfile.TemporaryDirectory() as root, patch(
+            "roboareal.inference.areal_proxy.ProxyRoutes", lambda app: app
+        ), serve_proxy(engine) as proxy:
+            try:
+                records = asyncio.run_coroutine_threadsafe(collect(), proxy.loop).result(timeout=90)
+                self.assertEqual(engine.requests, [(1, "libero-v3")] * 3)
+                self.assertEqual(sorted(r.rollout_index for r in records.values()), [0, 1, 2])
+                rewards = sorted(r.reward for r in records.values())
+                self.assertLess(rewards[0], 0.)
+                self.assertGreater(rewards[-1], 0.)
+                self.assertAlmostEqual(sum(rewards), 0., places=5)
+                scores = [json.loads(f.read_text())["reward"] for f in Path(root).glob("*/*/episode.json")]
+                self.assertEqual(sorted(scores), [0., 1., 2.])
+            finally:
+                cleanup()

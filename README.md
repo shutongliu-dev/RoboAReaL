@@ -17,7 +17,9 @@
 
 Suppose a robot has just picked up a cup. Should it place the cup, adjust its grip or take another look? RoboAReaL lets the agent **try each option from the same grasp**, without replaying the approach every time.
 
-While one group explores those choices, workers can prepare the next scene and [AReaL](https://github.com/areal-project/AReaL) can train on completed rollouts. Each group keeps its original policy version throughout the interaction.
+While one group explores those choices, workers can prepare the next scene and [AReaL](https://github.com/areal-project/AReaL) can train on completed rollouts. The local `train` driver pins the policy version for each group.
+
+For multi-node training, [the native AReaL controller guide and reuse audit](docs/native-areal-cluster.md) covers `roboareal cluster`, Ray and Slurm, and a [LIBERO config](configs/cluster/libero.yaml). The 128-GPU example is a placement plan. Multi-node throughput and learning quality are unmeasured.
 
 > Save a decision point once. Explore several continuations. Train on the actions each branch actually sampled.
 

@@ -10,7 +10,7 @@ import asyncio
 import json
 import secrets
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from importlib import import_module
@@ -311,8 +311,9 @@ class ExternalRollouts:
             raise ValueError("The adapter did not provide a reward")
         return dict(process=process, level=level, events=events, tools=tools, reward=outcome["reward"])
 
-    def _sample(self, task, binding, location):
-        started = time.time_ns()
+    @contextmanager
+    def _episode(self, task, binding, location):
+        """One lease, workspace, cleanup stack and tool gateway for both trainers."""
         sid = secrets.token_hex(16)
         folder = location / sid
         folder.mkdir(parents=True, mode=0o700)
@@ -334,13 +335,37 @@ class ExternalRollouts:
             self.adapter.setup(episode)
             ready = time.time_ns()
             key = secrets.token_urlsafe(24)
+            server = serve_gateway(gateway, api_key=key, default_session_id=sid, tools_only=True)
+            yield episode, slot, server, key, leased, ready
+            slot.uses += 1
+
+    def run_proxy_episode(self, group, model_url, model_name, client_key):
+        """AReaL owns sampling, session credentials, interactions and reward export."""
+        task = deepcopy(self.adapter.task(group))
+        self.slots.request(1, more=False)
+        with self._episode(task, None, self.args.output) as (episode, slot, server, key, _, _):
+            with server as (_, url):
+                endpoints = Endpoints(model_url, model_name, url, client_key, key)
+                result = self._run_and_score(episode, endpoints)
+            reward = float(result["reward"])
+            store_json(episode.directory / "episode.json", dict(
+                task=task, group_index=group, agent=result["process"].name, reward=reward,
+                metrics=episode.metrics, slot=slot.index, worker_reused=slot.uses > 0,
+                tool_calls=[e["tool"] for e in result["tools"]],
+            ), immutable=True)
+            return reward
+
+    def _sample(self, task, binding, location):
+        started = time.time_ns()
+        with self._episode(task, binding, location) as (episode, slot, server, key, leased, ready):
+            sid, folder = episode.session_id, episode.directory
 
             def invoke(model_url, client_key):
                 endpoints = Endpoints(model_url, binding["alias"], url, client_key, key)
                 return self._run_and_score(episode, endpoints)
 
             with (
-                serve_gateway(gateway, api_key=key, default_session_id=sid, tools_only=True) as (_, url),
+                server as (_, url),
                 self.args.router.lease(binding["alias"], binding["weight_sha256"]) as port,
             ):
                 if self.proxy is not None:
@@ -402,7 +427,6 @@ class ExternalRollouts:
                 / 1e9,
                 agent_seconds=process.seconds,
             )
-            slot.uses += 1
             store_json(folder / "episode.json", row, immutable=True)
             return row
 

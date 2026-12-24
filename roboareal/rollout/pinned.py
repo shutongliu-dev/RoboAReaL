@@ -1,0 +1,149 @@
+"""Native grouped workflow, with one immutable behavior policy per physical task."""
+
+import asyncio
+import atexit
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import re
+from threading import Lock
+
+from areal.api.io_struct import get_versioned_lora_name
+from areal.api.workflow_api import RolloutWorkflow
+from areal.infra import workflow_context
+
+from roboareal.inference.areal_proxy import PinnedEngine, serve_proxy
+from roboareal.inference.episodes import call_disposition
+from .cluster import _pool
+
+
+class _EngineView:
+    """Use AReaL's own request/retry loop with a session-local get_version."""
+
+    def __init__(self, engine):
+        self.engine = engine
+
+    def __getattr__(self, name):
+        return getattr(self.engine, name)
+
+    def get_version(self):
+        return self.engine.get_version()
+
+    async def agenerate(self, req):
+        # RemoteInfEngine.agenerate consults self.get_version on every resume.
+        return await type(self.engine).agenerate(self, req)
+
+
+class _WorkerEngine(PinnedEngine, _EngineView):
+    pass
+
+
+_lock = Lock()
+_listener = None
+_stack = ExitStack()
+
+
+def close_proxy():
+    global _listener
+    with _lock:
+        if _listener is not None:
+            _stack.close()
+            _listener = None
+            atexit.unregister(close_proxy)
+
+
+def worker_proxy(engine):
+    # AReaL's v1 ASGI service has process-global session state. A rollout RPC
+    # worker owns one inference engine and shares its loopback proxy across tasks.
+    global _listener
+    with _lock:
+        if _listener is None:
+            _listener = _stack.enter_context(serve_proxy(_WorkerEngine(engine)))
+            atexit.register(close_proxy)
+            engine.register_destroy_callback("robot-proxy", close_proxy)
+        if _listener.engine.engine is not engine:
+            raise RuntimeError("A pinned proxy cannot serve two inference engines")
+        return _listener
+
+
+def read_policy(update_path, name, revision):
+    path = Path(update_path).parent / f"weight_update_v{revision}.robot.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if record["revision"] != revision or not re.fullmatch("[0-9a-f]{64}", record["weight_sha256"]):
+        raise ValueError("Missing or inconsistent LoRA publication")
+    return dict(record, alias=get_versioned_lora_name(name, revision), kind="lora")
+
+
+def select_interactions(records, capture, outcome):
+    """Validate each export against a unique provider call, then cut at termination."""
+    selected = {}
+    for key, interaction in records.items():
+        row = interaction.to_tensor_dict()
+        ids = row["input_ids"].flatten().tolist()
+        mask = row["loss_mask"].flatten().tolist()
+        split = next((i for i, v in enumerate(mask) if v), 0)
+        if not split or len(ids) != len(mask) or not all(mask[split:]):
+            raise ValueError("Expected one response suffix per HF interaction")
+        versions = row["versions"].flatten().tolist()
+        if len(versions) != len(ids) or set(versions[split:]) != {capture.revision}:
+            raise ValueError("Mixed behavior versions in robot rollout")
+        times = capture.consume(ids[:split], ids[split:], row["logprobs"].flatten().tolist()[split:])
+        if call_disposition(*times, **outcome["timing"]) != "train":
+            continue
+        # Some agents make a text-only planning call before observing the robot.
+        # AReaL concat requires the same keys on visual and text rows.
+        row.setdefault("multi_modal_input", [{}])
+        row.setdefault("mm_token_type_ids", row["input_ids"].new_zeros(row["input_ids"].shape))
+        interaction.rollout_reward = interaction.reward = outcome["reward"]
+        for field in ("rewards", "original_rewards"):
+            row[field] = row["rewards"].new_tensor([outcome["reward"]])
+        selected[key] = interaction
+    capture.check()
+    if not selected:
+        raise ValueError("No model call before the terminal action")
+    return selected
+
+
+def informative_group(data):
+    rewards = data["rollout_group"].rewards
+    return max(rewards) != min(rewards)
+
+
+class PinnedRobotWorkflow(RolloutWorkflow):
+    """AReaL creates this once per submit and shares it among grouped samples."""
+
+    def __init__(self, *, robot, output, model_name, update_path):
+        self.robot, self.output, self.model_name = robot, output, model_name
+        self.update_path = update_path
+        self._task = self._binding = None
+
+    async def arun_episode(self, engine, data):
+        ctx = workflow_context.get()
+        index = data["robot_group"]
+        if type(index) is not int or not 0 <= index < self.robot["groups_per_epoch"]:
+            raise ValueError("Invalid robot task index")
+        # Capture before the first await, including when a sibling waits for a slot.
+        task = (ctx.task_id, index)
+        if self._binding is None:
+            self._task = task
+            self._binding = asyncio.create_task(asyncio.to_thread(
+                read_policy, self.update_path, engine.config.lora_name, engine.get_version()))
+        if self._task != task:
+            raise RuntimeError("A pinned workflow cannot be reused across tasks")
+        policy = await asyncio.shield(self._binding)
+        revision = policy["revision"]
+        pool = await asyncio.to_thread(_pool, self.robot, self.output, engine)
+        if pool.prefetch and ctx.sample_idx == 0:
+            # Prefetch the actual dispatch, even under shuffling and work stealing.
+            pool.prefetch.submit(pool.adapter.preview_reset, index)
+        proxy = await asyncio.to_thread(worker_proxy, engine)
+
+        def invoke(url, key):
+            timing = {}
+            reward = pool.run_proxy_episode(index, url, self.model_name, key, binding=policy, timing=timing)
+            return dict(reward=reward, timing=timing)
+
+        records, capture, outcome = await proxy.interactions(invoke, revision)
+        if engine.get_version() - revision > engine.config.max_head_offpolicyness:
+            return None  # drop_incomplete_group discards the entire task
+        return select_interactions(records, capture, outcome)

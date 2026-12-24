@@ -1,0 +1,7 @@
+{
+  "groups_per_epoch": 256,
+  "turn_limit": 6,
+  "episode_timeout": 480,
+  "libero_arm": "reference",
+  "prefetch": false
+}

@@ -1,0 +1,196 @@
+"""AReaL v1 FSDP extension for variable-length, multi-call robot episodes."""
+
+import json
+from pathlib import Path
+import re
+
+import torch
+import torch.distributed as dist
+from areal import PPOTrainer
+from areal.api.io_struct import WeightUpdateMeta
+from areal.engine.fsdp_engine import FSDPPPOActor
+from areal.trainer.ppo.actor import PPOActorController
+from areal.utils.data import MicroBatchList
+
+from roboareal.backends.publication import adapter_digest, store_json
+from roboareal.trajectory import group_advantages
+from .partition import order_modalities
+from .response_logits import ResponseLogits
+
+
+def record_adapter(path, update_path, revision):
+    # AReaL deletes the disk transport directory after loading. Record its
+    # digest next to it before allowing the worker to signal publication.
+    dest = Path(update_path).parent / f"weight_update_v{revision}.robot.json"
+    record = dict(revision=revision, weight_sha256=adapter_digest(Path(path)))
+    try:
+        store_json(dest, record, immutable=True)
+    except FileExistsError:
+        if json.loads(dest.read_text(encoding="utf-8")) != record:
+            raise ValueError(f"Different LoRA weights for existing revision {revision}") from None
+
+
+def _local_advantages(data, version, max_lag):
+    batches = []
+    tokens = episodes = 0
+    for item in data:
+        group = item["rollout_group"].validate_rows(len(item["input_ids"]))
+        scores = group_advantages(list(group.rewards))
+        raw = item["loss_mask"].bool()
+        if raw[:, 0].any() or (raw & ~item["attention_mask"].bool()).any() or not raw.any(dim=1).all():
+            raise ValueError("Invalid robot response boundary")
+        versions = item["versions"][raw].unique()
+        if versions.numel() != 1 or not 0 <= version - int(versions.item()) <= max_lag:
+            raise ValueError("Mixed, stale or future robot policy at consumption")
+        mask = raw.float().roll(-1, dims=-1)
+        counts = mask.sum(1).split(group.row_counts)
+        weights = [score / float(count.sum()) for score, count in zip(scores, counts, strict=True)]
+        per_row = mask.new_tensor([w for w, n in zip(weights, group.row_counts, strict=True) for _ in range(n)])
+        rewards = mask.new_tensor([r for r, n in zip(group.rewards, group.row_counts, strict=True) for _ in range(n)])
+        logp = item["logprobs"].roll(-1, dims=-1) * mask
+        if not torch.isfinite(logp).all():
+            raise ValueError("Non-finite behavior log probabilities")
+        if item.get("prox_logp") is not None:
+            prox = item["prox_logp"].to(logp.device).reshape_as(logp)
+            delta = (prox - logp)[mask.bool()].abs().float()
+            if not torch.isfinite(delta).all():
+                raise ValueError("Non-finite proximal log probabilities")
+            if int(versions.item()) == version and (delta.mean() > .15 or delta.quantile(.95) > .50):
+                raise ValueError("Current policy failed rollout log-probability parity")
+        batches.append(dict(item, input_token_loss_mask=raw, loss_mask=mask, logprobs=logp,
+                            rewards=rewards, advantages=mask * per_row[:, None],
+                            tot_rewards=mask * rewards[:, None], kl_rewards=torch.zeros_like(mask)))
+        tokens += int(mask.sum())
+        episodes += len(scores)
+    if not episodes:
+        raise ValueError("Empty robot data-parallel shard")
+    return batches, tokens, episodes
+
+
+def episode_advantages(data, version, max_lag, cpu_group=None):
+    """Match native.training_batch over the *global* set of selected responses."""
+    error = None
+    try:
+        batches, tokens, episodes = _local_advantages(data, version, max_lag)
+    except Exception as exc:
+        if cpu_group is None:
+            raise
+        # Never leave other ranks blocked in the denominator reduction.
+        error = exc
+        batches, tokens, episodes = [], 0, 0
+    totals = torch.tensor([tokens, episodes, int(error is not None)], dtype=torch.long, device="cpu")
+    if cpu_group is not None:
+        dist.all_reduce(totals, group=cpu_group)
+    if totals[2]:
+        if error is not None:
+            raise error
+        raise ValueError("Another actor rank rejected the robot batch")
+    for batch in batches:
+        batch["advantages"].mul_(int(totals[0]) / int(totals[1]))
+    return batches
+
+
+def lockstep(layout, cpu_group, device):
+    """Equalize visual and text forwards without changing loss or output order.
+
+    Called after AReaL computes total loss weight. Extra forwards participate in
+    sharded collectives only. Reuse a local real input whenever possible.
+    """
+    parts = [[], []]
+    for item in layout:
+        parts[int("pixel_values" in item.padded_mb)].append(item)
+    sizes = [None] * dist.get_world_size(cpu_group)
+    dist.all_gather_object(sizes, tuple(map(len, parts)), group=cpu_group)
+    if len(set(sizes)) == 1:
+        return layout, None
+    items, active = [], []
+    for kind, local in enumerate(parts):
+        counts = [s[kind] for s in sizes]
+        target = max(counts)
+        if not target:
+            continue
+        example = min(local, key=lambda x: x.padded_mb["input_ids"].numel()) if local else None
+        if min(counts) == 0:
+            src = next(i for i, count in enumerate(counts) if count)
+            payload = [example.to("cpu") if dist.get_rank(cpu_group) == src else None]
+            dist.broadcast_object_list(payload, src=dist.get_global_rank(cpu_group, src), group=cpu_group)
+            if not local:
+                example = payload[0].to(device)
+        extra = target - len(local)
+        items.extend(local + [example] * extra)
+        active.extend([True] * len(local) + [False] * extra)
+    return MicroBatchList(
+        data=layout.data, mb_spec=layout.mb_spec, mbs=[i.orig_mb for i in items],
+        padded_mbs=[i.padded_mb for i in items], padding_lengths=[i.padding_length for i in items],
+        group_lens=[i.padded_mb["input_ids"].numel() for i in items],
+        padded_to_lengths=[i.padded_to_length for i in items],
+        old_cu_seqlens_list=[i.old_cu_seqlens for i in items],
+    ), iter(active)
+
+
+class RobotActor(ResponseLogits, FSDPPPOActor):
+    response_logits = True
+
+    def _apply_peft_wrapper(self):
+        names = [name for name, module in self.model.named_modules() if isinstance(module, torch.nn.Linear)]
+        for target in self.config.target_modules:
+            if sum(n == target or n.endswith("." + target) for n in names) != 1:
+                raise ValueError(f"Expected exactly one LoRA projection matching {target}")
+        return super()._apply_peft_wrapper()
+
+    def _save_lora_to_hf(self, path):
+        super()._save_lora_to_hf(path)
+        match = re.fullmatch(r"weight_update_v(\d+)", Path(path).name)
+        if match and dist.get_rank() == 0:
+            record_adapter(path, path, int(match[1]))
+
+    def _prepare_mb_list(self, input_, **kwargs):
+        # Never concatenate independent Qwen3.5 recurrent contexts.
+        spec = self.config.mb_spec
+        old = spec.n_mbs
+        try:
+            spec.n_mbs = len(input_["input_ids"])
+            return order_modalities(super()._prepare_mb_list(input_, **kwargs))
+        finally:
+            spec.n_mbs = old
+
+    def forward_backward_batch(self, mb_list, process_output_fn, forward_only=False):
+        work, active = lockstep(mb_list, self.cpu_group, self.device)
+
+        def process(logits, ctx):
+            if active is None or next(active):
+                return process_output_fn(logits, ctx)
+            return None if forward_only else logits.mean() * 0.
+
+        return super().forward_backward_batch(work, process, forward_only=forward_only)
+
+    def compute_logp(self, data):
+        # The upstream workflow emits token-aligned masks. Projection selects
+        # the *preceding* hidden state, including during proximal recomputation.
+        rows = [dict(item, input_token_loss_mask=item["loss_mask"].bool(),
+                     loss_mask=item["loss_mask"].roll(-1, dims=-1)) for item in data]
+        return super().compute_logp(rows)
+
+    def compute_advantages(self, data, *, max_lag):
+        return episode_advantages(data, self.get_version(), max_lag, self.cpu_group)
+
+
+class RobotController(PPOActorController):
+    def compute_advantages(self, data):
+        return super().compute_advantages(data, max_lag=self.rollout.config.max_head_offpolicyness)
+
+
+class RobotTrainer(PPOTrainer):
+    """Retain upstream scheduler, rollout controller, dispatch, update and recovery."""
+
+    def _create_train_engine(self, actor_config, alloc):
+        actor = RobotController(train_engine=RobotActor, config=actor_config, scheduler=self.scheduler)
+        actor.create_process_group(parallel_strategy=alloc.parallel)
+        return actor
+
+    def _save_initial_lora_weights(self):
+        path = super()._save_initial_lora_weights()
+        cfg = self.config
+        update = WeightUpdateMeta.from_disk(cfg.experiment_name, cfg.trial_name, cfg.cluster.fileroot)
+        record_adapter(path, update.path, 0)
+        return path

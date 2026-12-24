@@ -172,6 +172,14 @@ class Proxy:
                     self.server._session_invalid_tool_errors.pop(agent.session_id, None)
                     self.server._remove_api_keys_for_session(agent.session_id)
 
+    async def interactions(self, invoke, revision):
+        """Run a pinned episode on this listener without materializing disk traces."""
+        capture = Capture(revision)
+        agent = _Agent(self.routes, capture, invoke)
+        future = asyncio.run_coroutine_threadsafe(self._episode(secrets.token_hex(16), agent), self.loop)
+        result = await asyncio.wrap_future(future)
+        return result, capture, agent.outcome
+
     def collect(self, invoke, binding, sid, root, image_token_id):
         capture = Capture(binding["revision"])
         agent = _Agent(self.routes, capture, invoke)

@@ -14,7 +14,8 @@ from .external import ExternalRollouts, validate_cache_options
 
 def validate_robot(robot):
     required = {"groups_per_epoch", "episode_timeout", "turn_limit", "options"}
-    if not isinstance(robot, dict) or not required <= robot.keys() or robot.keys() - required - {"render_gpu"}:
+    optional = {"render_gpu", "libero_arm", "prefetch"}
+    if not isinstance(robot, dict) or not required <= robot.keys() or robot.keys() - required - optional:
         raise ValueError("Expected groups_per_epoch, episode_timeout, turn_limit, options and optional render_gpu")
     for key in required - {"options"}:
         if type(robot[key]) is not int or robot[key] <= 0:
@@ -22,6 +23,8 @@ def validate_robot(robot):
     if "render_gpu" in robot and (type(robot["render_gpu"]) is not int or robot["render_gpu"] < 0):
         raise ValueError("Expected a nonnegative worker-local render_gpu")
     options = robot["options"]
+    if type(robot.get("prefetch", False)) is not bool:
+        raise ValueError("prefetch must be a boolean")
     if not isinstance(options, dict) or not isinstance(options.get("adapter"), str) or options["adapter"].count(":") != 1:
         raise ValueError("Expected options.adapter as module:factory")
     allowed = {"adapter", "adapter_options", "workers_per_gpu", "persistent", "resources",
@@ -33,6 +36,8 @@ def validate_robot(robot):
     if type(slots) is not int or slots <= 0:
         raise ValueError("workers_per_gpu must be a positive integer")
     validate_cache_options(options)
+    if robot.get("prefetch") and not options.get("reset_cache_bytes"):
+        raise ValueError("Prefetch requires a reset cache")
 
 
 def _device(robot):
@@ -52,18 +57,31 @@ _pools = {}
 _lock = Lock()
 
 
-def _pool(robot, output):
+def _release_pool(key):
+    with _lock:
+        pool = _pools.pop(key, None)
+    if pool is not None:
+        atexit.unregister(pool.close)
+        pool.close()
+
+
+def _pool(robot, output, engine=None):
     device = _device(robot)
     key = os.getpid(), output, device, json.dumps(robot, sort_keys=True, allow_nan=False)
     with _lock:
         if key not in _pools:
             root = Path(output) / secrets.token_hex(16)
             root.mkdir(mode=0o700, parents=True)
-            args = SimpleNamespace(output=root, backend_options=robot["options"], render_gpus=[device],
+            options = dict(robot["options"])
+            if robot.get("prefetch"):
+                options["reset_prefetch_gpu"] = device
+            args = SimpleNamespace(output=root, backend_options=options, render_gpus=[device],
                                    turn_limit=robot["turn_limit"], episode_timeout=robot["episode_timeout"])
             pool = ExternalRollouts(args, None, root / "traces")
             _pools[key] = pool
             atexit.register(pool.close)
+            if engine is not None:
+                engine.register_destroy_callback(f"robot-pool:{root.name}", lambda: _release_pool(key))
         return _pools[key]
 
 

@@ -20,6 +20,18 @@ def call_timing(row):
                 images=len(row["vision_layout"].get("image", [])))
 
 
+def call_disposition(start, end, *, start_ns, end_ns, terminal_ns, stream=None):
+    if not start_ns <= start <= end <= end_ns or terminal_ns < start_ns:
+        raise ValueError("Call outside agent lifetime")
+    if start >= terminal_ns:
+        return "post_terminal"
+    if end > terminal_ns:
+        if stream is False:
+            return "undelivered"
+        raise AmbiguousTerminalCall("Ambiguous in-flight call at terminal reward")
+    return "train"
+
+
 def episode_from_calls(calls, *, binding, session_digest, identity, case, reward,
                        start_ns, end_ns, terminal_ns):
     if not re.fullmatch("[0-9a-f]{64}", session_digest) or not math.isfinite(reward):
@@ -33,21 +45,17 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
         if row.get("session_digest") != session_digest:
             continue
         start, end = row["captured_at_ns"], row["completed_at_ns"]
-        if not start_ns <= start <= end <= end_ns:
-            raise ValueError("Call outside agent lifetime")
+        disposition = call_disposition(start, end, start_ns=start_ns, end_ns=end_ns,
+                                       terminal_ns=terminal_ns, stream=row.get("stream"))
         if (row["model_alias"], row["policy_revision"], row["policy_version"]) != (
                 binding["alias"], binding["revision"], version):
             raise ValueError("Mixed behavior policies within one session")
-        if start >= terminal_ns:
+        if disposition == "post_terminal":
             post_terminal += 1
             continue  # Post-finish summaries cannot affect the physical outcome.
-        if end > terminal_ns:
-            # Non-streaming vLLM responses become visible only after save_tokens.
-            # A parallel call still computing at termination cannot have acted.
-            if row.get("stream") is False:
-                undelivered += 1
-                continue
-            raise AmbiguousTerminalCall("Ambiguous in-flight call at terminal reward")
+        if disposition == "undelivered":
+            undelivered += 1
+            continue
         Turn(tuple(row["prompt_ids"]), tuple(row["response_ids"]), tuple(row["old_logps"]), version)
         selected.append((start, str(path), call_timing(row)))
     selected.sort(key=lambda entry: entry[:2])

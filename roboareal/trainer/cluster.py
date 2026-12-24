@@ -1,13 +1,61 @@
-"""Launch one stock AReaL controller for the entire job, outside torchrun."""
+"""Launch a single native AReaL controller for the entire job, outside torchrun."""
 
 import json
 import secrets
 from pathlib import Path
 
-from roboareal.cli import load_job
+from roboareal.cli import _expand, load_job
 from roboareal.rollout.cluster import validate_robot
 
 WORKFLOW = "roboareal.rollout.cluster.RobotAgent"
+PINNED = "roboareal.rollout.pinned.PinnedRobotWorkflow"
+
+
+def load_robot(path):
+    """Resolve the exact simulator/caching arm used by the single-host study."""
+    robot = load_job(path)
+    if "libero_arm" not in robot:
+        return robot
+    from recipes.libero.execution_study import job_templates
+
+    if "options" in robot:
+        raise ValueError("Select a LIBERO arm or custom options, not both")
+    jobs = job_templates()
+    arm = robot["libero_arm"]
+    if arm not in jobs:
+        raise ValueError(f"Unknown LIBERO arm {arm}")
+    options = jobs[arm]["options"]
+    keys = ("adapter", "adapter_options", "workers_per_gpu", "resources", "reset_cache_bytes",
+            "reset_cache_images", "transition_cache_bytes", "transition_options")
+    robot["options"] = _expand({k: options[k] for k in keys if k in options})
+    return robot
+
+
+def libero_settings(config, robot):
+    from recipes.libero.execution_study import job_templates
+
+    template = job_templates()[robot["libero_arm"]]
+    lora = template["parameterization"]["lora"]
+    actor, serving = config.actor, config.sglang
+    if (not actor.use_lora or actor.lora_rank != lora["rank"] or actor.lora_alpha != lora["alpha"]
+            or list(actor.target_modules) != lora["target_modules"]):
+        raise ValueError("Match the LIBERO LoRA rank, alpha and projection suffixes")
+    if (actor.loss_aggregation != "token_mean" or actor.ppo_n_minibatches != 1
+            or actor.reward_norm or actor.adv_norm or config.gconfig.reward_normalization
+            or not actor.recompute_logprob or not actor.use_decoupled_loss):
+        raise ValueError("RobotActor needs raw group rewards, token_mean and one decoupled PPO minibatch")
+    if config.rollout.agent.chat_template_type != "hf":
+        raise ValueError("Use independent HF responses to exclude post-terminal calls")
+    if actor.enable_tree_training or actor.mb_spec.granularity != 1 or actor.mb_spec.n_mbs_divisor != 1:
+        raise ValueError("Use one independent call per microbatch with response projection")
+    if config.rollout.max_head_offpolicyness + 2 > serving.max_loaded_loras:
+        raise ValueError("Insufficient SGLang LoRA slots for the publication window")
+    opts = robot["options"]
+    return dict(arm=robot["libero_arm"], execution=opts["adapter_options"].get("execution", {}),
+                reset_images=opts.get("reset_cache_images", False), prefetch=robot.get("prefetch", False),
+                transition_cache_bytes=opts.get("transition_cache_bytes", 0),
+                lora_layers=lora["layers"], response_logits=True, pinned=True,
+                cuda_graph=not serving.disable_cuda_graph)
 
 
 def plan(config, robot):
@@ -57,8 +105,9 @@ def plan(config, robot):
     batch, group = config.train_dataset.batch_size, config.gconfig.n_samples
     if group < 2 or batch < 1 or batch != rollout.consumer_batch_size or robot["groups_per_epoch"] < batch:
         raise ValueError("Require at least two samples per task and matching, nonempty group batches")
-    if batch * group < train.parallel.dp_size:
-        raise ValueError("Provide at least one sample per actor data-parallel rank")
+    # AReaL dispatches whole prompt groups, not individual samples, to DP heads.
+    if batch < train.parallel.dp_size:
+        raise ValueError("Provide at least one group per actor data-parallel rank")
     if actor.use_lora != rollout.use_lora or (actor.use_lora and (
         not rollout.lora_name or rollout.lora_name != config.gconfig.lora_name
     )):
@@ -69,11 +118,17 @@ def plan(config, robot):
         raise ValueError("Enable SGLang LoRA with enough rank for the actor")
     if actor.use_lora and actor.weight_update_mode != "disk":
         raise ValueError("Use AReaL disk publication for LoRA")
+    settings = {}
+    if "libero_arm" in robot:
+        if train.parallel.world_size != train.parallel.dp_size:
+            raise ValueError("Response-only projection requires pure FSDP data parallelism")
+        settings = libero_settings(config, robot)
     return dict(scheduler=scheduler, nodes=nodes, gpus_per_node=width, allocated_gpus=used,
                 actor=actor.backend, actor_gpus=train.parallel.world_size, rollout=rollout.backend,
                 rollout_gpus=serve.parallel.world_size, groups_per_batch=batch, samples_per_group=group,
                 samples_per_batch=batch * group, max_lag=rollout.max_head_offpolicyness,
-                weight_update_mode=actor.weight_update_mode, workflow=WORKFLOW)
+                weight_update_mode=actor.weight_update_mode, workflow=PINNED if settings else WORKFLOW,
+                optimizations=settings)
 
 
 def train(config, robot):
@@ -91,8 +146,20 @@ def train(config, robot):
     dataset = Dataset.from_dict({"robot_group": range(robot["groups_per_epoch"])})
     root = Path(config.cluster.fileroot) / "robot" / config.experiment_name / config.trial_name
     kwargs = dict(robot=robot, output=str(root), model_name=config.rollout.model)
-    with PPOTrainer(config, train_dataset=dataset) as trainer:
-        trainer.train(workflow=WORKFLOW, workflow_kwargs=kwargs)
+    trainer_cls, workflow, extra = PPOTrainer, WORKFLOW, {}
+    if "libero_arm" in robot:
+        from .robot_actor import RobotTrainer
+        settings = libero_settings(config, robot)
+        config.actor.target_modules = [
+            f"layers.{layer}.self_attn.{suffix}"
+            for layer in settings["lora_layers"] for suffix in config.actor.target_modules
+        ]
+        trainer_cls, workflow = RobotTrainer, PINNED
+        extra["dynamic_filter_fn"] = "roboareal.rollout.pinned.informative_group"
+    with trainer_cls(config, train_dataset=dataset) as trainer:
+        if workflow == PINNED:
+            kwargs["update_path"] = trainer.weight_update_meta.path
+        trainer.train(workflow=workflow, workflow_kwargs=kwargs, **extra)
 
 
 def launch(argv, *, dry_run=False):
@@ -104,7 +171,7 @@ def launch(argv, *, dry_run=False):
         config = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
     else:
         config, path = load_expr_config(argv, GRPOConfig)
-    robot = load_job(Path(path).parent / config.train_dataset.path)
+    robot = load_robot(Path(path).parent / config.train_dataset.path)
     resolved = plan(config, robot)
     print(json.dumps(resolved, indent=2), flush=True)
     if not dry_run:

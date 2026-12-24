@@ -29,7 +29,8 @@ gconfig:
   max_new_tokens: 1024
   temperature: 1.0
   lora_name: libero
-  reward_normalization: true
+  # RobotActor normalizes raw returns once per logical episode.
+  reward_normalization: false
 
 rollout:
   backend: sglang:d8
@@ -64,6 +65,7 @@ actor:
   disable_dropout: true
   gradient_checkpointing: true
   dtype: bfloat16
+  optimizer_dtype: bfloat16
   use_lora: true
   peft_type: lora
   lora_rank: 8
@@ -73,20 +75,27 @@ actor:
   mb_spec:
     max_tokens_per_mb: 24576
   optimizer:
-    type: adam
+    type: adam_bf16
+    weight_decay: 0.0
+    warmup_steps: 0
     lr: 0.0001
     gradient_clipping: 1.0
     lr_scheduler_type: constant
   temperature: ${gconfig.temperature}
   max_new_tokens: ${gconfig.max_new_tokens}
   kl_ctl: 0.0
+  c_clip: 3.0
+  loss_aggregation: token_mean
+  ppo_n_minibatches: 1
   reward_norm: null
   adv_norm: null
   recompute_logprob: true
   use_decoupled_loss: true
   rejection_sampling:
     metric: ratio
-    upper: 5.0
+    action: clamp
+    lower: 0.25
+    upper: 4.0
   scheduling_spec:
     - task_type: worker
       port_count: 2
@@ -106,7 +115,8 @@ sglang:
   attention_backend: triton
   sampling_backend: pytorch
   disable_radix_cache: true
-  disable_cuda_graph: true
+  disable_cuda_graph: false
+  cuda_graph_bs: [1, 2, 3, 4, 5, 6, 7, 8]
   enable_lora: ${actor.use_lora}
   max_lora_rank: ${actor.lora_rank}
 

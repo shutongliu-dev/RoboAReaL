@@ -57,8 +57,16 @@ def align_vision_microbatches(layout, ranks):
     signatures = ranks.gather((len(visual), sum(visual), packed))
     if len(set(signatures)) != 1 or packed:
         raise ValueError(f"Cannot align FSDP image and text collectives across ranks: {signatures}")
-    if not mixed:
+    return order_modalities(layout)
+
+
+def order_modalities(layout):
+    """Put text calls first, preserving AReaL's inverse output permutation."""
+    visual = tuple("pixel_values" in row for row in layout.padded_mbs)
+    if not any(visual) or all(visual):
         return layout
+    if layout.forward_indices is None or len(layout.forward_indices) != len(visual):
+        raise ValueError("Mixed vision and text alignment requires one call per microbatch")
     order = sorted(range(len(visual)), key=visual.__getitem__)
     for name in ("mbs", "padded_mbs", "group_lens", "padding_lengths",
                  "padded_to_lengths", "align_to_lengths", "old_cu_seqlens_list", "forward_indices"):

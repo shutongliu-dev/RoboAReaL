@@ -309,6 +309,10 @@ class ExternalRollouts:
         outcome = gateway.finalize_session(sid)
         if not outcome["rewards"]:
             raise ValueError("The adapter did not provide a reward")
+        if self.transition_cache:
+            episode.metrics["transitions"] = [
+                e["transition"] for e in events if e["kind"] == "environment.step" and e.get("transition")
+            ]
         return dict(process=process, level=level, events=events, tools=tools, reward=outcome["reward"])
 
     @contextmanager
@@ -339,17 +343,21 @@ class ExternalRollouts:
             yield episode, slot, server, key, leased, ready
             slot.uses += 1
 
-    def run_proxy_episode(self, group, model_url, model_name, client_key):
+    def run_proxy_episode(self, group, model_url, model_name, client_key, *, binding=None, timing=None):
         """AReaL owns sampling, session credentials, interactions and reward export."""
         task = deepcopy(self.adapter.task(group))
         self.slots.request(1, more=False)
-        with self._episode(task, None, self.args.output) as (episode, slot, server, key, _, _):
+        with self._episode(task, binding, self.args.output) as (episode, slot, server, key, _, _):
             with server as (_, url):
                 endpoints = Endpoints(model_url, model_name, url, client_key, key)
                 result = self._run_and_score(episode, endpoints)
             reward = float(result["reward"])
+            if timing is not None:
+                timing.update(start_ns=result["process"].started_ns, end_ns=result["process"].ended_ns,
+                              terminal_ns=episode.terminal_ns)
             store_json(episode.directory / "episode.json", dict(
                 task=task, group_index=group, agent=result["process"].name, reward=reward,
+                **({"policy": binding, "timing": timing} if binding else {}),
                 metrics=episode.metrics, slot=slot.index, worker_reused=slot.uses > 0,
                 tool_calls=[e["tool"] for e in result["tools"]],
             ), immutable=True)
@@ -405,10 +413,6 @@ class ExternalRollouts:
                 end_ns=process.ended_ns,
                 terminal_ns=episode.terminal_ns,
             )
-            if self.transition_cache:
-                episode.metrics["transitions"] = [
-                    e["transition"] for e in events if e["kind"] == "environment.step" and e.get("transition")
-                ]
             row.update(
                 setup_started_ns=started,
                 leased_ns=leased,

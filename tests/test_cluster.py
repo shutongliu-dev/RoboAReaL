@@ -142,6 +142,9 @@ class NativeTests(unittest.TestCase):
                                      "train_dataset.batch_size=64", "rollout.max_concurrent_rollouts=128"])
             cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
             self.assertEqual(driver.plan(cfg, robot)["allocated_gpus"], 128)
+            with patch.object(cfg.actor, "backend", "fsdp:d65"), patch.object(cfg.rollout, "backend", "sglang:d63"):
+                with self.assertRaisesRegex(ValueError, "one group"):
+                    driver.plan(cfg, robot)
             with patch.object(areal, "PPOTrainer") as trainer:
                 driver.train(cfg, robot)
                 self.assertNotEqual(cfg.rollout.agent.admin_api_key, "areal-admin-key")
@@ -162,6 +165,12 @@ class NativeTests(unittest.TestCase):
                 driver.plan(cfg, robot)
 
     def test_inline_agent_with_upstream_session(self):
+        self.exercise_proxy(False)
+
+    def test_native_group_pins_all_requests_across_publication(self):
+        self.exercise_proxy(True)
+
+    def exercise_proxy(self, pinned):
         from areal.api.cli_args import AgentConfig, InferenceEngineConfig
         from areal.api.io_struct import ModelResponse
         from areal.engine.sglang_remote import SGLangBackend
@@ -182,15 +191,16 @@ class NativeTests(unittest.TestCase):
             _proxy_gateway_addr = None
 
             def get_version(self):
-                return 3
+                return 4 if pinned and self.requests else 3
 
             async def agenerate(self, req):
-                wire = SGLangBackend().build_generation_request(req, with_lora=True, version=3)
+                version = self.get_version()
+                wire = SGLangBackend().build_generation_request(req, with_lora=True, version=version)
                 self.requests.append((len(wire.payload["image_data"]), wire.payload["lora_path"]))
                 answer = req.tokenizer.encode(str(len(self.requests) - 1), add_special_tokens=False)
                 answer.append(req.tokenizer.eos_token_id)
                 return ModelResponse(input_tokens=req.input_ids, input_images=req.image_data,
-                                     output_tokens=answer, output_versions=[3] * len(answer),
+                                     output_tokens=answer, output_versions=[version] * len(answer),
                                      latency=.01, ttft=.01, output_logprobs=[-.1] * len(answer),
                                      tokenizer=req.tokenizer, processor=req.processor)
 
@@ -211,6 +221,62 @@ with urllib.request.urlopen(req, timeout=30) as reply:
         robot["options"]["workers_per_gpu"] = 3
         robot["options"]["adapter_options"]["reward"] = __name__ + ":model_score"
         engine = Source()
+        if pinned:
+            from areal.experimental.openai.types import concat_tensor_interactions
+            from transformers import AutoTokenizer
+            from roboareal.rollout.pinned import close_proxy, informative_group
+            from roboareal.trainer.robot_actor import episode_advantages
+
+            robot["options"]["adapter_options"]["command"][-1] += """
+with urllib.request.urlopen(req, timeout=30) as second:
+    assert json.load(second)["choices"]
+"""
+            engine = RemoteInfEngine(engine.config, SGLangBackend())
+            engine.logger = logging.getLogger(__name__)
+            engine.config.max_head_offpolicyness = 1
+            engine.set_version(3)
+            engine.addresses = ["127.0.0.1:1"]
+            engine.workflow_executor = type("Running", (), {"is_paused": lambda self: False})()
+            requests = []
+            tokenizer = AutoTokenizer.from_pretrained(engine.config.tokenizer_path)
+
+            async def server(**kwargs):
+                payload = kwargs["payload"]
+                requests.append((len(payload["image_data"]), payload["lora_path"]))
+                engine.set_version(4)
+                # Force a real RemoteInfEngine abort/resubmit across publication.
+                if len(requests) == 1:
+                    return {"meta_info": {"finish_reason": {"type": "abort", "message": "Abort before prefill"}}}
+                tokens = tokenizer.encode(str(len(requests)), add_special_tokens=False) + [tokenizer.eos_token_id]
+                return {"meta_info": {"finish_reason": {"type": "stop"},
+                                      "output_token_logprobs": [[-.1, t, None] for t in tokens]}}
+
+            with tempfile.TemporaryDirectory() as root:
+                Path(root, "weight_update_v3.robot.json").write_text(json.dumps(
+                    dict(revision=3, weight_sha256="a" * 64)))
+                wf = RemoteInfEngine._resolve_workflow(
+                    engine, driver.PINNED, dict(robot=robot, output=root, model_name="default",
+                                                update_path=str(Path(root, "weight_update"))),
+                    group_size=3, drop_incomplete_group=True, reward_normalization=False)
+                try:
+                    workflow_context.set(workflow_context.WorkflowContext(task_id=7, group_size=3))
+                    with patch("areal.infra.remote_inf_engine.arequest_with_retry", server):
+                        records = asyncio.run(wf.arun_episode(engine, {"robot_group": 0}))
+                    self.assertEqual(engine.get_version(), 4)
+                    self.assertEqual(requests, [(1, "libero-v3")] * 7)
+                    group = concat_tensor_interactions(records)
+                    self.assertEqual(group["rollout_group"].row_counts, (2, 2, 2))
+                    self.assertTrue(informative_group(group))
+                    episode_advantages([group], 4, 1)
+                    with self.assertRaisesRegex(ValueError, "stale"):
+                        episode_advantages([group], 5, 1)
+                    rows = [json.loads(f.read_text()) for f in Path(root).glob("*/*/episode.json")]
+                    self.assertEqual([r["policy"]["weight_sha256"] for r in rows], ["a" * 64] * 3)
+                finally:
+                    engine._run_destroy_callbacks()
+                    close_proxy()
+                self.assertFalse(cluster._pools)
+            return
 
         async def collect():
             workflow_context.set(workflow_context.WorkflowContext(task_id=17, group_size=3))

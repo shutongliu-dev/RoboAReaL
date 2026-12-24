@@ -95,7 +95,7 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 roboareal cluster --config "$six" --dry-run \
 
 机器人记录位于 `$AREAL_ROOT/robot/<experiment_name>/<trial_name>/<worker-id>/<episode-id>/`，其中 `episode.json` 保存归一化前的奖励、场景槽、工具名和指标。AReaL 单独写训练日志、模型和恢复数据。控制器被强制退出时不能依赖进程退出钩子生成完整的资源报告。
 
-### 采样报告
+### 采样和训练报告
 
 ```bash
 roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
@@ -110,7 +110,17 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | `workers` | 查看本机渲染卡编号、p50 和 p95、槽位与图像复用、动作缓存命中。不同主机可以有相同卡号。|
 | `imbalance` | 各 worker 局数和忙碌时长的最大值与均值之比。值为 1 表示均衡。|
 
-报告只覆盖已有记录的采样。缺少 `episode.json` 的目录可能正在运行，也可能已失败。旧记录缺少派发标识时计入 `ungrouped_episodes`。最终接收组数和有效训练更新数请查 AReaL 的训练日志。
+缺少 `episode.json` 的目录可能正在运行，也可能已失败。旧记录缺少派发标识时计入 `ungrouped_episodes`。没有训练记录的旧实验中，`updates` 和 `accepted_groups` 为 `null`。
+
+原生 LIBERO 训练会记录各组的采样版本、优化器执行结果和发布记录。先检查 `training.verified` 和 `training.problems`。例如 `behavior_policy_mismatch` 表示采样记录与训练使用的策略版本或已发布的权重摘要不符。核对通过只说明记录一致，实验是否完成还要查看 `training.launches`。
+
+| 字段 | 如何解读 |
+|---|---|
+| `updates`、`accepted_groups` | 按成功执行优化并完成发布的更新及其训练组计数。恢复时回滚的更新单独列入 `training.superseded_updates`。 |
+| `training.expired_in_queue`、`training.policy_lag` | 分别统计排队期间过期并被替换的组数，以及进入更新的组采样时落后的版本数。 |
+| `training.gpu_hours_per_update` | 各次启动的控制器时长乘分配卡数，求和后除以保留的更新数。强制退出时只能计到最后一条日志。 |
+
+对照前核对两个预检输出的 `preflight` 均为空且 `experiment_sha256` 一致。首次预检会读取底模权重、分词器和配置文件计算摘要。新实验请使用新目录。需要恢复时从首次启动起设置 `recover.mode=on +recover.freq_steps=1`，重启沿用相同的实验名、试验名和训练参数。控制器在 `run.json` 核对实验和仿真设置，拒绝复用不匹配的目录。
 
 两份原生 LIBERO 配置均启用 `stop_ura_on_terminal`。URA 在收到已终止的动作结果或确认 `finish_task` 后调用 SDK 的取消接口。单独收到成功标志不会中断，奖励仍取自仿真。SDK 关闭连接时可能报告 `TransportClosedError`，报告中的 `ura_transport_closed` 单列这类退出。旧版单机配对训练和 Qwen Code 沿用各自原来的退出行为。对比时两组应使用相同的退出设置。
 

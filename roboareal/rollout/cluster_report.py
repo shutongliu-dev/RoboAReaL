@@ -1,7 +1,8 @@
 """Read-only operational summary of native AReaL worker receipts.
 
 A receipt proves that one episode was sampled and scored. It does not prove that
-AReaL accepted its group or used it in an update, so neither is inferred here.
+AReaL accepted its group or used it in an update. Those facts come only from the
+event ledgers that the learner and controller write.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from .training_report import training_report
 
 _NATIVE_ID = re.compile(r"[0-9a-f]{32}")
 _AGENT_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,23}")
@@ -239,7 +242,8 @@ def cluster_report(root: Path) -> dict:
     """Summarize ``root/<worker-id>/<episode-id>/episode.json`` without modifying it.
 
     * Counts and rewards cover sampled episodes. ``accepted_groups`` and ``updates``
-      are always None because receipts do not record AReaL's later decisions.
+      count groups in published updates, from the trial's ledgers under ``training``.
+      They are None for runs without ledgers and are never inferred from receipts.
     * Durations cover the agent process, excluding setup and slot waits. Wall time
       runs from the first start to the last end, including idle gaps, so overlapping
       workers are not summed. Clock skew between hosts affects the overall value.
@@ -275,10 +279,12 @@ def cluster_report(root: Path) -> dict:
     for sample in samples:
         agents[sample.agent].append(sample)
     slots = Counter((s.worker, s.slot) for s in samples if s.slot is not None)
+    training = training_report(root)
     return {
         "scope": "sampled_episodes",
-        "accepted_groups": None,
-        "updates": None,
+        "accepted_groups": training.get("trained_groups") if training else None,
+        "updates": training.get("updates") if training else None,
+        "training": training,
         "overall": _summary(samples, issues),
         "sampled_groups": _groups(samples),
         "workers": workers,

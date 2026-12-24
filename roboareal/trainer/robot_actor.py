@@ -1,8 +1,10 @@
 """AReaL v1 FSDP extension for variable-length, multi-call robot episodes."""
 
 import json
+import math
 from pathlib import Path
 import re
+import time
 
 import torch
 import torch.distributed as dist
@@ -13,15 +15,26 @@ from areal.trainer.ppo.actor import PPOActorController
 from areal.utils.data import MicroBatchList
 
 from roboareal.backends.publication import adapter_digest, store_json
+from roboareal.rollout.consumption import ReadyGroups, group_ticket
+from roboareal.rollout.groups import reject_ready_group
+from roboareal.rollout.ledger import Ledger
 from roboareal.trajectory import group_advantages
 from .partition import order_modalities
 from .response_logits import ResponseLogits
 
 
+def adapter_receipt(update_path, revision):
+    return Path(update_path).parent / f"weight_update_v{revision}.robot.json"
+
+
+def read_adapter_record(update_path, revision):
+    return json.loads(adapter_receipt(update_path, revision).read_text(encoding="utf-8"))
+
+
 def record_adapter(path, update_path, revision):
     # AReaL deletes the disk transport directory after loading. Record its
     # digest next to it before allowing the worker to signal publication.
-    dest = Path(update_path).parent / f"weight_update_v{revision}.robot.json"
+    dest = adapter_receipt(update_path, revision)
     record = dict(revision=revision, weight_sha256=adapter_digest(Path(path)))
     try:
         store_json(dest, record, immutable=True)
@@ -42,6 +55,8 @@ def _local_advantages(data, version, max_lag):
         versions = item["versions"][raw].unique()
         if versions.numel() != 1 or not 0 <= version - int(versions.item()) <= max_lag:
             raise ValueError("Mixed, stale or future robot policy at consumption")
+        if "robot_dispatch" in item and group_ticket(item)[1] != int(versions.item()):
+            raise ValueError("Dispatch identity disagrees with the sampled token versions")
         mask = raw.float().roll(-1, dims=-1)
         counts = mask.sum(1).split(group.row_counts)
         weights = [score / float(count.sum()) for score, count in zip(scores, counts, strict=True)]
@@ -90,6 +105,36 @@ def episode_advantages(data, version, max_lag, cpu_group=None):
     return batches
 
 
+def batch_receipt(batches, version, cpu_group):
+    """Every group of one update across data-parallel ranks. Removes the identities
+    from the batches so that only model inputs reach packing and the loss."""
+    local, error = [], None
+    try:
+        for batch in batches:
+            token, revision = group_ticket(batch)
+            del batch["robot_dispatch"]
+            local.append(dict(dispatch=token, revision=revision, episodes=len(batch["rollout_group"].rewards),
+                              tokens=int(batch["loss_mask"].sum())))
+    except (KeyError, TypeError, ValueError) as exc:
+        # Join the gather first. Raising here would leave the other ranks blocked.
+        local, error = None, exc
+    shards = [None] * dist.get_world_size(cpu_group)
+    dist.all_gather_object(shards, local, group=cpu_group)
+    if any(shard is None for shard in shards):
+        raise ValueError("An actor rank received a group without a valid identity") from error
+    groups = [row for shard in shards for row in shard]
+    if len({row["dispatch"] for row in groups}) != len(groups):
+        raise ValueError("Actor ranks received the same robot group")
+    return dict(version=version, revision=version + 1, groups=groups, batch_ns=time.time_ns(),
+                rank_tokens=[sum(row["tokens"] for row in shard) for shard in shards])
+
+
+def update_applied(stats):
+    """AReaL skips the optimizer on a non-finite gradient but still advances the version."""
+    norm = float(stats["grad_norm"])
+    return bool(stats["update_successful"]) and math.isfinite(norm) and norm > 0
+
+
 def lockstep(layout, cpu_group, device):
     """Equalize visual and text forwards without changing loss or output order.
 
@@ -130,6 +175,7 @@ def lockstep(layout, cpu_group, device):
 
 class RobotActor(ResponseLogits, FSDPPPOActor):
     response_logits = True
+    ledger = receipt = None
 
     def _apply_peft_wrapper(self):
         names = [name for name, module in self.model.named_modules() if isinstance(module, torch.nn.Linear)]
@@ -169,22 +215,73 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         # the *preceding* hidden state, including during proximal recomputation.
         rows = [dict(item, input_token_loss_mask=item["loss_mask"].bool(),
                      loss_mask=item["loss_mask"].roll(-1, dims=-1)) for item in data]
+        for row in rows:
+            row.pop("robot_dispatch", None)
         return super().compute_logp(rows)
 
-    def compute_advantages(self, data, *, max_lag):
-        return episode_advantages(data, self.get_version(), max_lag, self.cpu_group)
+    def compute_advantages(self, data, *, max_lag, ledger):
+        version = self.get_version()
+        batches = episode_advantages(data, version, max_lag, self.cpu_group)
+        self.receipt = batch_receipt(batches, version, self.cpu_group)
+        if dist.get_rank() == 0 and self.ledger is None:
+            self.ledger = Ledger(Path(ledger), "learner", durable=True)
+        return batches
+
+    def optimizer_step(self):
+        stats = super().optimizer_step()
+        receipt, self.receipt = self.receipt, None
+        if receipt is None:
+            raise RuntimeError("Expected one optimizer step per robot batch")
+        applied = update_applied(stats)
+        if self.ledger is not None:
+            norm = float(stats["grad_norm"])
+            self.ledger.append("step", **receipt, applied=applied, grad_norm=norm if math.isfinite(norm) else None)
+        if not applied:
+            # Every rank sees the same reduced norm, so all of them stop here
+            # instead of publishing unchanged weights as a new revision.
+            raise ValueError(f"The robot update did not change the policy: {stats}")
+        return stats
 
 
 class RobotController(PPOActorController):
+    """Account for groups between AReaL's ready queue and the actor ranks."""
+
+    ledger = learner_path = ready = None
+
+    def prepare_batch(self, dataloader, *args, **kwargs):
+        config = self.rollout.config
+        if self.ready is None:
+            self.ready = ReadyGroups(config.consumer_batch_size, config.max_head_offpolicyness)
+        started, version, expired = time.time_ns(), self.get_version(), []
+        fetch = super().prepare_batch
+
+        def release(items):
+            for item in items:
+                reject_ready_group(self.rollout.staleness_manager)
+            expired.extend(map(group_ticket, items))
+            self.clear_batches(items)
+
+        batch = self.ready.take(version, lambda: fetch(dataloader, *args, **kwargs), release)
+        self.ledger.append("batch", version=version, started_ns=started, held=len(self.ready.held),
+                           groups=list(map(group_ticket, batch)), expired=expired)
+        return batch
+
     def compute_advantages(self, data):
-        return super().compute_advantages(data, max_lag=self.rollout.config.max_head_offpolicyness)
+        return super().compute_advantages(data, max_lag=self.rollout.config.max_head_offpolicyness,
+                                          ledger=str(self.learner_path))
 
 
 class RobotTrainer(PPOTrainer):
     """Retain upstream scheduler, rollout controller, dispatch, update and recovery."""
 
+    def __init__(self, config, *args, ledger, learner_path, **kwargs):
+        # The upstream constructor creates the actor and exports revision zero.
+        self.ledger, self.learner_path = ledger, learner_path
+        super().__init__(config, *args, **kwargs)
+
     def _create_train_engine(self, actor_config, alloc):
         actor = RobotController(train_engine=RobotActor, config=actor_config, scheduler=self.scheduler)
+        actor.ledger, actor.learner_path = self.ledger, self.learner_path
         actor.create_process_group(parallel_strategy=alloc.parallel)
         return actor
 
@@ -193,4 +290,15 @@ class RobotTrainer(PPOTrainer):
         cfg = self.config
         update = WeightUpdateMeta.from_disk(cfg.experiment_name, cfg.trial_name, cfg.cluster.fileroot)
         record_adapter(path, update.path, 0)
+        self.ledger.append("initial", **read_adapter_record(update.path, 0))
         return path
+
+    def _update_weights_and_publish_version(self, meta, new_version):
+        started = time.time_ns()
+        result = super()._update_weights_and_publish_version(meta, new_version)
+        # Reached only after every inference replica loaded the revision.
+        stats = self.rollout.staleness_manager.get_stats()
+        self.ledger.append("published", started_ns=started,
+                           **read_adapter_record(self.weight_update_meta.path, new_version),
+                           queue=dict(accepted=stats.accepted, rejected=stats.rejected, running=stats.running))
+        return result

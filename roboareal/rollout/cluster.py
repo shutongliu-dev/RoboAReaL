@@ -10,6 +10,7 @@ from threading import Lock
 from types import SimpleNamespace
 
 from .external import ExternalRollouts, validate_cache_options
+from .ledger import WORKER_FILE, Ledger
 
 
 def validate_robot(robot):
@@ -62,7 +63,11 @@ def _release_pool(key):
         pool = _pools.pop(key, None)
     if pool is not None:
         atexit.unregister(pool.close)
-        pool.close()
+        try:
+            pool.close()
+        finally:
+            if pool.ledger is not None:
+                pool.ledger.close()
 
 
 def _pool(robot, output, engine=None):
@@ -77,7 +82,10 @@ def _pool(robot, output, engine=None):
                 options["reset_prefetch_gpu"] = device
             args = SimpleNamespace(output=root, backend_options=options, render_gpus=[device],
                                    turn_limit=robot["turn_limit"], episode_timeout=robot["episode_timeout"])
+            # Buffered appends survive a worker crash and add no fsync to a rollout.
+            ledger = Ledger(root / WORKER_FILE, "worker", durable=False) if engine is not None else None
             pool = ExternalRollouts(args, None, root / "traces")
+            pool.ledger = ledger
             _pools[key] = pool
             atexit.register(pool.close)
             if engine is not None:

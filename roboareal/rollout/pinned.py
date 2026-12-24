@@ -16,6 +16,7 @@ from areal.infra import workflow_context
 from roboareal.inference.areal_proxy import PinnedEngine, serve_proxy
 from roboareal.inference.episodes import call_disposition
 from .cluster import _pool
+from .ledger import GroupTally
 
 
 class _EngineView:
@@ -75,7 +76,7 @@ def read_policy(update_path, name, revision):
     return dict(record, alias=get_versioned_lora_name(name, revision), kind="lora")
 
 
-def select_interactions(records, capture, outcome):
+def select_interactions(records, capture, outcome, *, dispatch=None):
     """Validate each export against a unique provider call, then cut at termination."""
     selected = {}
     for key, interaction in records.items():
@@ -98,6 +99,10 @@ def select_interactions(records, capture, outcome):
         interaction.rollout_reward = interaction.reward = outcome["reward"]
         for field in ("rewards", "original_rewards"):
             row[field] = row["rewards"].new_tensor([outcome["reward"]])
+        if dispatch is not None:
+            # Plain metadata stays readable on the controller, where AReaL keeps
+            # only references to the token tensors.
+            row["robot_dispatch"] = [dict(id=dispatch, revision=capture.revision)]
         selected[key] = interaction
     capture.check()
     if not selected:
@@ -116,7 +121,7 @@ class PinnedRobotWorkflow(RolloutWorkflow):
     def __init__(self, *, robot, output, model_name, update_path):
         self.robot, self.output, self.model_name = robot, output, model_name
         self.update_path = update_path
-        self._task = self._binding = None
+        self._task = self._binding = self._tally = self._policy = self._ledger = None
         # The dataset index repeats across epochs. Keep separate dispatches distinct.
         self._dispatch_id = secrets.token_hex(16)
 
@@ -129,13 +134,33 @@ class PinnedRobotWorkflow(RolloutWorkflow):
         task = (ctx.task_id, index)
         if self._binding is None:
             self._task = task
+            self._tally = GroupTally(self._dispatch_id, ctx.group_size)
             self._binding = asyncio.create_task(asyncio.to_thread(
                 read_policy, self.update_path, engine.config.lora_name, engine.get_version()))
         if self._task != task:
             raise RuntimeError("A pinned workflow cannot be reused across tasks")
-        policy = await asyncio.shield(self._binding)
+        outcome, reward, error = "failed", None, None
+        try:
+            pool = await asyncio.to_thread(_pool, self.robot, self.output, engine)
+            self._ledger = pool.ledger
+            selected, reward = await self._sample(engine, pool, ctx, index)
+            # drop_incomplete_group discards the entire task after a stale sample.
+            outcome = "stale" if selected is None else "scored"
+            return selected
+        except asyncio.CancelledError:
+            outcome = "cancelled"
+            raise
+        except Exception as exc:
+            error = exc
+            raise
+        finally:
+            settled = self._tally.finish(ctx.sample_idx, outcome, reward=reward, error=error)
+            if settled and self._ledger is not None:
+                self._ledger.append("group", **self._tally.record(self._policy, engine.get_version()))
+
+    async def _sample(self, engine, pool, ctx, index):
+        policy = self._policy = await asyncio.shield(self._binding)
         revision = policy["revision"]
-        pool = await asyncio.to_thread(_pool, self.robot, self.output, engine)
         if pool.prefetch and ctx.sample_idx == 0:
             # Prefetch the actual dispatch, even under shuffling and work stealing.
             pool.prefetch.submit(pool.adapter.preview_reset, index)
@@ -150,5 +175,5 @@ class PinnedRobotWorkflow(RolloutWorkflow):
 
         records, capture, outcome = await proxy.interactions(invoke, revision)
         if engine.get_version() - revision > engine.config.max_head_offpolicyness:
-            return None  # drop_incomplete_group discards the entire task
-        return select_interactions(records, capture, outcome)
+            return None, outcome["reward"]
+        return select_interactions(records, capture, outcome, dispatch=self._dispatch_id), outcome["reward"]

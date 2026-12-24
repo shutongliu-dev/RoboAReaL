@@ -112,6 +112,85 @@ class NativeTests(unittest.TestCase):
                 with patch.object(cfg.cluster, "n_gpus_per_node", 5), self.assertRaisesRegex(ValueError, "capacity"):
                     driver.plan(cfg, robot)
 
+    def test_trial_identity_separates_learning_arm_and_placement(self):
+        from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
+        from omegaconf import OmegaConf
+        from roboareal.rollout.trial import differences, trial_record
+
+        configs = Path(__file__).resolve().parents[1] / "configs/cluster"
+
+        def record(name, *overrides):
+            with tempfile.TemporaryDirectory() as root, patch.dict(
+                os.environ, AREAL_ROOT=root, MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"],
+                LIBERO_DATA=root, LIBERO_PYTHON=sys.executable,
+            ):
+                raw, _ = parse_cli_args(["--config", str(configs / name), *overrides])
+                cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
+                cfg.rollout.agent.admin_api_key = "private-admin-value"
+                robot = driver.load_robot(configs / cfg.train_dataset.path)
+                result = trial_record(cfg, robot, driver.plan(cfg, robot))
+                text = json.dumps(result)
+                for private in ("private-admin-value", root, os.environ["MODEL"], sys.executable):
+                    self.assertNotIn(private, text)
+                return result
+
+        local = record("libero-6gpu.yaml", "trial_name=a")
+        ray = record("libero.yaml", "trial_name=b", "sglang.mem_fraction_static=0.5")
+        self.assertEqual(differences(local["experiment"], ray["experiment"]), [])
+        self.assertEqual(local["experiment_sha256"], ray["experiment_sha256"])
+        self.assertNotEqual(local["deployment"], ray["deployment"])
+        reference = record("libero-6gpu.yaml", "train_dataset.path=libero-reference.json")
+        self.assertEqual(reference["experiment_sha256"], local["experiment_sha256"])
+        changed = differences(reference["treatment"], local["treatment"])
+        self.assertIn("arm", changed)
+        self.assertIn("execution.fused_osc", changed)
+        for override, key in [("actor.optimizer.lr=0.001", "learning.actor.optimizer.lr"), ("seed=1", "learning.seed"),
+                              ("train_dataset.batch_size=4", "learning.train_dataset.batch_size"),
+                              ("+total_train_steps=2", "learning.total_train_steps")]:
+            other = record("libero-6gpu.yaml", override)
+            self.assertIn(key, differences(other["experiment"], local["experiment"]))
+            self.assertNotEqual(other["experiment_sha256"], local["experiment_sha256"])
+
+    def test_launch_claims_the_trial_and_records_failure(self):
+        from roboareal.rollout.training_report import training_report
+
+        class Interrupted(Exception):
+            pass
+
+        config = Path(__file__).resolve().parents[1] / "configs/cluster/libero.yaml"
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            os.environ, AREAL_ROOT=root, MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"],
+            LIBERO_DATA=root, LIBERO_PYTHON=sys.executable,
+        ), patch("roboareal.trainer.robot_actor.RobotTrainer") as trainer:
+            folder = Path(root, "transport")
+            folder.mkdir()
+            receipts = [folder / f"weight_update_v{i}.robot.json" for i in range(4)]
+            for path in receipts:
+                path.write_text("{}")
+            handle = trainer.return_value.__enter__.return_value
+            handle.weight_update_meta.path = str(folder / "weight_update")
+            handle.recover_info.last_step_info.global_step = 1
+            handle.train.side_effect = Interrupted
+            args = ["--config", str(config), "trial_name=one"]
+            with self.assertRaises(Interrupted):
+                driver.launch(args)
+            trial = Path(root, "robot/robo_libero/one")
+            self.assertEqual(training_report(trial)["launches"][0]["status"], "failed")
+            before = sorted(trial.rglob("*"))
+            for dry_run in (True, False):
+                with self.assertRaisesRegex(ValueError, "already exists"):
+                    driver.launch(args, dry_run=dry_run)
+            with self.assertRaisesRegex(ValueError, "freq_steps"):
+                driver.launch([*args, "recover.mode=on"])
+            resume = [*args, "recover.mode=on", "+recover.freq_steps=1"]
+            with self.assertRaisesRegex(ValueError, "learning.seed"):
+                driver.launch([*resume, "seed=3"])
+            self.assertEqual(sorted(trial.rglob("*")), before)
+            handle.train.side_effect = None
+            driver.launch(resume)
+            self.assertEqual([p.exists() for p in receipts], [True, True, True, False])
+            self.assertEqual([e["status"] for e in training_report(trial)["launches"]], ["failed", "completed"])
+
     def test_local_gpu_visibility(self):
         with patch.dict(os.environ, CUDA_VISIBLE_DEVICES="5,1,2,0,4,3"), patch("torch.cuda.device_count", return_value=6):
             driver.check_local_devices(6)
@@ -311,6 +390,17 @@ with urllib.request.urlopen(req, timeout=30) as second:
                     self.assertEqual(report["sampled_groups"]["equal_reward"], 0)
                     self.assertEqual(report["workers"]["worker-0"]["render_gpus"], [0])
                     self.assertEqual(report["overall"]["timed_episodes"], 3)
+                    # The identity survives AReaL's grouping, and the worker ledger
+                    # settles the same dispatch exactly once.
+                    from roboareal.rollout.consumption import group_ticket
+                    from roboareal.rollout.ledger import WORKER_FILE, read_ledger
+
+                    path, = Path(root).glob(f"*/{WORKER_FILE}")
+                    (_, settled), damage = read_ledger(path)
+                    self.assertFalse(any(damage.values()))
+                    self.assertEqual(group_ticket(group), (settled["dispatch"], 3))
+                    self.assertEqual({r["dispatch"]["id"] for r in rows}, {settled["dispatch"]})
+                    self.assertEqual((settled["reason"], settled["version"], settled["samples"]["scored"]), (None, 4, 3))
                 finally:
                     engine._run_destroy_callbacks()
                     close_proxy()

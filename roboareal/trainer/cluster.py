@@ -5,8 +5,11 @@ import os
 import secrets
 from pathlib import Path
 
+from roboareal.backends.journal import RunJournal
 from roboareal.cli import _expand, load_job
 from roboareal.rollout.cluster import validate_robot
+from roboareal.rollout.ledger import Ledger, launch_name, role_path
+from roboareal.rollout.trial import check_trial, claim_trial, supersede_adapters, trial_record
 
 WORKFLOW = "roboareal.rollout.cluster.RobotAgent"
 PINNED = "roboareal.rollout.pinned.PinnedRobotWorkflow"
@@ -49,6 +52,8 @@ def libero_settings(config, robot):
             or actor.reward_norm or actor.adv_norm or config.gconfig.reward_normalization
             or not actor.recompute_logprob or not actor.use_decoupled_loss):
         raise ValueError("RobotActor needs raw group rewards, token_mean and one decoupled PPO minibatch")
+    if config.dynamic_bs:
+        raise ValueError("Use fixed batches of robot groups so that every update sees the same number of episodes")
     if config.rollout.agent.chat_template_type != "hf":
         raise ValueError("Use independent HF responses to exclude post-terminal calls")
     if actor.enable_tree_training or actor.mb_spec.granularity != 1 or actor.mb_spec.n_mbs_divisor != 1:
@@ -124,6 +129,8 @@ def plan(config, robot):
         raise ValueError("Enable SGLang LoRA with enough rank for the actor")
     if actor.use_lora and actor.weight_update_mode != "disk":
         raise ValueError("Use AReaL disk publication for LoRA")
+    if recovering(config) and not any((config.recover.freq_steps, config.recover.freq_epochs, config.recover.freq_secs)):
+        raise ValueError("Recovery has no checkpoint schedule. Set recover.freq_steps, for example to 1")
     settings = {}
     if "libero_arm" in robot:
         if train.parallel.world_size != train.parallel.dp_size:
@@ -151,7 +158,49 @@ def check_local_devices(required):
         raise ValueError(f"Local job requires {required} GPUs but CUDA sees {visible}")
 
 
+def trial_root(config):
+    return Path(config.cluster.fileroot) / "robot" / config.experiment_name / config.trial_name
+
+
+def recovering(config):
+    return config.recover.mode not in ("disabled", "off")
+
+
+def preflight(config, robot):
+    """Problems on this host only. Remote workers can have a different filesystem."""
+    if "libero_arm" not in robot:
+        return []
+    from recipes.libero.preflight import inspect_host
+
+    return inspect_host(robot["options"]["adapter_options"])
+
+
 def train(config, robot):
+    """Own the trial for one controller launch and leave a terminal event if possible."""
+    root = trial_root(config)
+    # server_config and the LoRA layer selection below rewrite the parsed config.
+    resolved = plan(config, robot)
+    record = trial_record(config, robot, resolved)
+    root.mkdir(parents=True, exist_ok=True)
+    with RunJournal(root).lock():
+        restarted = claim_trial(root, record, resume=recovering(config))
+        name = launch_name()
+        ledger = Ledger(role_path(root, "controller", name), "controller", durable=True,
+                        accounting="libero_arm" in robot, restarted=restarted, **record["deployment"],
+                        groups_per_batch=resolved["groups_per_batch"], samples_per_group=resolved["samples_per_group"],
+                        max_lag=resolved["max_lag"], source_sha256=record["source_sha256"])
+        try:
+            _train(config, robot, root, ledger, role_path(root, "learner", name))
+        except BaseException as error:
+            ledger.append("finished", status="failed", error=type(error).__name__)
+            raise
+        else:
+            ledger.append("finished", status="completed")
+        finally:
+            ledger.close()
+
+
+def _train(config, robot, root, ledger, learner_path):
     from areal import PPOTrainer
     from areal.infra.utils.http import DEFAULT_ADMIN_API_KEY
     from datasets import Dataset
@@ -164,9 +213,8 @@ def train(config, robot):
     if not agent.admin_api_key or agent.admin_api_key == DEFAULT_ADMIN_API_KEY:
         agent.admin_api_key = secrets.token_urlsafe(32)
     dataset = Dataset.from_dict({"robot_group": range(robot["groups_per_epoch"])})
-    root = Path(config.cluster.fileroot) / "robot" / config.experiment_name / config.trial_name
     kwargs = dict(robot=robot, output=str(root), model_name=config.rollout.model)
-    trainer_cls, workflow, extra = PPOTrainer, WORKFLOW, {}
+    trainer_cls, workflow, extra, owned = PPOTrainer, WORKFLOW, {}, {}
     if "libero_arm" in robot:
         from .robot_actor import RobotTrainer
         settings = libero_settings(config, robot)
@@ -176,9 +224,15 @@ def train(config, robot):
         ]
         trainer_cls, workflow = RobotTrainer, PINNED
         extra["dynamic_filter_fn"] = "roboareal.rollout.pinned.informative_group"
-    with trainer_cls(config, train_dataset=dataset) as trainer:
+        owned = dict(ledger=ledger, learner_path=learner_path)
+    with trainer_cls(config, train_dataset=dataset, **owned) as trainer:
         if workflow == PINNED:
             kwargs["update_path"] = trainer.weight_update_meta.path
+            if recovering(config):
+                info = trainer.recover_info
+                revision = info.last_step_info.global_step + 1 if info else 0
+                dropped = supersede_adapters(Path(kwargs["update_path"]).parent, revision)
+                ledger.append("recovered", revision=revision, superseded=dropped)
         trainer.train(workflow=workflow, workflow_kwargs=kwargs, **extra)
 
 
@@ -193,8 +247,14 @@ def launch(argv, *, dry_run=False):
         config, path = load_expr_config(argv, GRPOConfig)
     robot = load_robot(Path(path).parent / config.train_dataset.path)
     resolved = plan(config, robot)
-    print(json.dumps(resolved, indent=2), flush=True)
+    record = trial_record(config, robot, resolved)
+    problems = preflight(config, robot)
+    print(json.dumps(dict(resolved, trial=str(trial_root(config)), experiment_sha256=record["experiment_sha256"],
+                          preflight=problems), indent=2), flush=True)
+    check_trial(trial_root(config), record, resume=recovering(config))
     if not dry_run:
         if resolved["scheduler"] == "local":
+            if problems:
+                raise ValueError("Fix this host before allocating GPUs:\n- " + "\n- ".join(problems))
             check_local_devices(resolved["allocated_gpus"])
         train(config, robot)

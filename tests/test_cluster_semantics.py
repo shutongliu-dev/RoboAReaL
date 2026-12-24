@@ -153,6 +153,24 @@ def distributed_case(rank, url):
             supervised.append(len(logits))
             return logits.sum()
 
+        # One receipt covers both ranks. Only the primary rank writes it.
+        from roboareal.trainer.robot_actor import batch_receipt
+
+        ticket = [dict(id=f"{rank:032x}", revision=3)] * 2
+        batch, = episode_advantages([dict(group, robot_dispatch=ticket)], 3, 1, cpu)
+        receipt = batch_receipt([batch], 3, cpu)
+        assert "robot_dispatch" not in batch
+        assert receipt["rank_tokens"] == [2, 6] and receipt["revision"] == 4
+        assert [g["dispatch"] for g in receipt["groups"]] == [f"{r:032x}" for r in range(2)]
+        for bad, message in [([dict(id="a" * 32, revision=3)] * 2, "same robot group"),
+                             (ticket if rank == 0 else None, "valid identity")]:
+            try:
+                batch_receipt([dict(batch, robot_dispatch=bad)], 3, cpu)
+            except ValueError as error:
+                assert message in str(error), error
+            else:
+                raise AssertionError("Both ranks must reject " + message)
+
         actor.model = model
         actor.forward_backward_batch(work, loss)
         assert forwards == [False, False, True, True]
@@ -239,6 +257,106 @@ class ActorTests(unittest.TestCase):
         group["versions"][0, 2] = 2
         with self.assertRaisesRegex(ValueError, "Mixed"):
             episode_advantages([group], 3, 1)
+
+    def test_dispatch_identity_must_match_sampled_versions(self):
+        from roboareal.trainer.robot_actor import episode_advantages
+
+        group = dict(toy_group([1, 2], [1, 1], [0., 1.]), robot_dispatch=[dict(id="a" * 32, revision=2)] * 2)
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            episode_advantages([group], 3, 1)
+
+    def test_only_an_applied_update_is_recorded_as_one(self):
+        from areal.engine.fsdp_engine import FSDPPPOActor
+        from roboareal.rollout.ledger import Ledger, read_ledger
+        from roboareal.trainer.robot_actor import RobotActor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            actor = object.__new__(RobotActor)
+            actor.ledger = Ledger(Path(tmp) / "learner.jsonl", "learner", durable=True)
+            self.addCleanup(actor.ledger.close)
+            for norm, successful, applied in [(1.5, True, True), (float("nan"), False, False), (0., True, False)]:
+                actor.receipt = dict(version=0, revision=1, groups=[])
+                stats = dict(update_successful=successful, grad_norm=norm, lr=1e-4)
+                with patch.object(FSDPPPOActor, "optimizer_step", return_value=stats):
+                    if applied:
+                        self.assertIs(actor.optimizer_step(), stats)
+                        with self.assertRaisesRegex(RuntimeError, "one optimizer step"):
+                            actor.optimizer_step()
+                    else:
+                        with self.assertRaisesRegex(ValueError, "did not change"):
+                            actor.optimizer_step()
+            events, _ = read_ledger(actor.ledger.path)
+            self.assertEqual([e["applied"] for e in events[1:]], [True, False, False])
+            self.assertIsNone(events[2]["grad_norm"])
+
+    def test_group_expiring_in_the_ready_queue_is_replaced(self):
+        from areal.infra.controller.train_controller import TrainController
+        from areal.infra.staleness_manager import StalenessManager
+        from roboareal.rollout.ledger import Ledger, read_ledger
+        from roboareal.trainer.robot_actor import RobotController
+
+        version = SimpleNamespace(value=0, get_version=lambda: version.value)
+        manager = StalenessManager(version_provider=version, max_concurrent_rollouts=8,
+                                   consumer_batch_size=2, max_staleness=1)
+        controller = object.__new__(RobotController)
+        controller.rollout = SimpleNamespace(
+            config=SimpleNamespace(consumer_batch_size=2, max_head_offpolicyness=1), staleness_manager=manager)
+        cleared, order, count = [], iter([1, 2, 3, 4, 5, 6, 7, 8]), 0
+
+        def deliver(self, dataloader, workflow, group_size):
+            nonlocal count
+            assert (dataloader, workflow, group_size) == ("data", "flow", 3)
+            rows = []
+            for i in (next(order), next(order)):
+                # AReaL would block forever here if expired groups kept their slots.
+                assert manager.get_capacity() > 0
+                manager.on_rollout_submitted()
+                manager.on_rollout_accepted()
+                count += 1
+                # Group 4 started at revision zero and finished last.
+                rows.append(dict(index=i, robot_dispatch=[dict(id=f"{i:032x}", revision=0 if i == 4 else version.value)]))
+            return rows
+
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(TrainController, "prepare_batch", deliver),
+              patch.object(TrainController, "get_version", lambda self: version.value),
+              patch.object(TrainController, "clear_batches", lambda self, *items: cleared.extend(items))):
+            controller.ledger = Ledger(Path(tmp) / "controller.jsonl", "controller", durable=True)
+            self.addCleanup(controller.ledger.close)
+            batches = []
+            for value in (0, 2, 3):
+                version.value = value
+                batches.append([g["index"] for g in controller.prepare_batch("data", workflow="flow", group_size=3)])
+            events, _ = read_ledger(controller.ledger.path)
+        self.assertEqual(batches, [[1, 2], [3, 5], [6, 7]])
+        self.assertEqual([[g["index"] for g in items] for items in cleared], [[4]])
+        stats = manager.get_stats()
+        self.assertEqual((stats.accepted, stats.rejected, stats.running), (count - 1, 1, 0))
+        self.assertEqual([len(e["expired"]) for e in events[1:]], [0, 1, 0])
+        self.assertEqual([e["held"] for e in events[1:]], [0, 1, 1])
+
+    def test_publication_is_recorded_after_replicas_load_it(self):
+        from areal import PPOTrainer
+        from roboareal.rollout.ledger import Ledger, read_ledger
+        from roboareal.trainer.robot_actor import RobotTrainer, adapter_receipt
+
+        trainer = object.__new__(RobotTrainer)
+        stats = SimpleNamespace(accepted=2, rejected=1, running=3)
+        trainer.rollout = SimpleNamespace(staleness_manager=SimpleNamespace(get_stats=lambda: stats))
+        with tempfile.TemporaryDirectory() as tmp:
+            trainer.weight_update_meta = SimpleNamespace(path=str(Path(tmp) / "weight_update"))
+            trainer.ledger = Ledger(Path(tmp) / "controller.jsonl", "controller", durable=True)
+            self.addCleanup(trainer.ledger.close)
+            adapter_receipt(trainer.weight_update_meta.path, 1).write_text(
+                json.dumps(dict(revision=1, weight_sha256="b" * 64)))
+            with patch.object(PPOTrainer, "_update_weights_and_publish_version", side_effect=[RuntimeError, None]):
+                with self.assertRaises(RuntimeError):
+                    trainer._update_weights_and_publish_version("meta", 1)
+                self.assertEqual(len(read_ledger(trainer.ledger.path)[0]), 1)
+                trainer._update_weights_and_publish_version("meta", 1)
+            event = read_ledger(trainer.ledger.path)[0][-1]
+            self.assertEqual((event["kind"], event["revision"], event["weight_sha256"]), ("published", 1, "b" * 64))
+            self.assertEqual(event["queue"], dict(accepted=2, rejected=1, running=3))
 
     def test_terminal_summary_is_excluded(self):
         from roboareal.inference.areal_proxy import Capture

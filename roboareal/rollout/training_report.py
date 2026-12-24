@@ -1,0 +1,228 @@
+"""Reconstruct learner activity from the ledgers of one native trial, offline.
+
+An update counts once actor rank zero reported an applied optimizer step and the
+controller then finished publishing the same revision. Sampled groups, accepted
+groups and optimizer steps without a publication are listed separately.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from roboareal.metrics import percentiles
+
+from .ledger import WORKER_FILE, launches, read_ledger, role_path
+
+_REASONS = ("equal_reward", "stale", "failed", "cancelled")
+
+
+@dataclass
+class Update:
+    """One published revision with the groups its optimizer step consumed."""
+
+    revision: int
+    weight_sha256: str
+    lags: list[int]
+    episodes: int
+    tokens: int
+    dispatches: list[str]
+    batch_started_ns: int
+    batch_ready_ns: int
+    step_ns: int
+    publish_started_ns: int
+    published_ns: int
+
+
+@dataclass
+class Trial:
+    """Events of one trial. ``problems`` make totals lower bounds or unusable."""
+
+    launches: list[dict] = field(default_factory=list)
+    updates: list[Update] = field(default_factory=list)
+    superseded: int = 0
+    unpublished: int = 0
+    expired: dict[str, int] = field(default_factory=dict)
+    settled: dict[str, dict] = field(default_factory=dict)
+    initial_sha256: str | None = None
+    problems: Counter = field(default_factory=Counter)
+    accounting: bool = True
+
+
+def _load(path: Path, problems: Counter, label: str) -> list[dict]:
+    try:
+        events, damage = read_ledger(path)
+    except FileNotFoundError:
+        return []
+    for name in ("corrupt_lines", "lost_records", "torn_tail"):
+        if damage[name]:
+            problems[f"{label}_{name}"] += damage[name]
+    return events
+
+
+def _launch(events: list[dict], steps: dict[int, dict], trial: Trial) -> list[Update]:
+    """Match batch, optimizer step and publication of each revision in one launch."""
+    updates, batch = [], None
+    used = set()
+    for event in events:
+        kind = event["kind"]
+        if kind == "initial":
+            if trial.initial_sha256 not in (None, event["weight_sha256"]):
+                trial.problems["initial_policy_changed"] += 1
+            trial.initial_sha256 = event["weight_sha256"]
+        elif kind == "batch":
+            batch = event
+            trial.expired.update((token, event["version"] - revision) for token, revision in event["expired"])
+        elif kind == "published":
+            step, taken, batch = steps.get(event["revision"]), batch, None
+            if step is None or taken is None or taken["version"] != step["version"]:
+                # Recovery republishes its checkpoint without training. Anything
+                # else means that a record is missing.
+                if taken is not None:
+                    trial.problems["publication_without_step"] += 1
+                continue
+            used.add(event["revision"])
+            consumed = Counter((g["dispatch"], g["revision"]) for g in step["groups"])
+            if (not step["applied"] or step["version"] + 1 != event["revision"]
+                    or consumed != Counter(map(tuple, taken["groups"]))):
+                trial.problems["batch_and_step_disagree"] += 1
+                continue
+            updates.append(Update(
+                revision=event["revision"], weight_sha256=event["weight_sha256"],
+                lags=[step["version"] - g["revision"] for g in step["groups"]],
+                episodes=sum(g["episodes"] for g in step["groups"]), tokens=sum(g["tokens"] for g in step["groups"]),
+                dispatches=[g["dispatch"] for g in step["groups"]], batch_started_ns=taken["started_ns"],
+                batch_ready_ns=taken["at_ns"], step_ns=step["at_ns"],
+                publish_started_ns=event["started_ns"], published_ns=event["at_ns"]))
+    trial.unpublished += len(steps.keys() - used)
+    return updates
+
+
+def load_trial(root: Path) -> Trial | None:
+    """Read every ledger. None means that the run predates them."""
+    root, trial = Path(root), Trial()
+    names = launches(root)
+    if not names:
+        return None
+    for name in names:
+        events = _load(role_path(root, "controller", name), trial.problems, "controller")
+        learner = _load(role_path(root, "learner", name), trial.problems, "learner")
+        if not events or events[0]["kind"] != "open":
+            trial.problems["unreadable_launch"] += 1
+            continue
+        header, last = events[0], events[-1]
+        trial.accounting &= header["accounting"]
+        # Recovery abandons every update after its checkpoint, even if the new
+        # launch stops before training them again.
+        for event in events:
+            if event["kind"] == "recovered":
+                kept = [u for u in trial.updates if u.revision <= event["revision"]]
+                trial.superseded += len(trial.updates) - len(kept)
+                trial.updates = kept
+        trial.updates += _launch(events, {e["revision"]: e for e in learner if e["kind"] == "step"}, trial)
+        trial.launches.append(dict(
+            status=last["status"] if last["kind"] == "finished" else "running_or_killed",
+            error=last.get("error"), seconds=(last["at_ns"] - header["at_ns"]) / 1e9,
+            allocated_gpus=header["allocated_gpus"], groups_per_batch=header["groups_per_batch"],
+            samples_per_group=header["samples_per_group"], max_lag=header["max_lag"],
+            queue=next((e["queue"] for e in reversed(events) if e["kind"] == "published"), None)))
+    for path in sorted(root.glob(f"*/{WORKER_FILE}")):
+        for event in _load(path, trial.problems, "worker"):
+            if event["kind"] == "group":
+                if event["dispatch"] in trial.settled:
+                    trial.problems["duplicate_dispatch"] += 1
+                trial.settled[event["dispatch"]] = event
+    _check(trial)
+    return trial
+
+
+def _check(trial: Trial) -> None:
+    revisions = [u.revision for u in trial.updates]
+    if revisions and revisions != list(range(1, len(revisions) + 1)):
+        trial.problems["revision_gap"] += 1
+    used = [token for update in trial.updates for token in update.dispatches]
+    if len(set(used)) != len(used) or trial.expired.keys() & set(used):
+        trial.problems["group_used_twice"] += 1
+    limit = max((entry["max_lag"] for entry in trial.launches), default=0)
+    if any(not 0 <= lag <= limit for update in trial.updates for lag in update.lags):
+        trial.problems["lag_out_of_bounds"] += 1
+    sizes = {(e["groups_per_batch"], e["groups_per_batch"] * e["samples_per_group"]) for e in trial.launches}
+    if any((len(u.dispatches), u.episodes) not in sizes for u in trial.updates):
+        trial.problems["unexpected_batch_size"] += 1
+    weights = {0: trial.initial_sha256}
+    for update in trial.updates:
+        for token, lag in zip(update.dispatches, update.lags, strict=True):
+            event = trial.settled.get(token)
+            revision = update.revision - 1 - lag
+            if event is None:
+                trial.problems["untraced_groups"] += 1
+            elif event["reason"] is not None:
+                trial.problems["rejected_group_trained"] += 1
+            # A missing intermediate revision is already reported as a gap.
+            elif (event["revision"] != revision
+                  or (revision in weights and event["weight_sha256"] != weights[revision])):
+                trial.problems["behavior_policy_mismatch"] += 1
+        weights[update.revision] = update.weight_sha256
+
+
+def _seconds(pairs) -> dict:
+    values = [(end - start) / 1e9 for start, end in pairs]
+    return dict(n=len(values), total=round(sum(values), 6), **percentiles(values))
+
+
+def _phases(updates: list[Update], settled: dict) -> dict:
+    """Controller-clock phases. Queue time also depends on worker clocks."""
+    waited = [(settled[t]["at_ns"], u.batch_ready_ns) for u in updates for t in u.dispatches if t in settled]
+    return dict(
+        rollout_wait_s=_seconds((u.batch_started_ns, u.batch_ready_ns) for u in updates),
+        train_s=_seconds((u.batch_ready_ns, u.publish_started_ns) for u in updates),
+        publish_s=_seconds((u.publish_started_ns, u.published_ns) for u in updates),
+        group_queue_s=_seconds(waited))
+
+
+def _bottleneck(phases: dict) -> dict:
+    totals = {key: phases[f"{key}_s"]["total"] for key in ("rollout_wait", "train", "publish")}
+    whole = sum(totals.values())
+    return {key: round(value / whole, 6) if whole else None for key, value in totals.items()}
+
+
+def training_report(root: Path) -> dict | None:
+    """Aggregate one trial. Hours and GPU hours cover every launch, including failures."""
+    trial = load_trial(root)
+    if trial is None:
+        return None
+    groups = Counter(event["reason"] or "informative" for event in trial.settled.values())
+    errors: Counter = Counter()
+    for event in trial.settled.values():
+        errors.update(event["errors"])
+    seconds = sum(e["seconds"] for e in trial.launches)
+    gpu_hours = sum(e["seconds"] * e["allocated_gpus"] for e in trial.launches) / 3600
+    updates = trial.updates
+    trained = [token for update in updates for token in update.dispatches]
+    phases = _phases(updates, trial.settled)
+    report = dict(
+        launches=[{k: v for k, v in e.items() if k in ("status", "error", "seconds", "allocated_gpus", "queue")}
+                  for e in trial.launches],
+        accounting=trial.accounting,
+        verified=trial.accounting and not trial.problems,
+        problems=dict(trial.problems),
+        controller_hours=round(seconds / 3600, 6), allocated_gpu_hours=round(gpu_hours, 6),
+        settled_groups=dict(total=len(trial.settled), informative=groups["informative"],
+                            **{reason: groups[reason] for reason in _REASONS}),
+        failure_types=dict(errors))
+    if not trial.accounting:
+        return report
+    return dict(
+        report, updates=len(updates), revision=updates[-1].revision if updates else 0,
+        superseded_updates=trial.superseded, unpublished_steps=trial.unpublished,
+        initial_sha256=trial.initial_sha256, final_sha256=updates[-1].weight_sha256 if updates else trial.initial_sha256,
+        trained_groups=len(trained), expired_in_queue=len(trial.expired),
+        trained_episodes=sum(u.episodes for u in updates), trained_tokens=sum(u.tokens for u in updates),
+        # Still queued, trained by a superseded update, or lost with a controller.
+        informative_untrained=len({t for t, e in trial.settled.items() if e["reason"] is None}
+                                  - set(trained) - trial.expired.keys()),
+        policy_lag=dict(sorted(Counter(str(lag) for u in updates for lag in u.lags).items())),
+        updates_per_hour=round(3600 * len(updates) / seconds, 6) if seconds and updates else None,
+        gpu_hours_per_update=round(gpu_hours / len(updates), 6) if updates else None,
+        phases=phases, loop_share=_bottleneck(phases))

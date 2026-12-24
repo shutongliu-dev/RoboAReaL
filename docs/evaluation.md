@@ -2,6 +2,23 @@
 
 A scene seed chooses the physical case. A sampling seed controls model draws. Fix both when comparing checkpoints and repeat the panel at least once before attributing small changes to learning.
 
+## Recover an interrupted panel
+
+```bash
+roboareal panel-status runs/first
+roboareal panel-status runs/first --finalize
+```
+
+The first command reads the plan, cases and checkpoint summaries without starting a model. It reports missing and invalid indices separately, the slowest case, sampling counts and prior failures. A complete panel has one valid result per case and matching summaries. The scan is a snapshot and can change while workers are active.
+
+If an evaluator exited after a worker saved `episode.json` but before the corresponding case was written, look for `recoverable_cases`. Recovery requires a unique task match, an exact policy digest in the closed gateway session, a matching finalized reward and valid sampling receipts. Two competing scores, an unverified outcome or a conflicting summary block recovery. No outcomes are selected by reward.
+
+When `can_finalize` is true, `--finalize` acquires the evaluator lock and rescans before creating missing case records and extending the summary. Existing cases are immutable. The command is idempotent. It cannot infer a score from an unfinished agent or from server logs alone. Only use it on a trusted panel with its original plan.
+
+If cases still need sampling, repeat the original evaluation command with `--resume`. It checks the saved plan and weights, reuses verified results and starts serving at the first incomplete checkpoint. A complete panel needs no policy service. A missing case with no durable episode may require a new attempt. Check the stable agent workspace before resuming.
+
+## Run paired evaluations
+
 ```bash
 roboareal evaluate runs/policy --output runs/first --steps 0 24 \
   --policy-gpu 0 --render-gpus 0 --sampling-seed 731 --agent-workspace runs/cases --seeds 16 17 18 19

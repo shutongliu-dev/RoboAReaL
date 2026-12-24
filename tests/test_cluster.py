@@ -107,6 +107,7 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual((plan["samples_per_batch"], cfg.rollout.max_concurrent_rollouts), (24, 8))
                 self.assertEqual(plan["optimizations"]["arm"], arm)
                 self.assertEqual(plan["optimizations"]["prefetch"], arm == "integrated")
+                self.assertTrue(plan["optimizations"]["stop_ura_on_terminal"])
                 self.assertEqual((cfg.seed, cfg.total_train_steps), (812, 2))
                 with patch.object(cfg.cluster, "n_gpus_per_node", 5), self.assertRaisesRegex(ValueError, "capacity"):
                     driver.plan(cfg, robot)
@@ -304,6 +305,12 @@ with urllib.request.urlopen(req, timeout=30) as second:
                         episode_advantages([group], 5, 1)
                     rows = [json.loads(f.read_text()) for f in Path(root).glob("*/*/episode.json")]
                     self.assertEqual([r["policy"]["weight_sha256"] for r in rows], ["a" * 64] * 3)
+                    from roboareal.rollout.cluster_report import cluster_report
+                    report = cluster_report(Path(root))
+                    self.assertEqual(report["sampled_groups"]["complete"], 1)
+                    self.assertEqual(report["sampled_groups"]["equal_reward"], 0)
+                    self.assertEqual(report["workers"]["worker-0"]["render_gpus"], [0])
+                    self.assertEqual(report["overall"]["timed_episodes"], 3)
                 finally:
                     engine._run_destroy_callbacks()
                     close_proxy()

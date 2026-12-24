@@ -343,7 +343,8 @@ class ExternalRollouts:
             yield episode, slot, server, key, leased, ready
             slot.uses += 1
 
-    def run_proxy_episode(self, group, model_url, model_name, client_key, *, binding=None, timing=None):
+    def run_proxy_episode(self, group, model_url, model_name, client_key, *, binding=None, timing=None,
+                          dispatch=None):
         """AReaL owns sampling, session credentials, interactions and reward export."""
         task = deepcopy(self.adapter.task(group))
         self.slots.request(1, more=False)
@@ -352,12 +353,15 @@ class ExternalRollouts:
                 endpoints = Endpoints(model_url, model_name, url, client_key, key)
                 result = self._run_and_score(episode, endpoints)
             reward = float(result["reward"])
+            span = dict(start_ns=result["process"].started_ns, end_ns=result["process"].ended_ns,
+                        terminal_ns=episode.terminal_ns)
             if timing is not None:
-                timing.update(start_ns=result["process"].started_ns, end_ns=result["process"].ended_ns,
-                              terminal_ns=episode.terminal_ns)
+                timing.update(span)
             store_json(episode.directory / "episode.json", dict(
                 task=task, group_index=group, agent=result["process"].name, reward=reward,
-                **({"policy": binding, "timing": timing} if binding else {}),
+                timing=span, render_gpu=slot.gpu,
+                **({"policy": binding} if binding else {}),
+                **({"dispatch": dispatch} if dispatch else {}),
                 metrics=episode.metrics, slot=slot.index, worker_reused=slot.uses > 0,
                 tool_calls=[e["tool"] for e in result["tools"]],
             ), immutable=True)

@@ -3,5 +3,6 @@
   "turn_limit": 6,
   "episode_timeout": 480,
   "libero_arm": "integrated",
+  "stop_ura_on_terminal": true,
   "prefetch": true
 }

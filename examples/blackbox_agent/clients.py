@@ -90,6 +90,7 @@ def validate_agent_result(episode):
         result = json.loads((episode.workspace / "ura-run" / "result.json").read_text())
         if result["errors"]:
             raise OSError(f"Agent runtime error, see {episode.directory}")
+        return result["result"]
 
 
 def truncated(episode, process):

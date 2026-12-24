@@ -81,6 +81,9 @@ class BowlTransfer:
     def __init__(self, args, options):
         self.args = args
         self.data = options["data"]
+        self.stop_ura_on_terminal = options.get("stop_ura_on_terminal", False)
+        if type(self.stop_ura_on_terminal) is not bool:
+            raise ValueError("stop_ura_on_terminal must be a boolean")
         self.worker_metrics = WorkerMetrics()
         self.python = options["python"]
         self.target = worker_target(self.python, root=options.get("worker_root"), host=options.get("host"))
@@ -251,11 +254,25 @@ class BowlTransfer:
 
     def agent(self, episode, endpoints):
         text = "Finish placing the black bowl from the center of the table onto the plate."
-        return launch_tool_agent(self.args, episode, endpoints, SYSTEM, text)
+        spec = launch_tool_agent(self.args, episode, endpoints, SYSTEM, text)
+        if self.stop_ura_on_terminal and episode.task["agent"] == "ura":
+            spec.command.append("--stop-on-terminal")
+        return spec
 
     def reward(self, episode, process):
-        validate_agent_result(episode)
+        result = validate_agent_result(episode)
         obs = episode.observation
+        if self.stop_ura_on_terminal and result:
+            reason = result.get("stop_reason")
+            if reason in ("environment_terminal", "agent_finished"):
+                if reason == "environment_terminal" and not obs["terminated"]:
+                    raise ValueError("Agent reported a terminal action without simulator confirmation")
+                # URA closes the SDK transport when cancelling a turn. Preserve
+                # that diagnostic separately from the simulator's binary outcome.
+                error = result.get("error")
+                if error and not str(error).startswith("TransportClosedError:"):
+                    raise OSError(f"Agent failed during cancellation, see {episode.directory}")
+                episode.metrics.update(ura_stop=reason, ura_transport_closed=bool(error))
         episode.metrics.update(
             success=obs["success"],
             terminal=obs["terminated"],

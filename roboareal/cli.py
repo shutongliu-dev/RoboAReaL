@@ -164,6 +164,11 @@ def main(argv=None):
     evaluate.add_argument("--sampling-seed", type=int,
                           help="Pair vLLM draws by task and request ordinal across checkpoints")
     evaluate.add_argument("--resume", action="store_true")
+    audit = commands.add_parser("panel-status", help="Check all evaluation cases and summaries offline")
+    audit.add_argument("panel", type=Path)
+    audit.add_argument("--finalize", action="store_true", help="Recover verified scores and missing summaries offline")
+    workers = commands.add_parser("cluster-report", help="Summarize sampled episodes from native AReaL workers")
+    workers.add_argument("root", type=Path, help="Robot receipt directory for one trial")
     compare = commands.add_parser("compare", help="Pair saved cases across complete evaluation panels")
     compare.add_argument("panels", nargs="+", type=Path)
     compare.add_argument("--baseline", type=int, default=0)
@@ -171,6 +176,17 @@ def main(argv=None):
                          help="Compare a second set of panels with the same task-level draw schedule")
     compare.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     cli = parser.parse_args(argv)
+    if cli.command == "panel-status":
+        from .rollout.panel_audit import finalize_panel, inspect_panel
+        result = finalize_panel(cli.panel) if cli.finalize else inspect_panel(cli.panel)
+        print(json.dumps(result, indent=2, allow_nan=False))
+        return
+    if cli.command == "cluster-report":
+        from .rollout.cluster_report import cluster_report
+        if not cli.root.is_dir():
+            parser.error("Expected a robot trial directory")
+        print(json.dumps(cluster_report(cli.root), indent=2, allow_nan=False))
+        return
     if cli.command == "cluster":
         from .trainer.cluster import launch
         return launch(["--config", cli.config, *cli.overrides], dry_run=cli.dry_run)

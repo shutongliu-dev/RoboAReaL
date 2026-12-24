@@ -31,6 +31,7 @@ On one six-GPU host, the [LIBERO preset](configs/cluster/libero-6gpu.yaml) runs 
 
 ## 📰 News
 
+- [Inspect an interrupted evaluation](docs/evaluation.md#recover-an-interrupted-panel) with `roboareal panel-status`. Recover verified scores without resampling. [Inspect native rollout workers](docs/native-areal-cluster.md#采样报告) with `roboareal cluster-report` to find incomplete groups, policy mismatches and time spent after terminal actions.
 - **2026-12-15** · [Train an existing agent](docs/quickstart.md) with a command, tasks and a scoring function from Python or YAML. The framework launches the same external rollout backend and AReaL trainer for both.
 - **2026-12-15** · [Two external agents on LIBERO](docs/evidence/2026-12-15/libero.md) finished two 36-update continuation runs at 42/68 each, from baselines of 32/68 and 41/68. [100 updates on ManiSkill](docs/evidence/2026-12-15/external.md) include per-case regressions and policy lag.
 

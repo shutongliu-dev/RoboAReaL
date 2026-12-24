@@ -29,6 +29,10 @@ def load_robot(path):
     keys = ("adapter", "adapter_options", "workers_per_gpu", "resources", "reset_cache_bytes",
             "reset_cache_images", "transition_cache_bytes", "transition_options")
     robot["options"] = _expand({k: options[k] for k in keys if k in options})
+    stop = robot.pop("stop_ura_on_terminal", False)
+    if type(stop) is not bool:
+        raise ValueError("stop_ura_on_terminal must be a boolean")
+    robot["options"]["adapter_options"]["stop_ura_on_terminal"] = stop
     return robot
 
 
@@ -53,6 +57,7 @@ def libero_settings(config, robot):
         raise ValueError("Insufficient SGLang LoRA slots for the publication window")
     opts = robot["options"]
     return dict(arm=robot["libero_arm"], execution=opts["adapter_options"].get("execution", {}),
+                stop_ura_on_terminal=opts["adapter_options"].get("stop_ura_on_terminal", False),
                 reset_images=opts.get("reset_cache_images", False), prefetch=robot.get("prefetch", False),
                 transition_cache_bytes=opts.get("transition_cache_bytes", 0),
                 lora_layers=lora["layers"], response_logits=True, pinned=True,

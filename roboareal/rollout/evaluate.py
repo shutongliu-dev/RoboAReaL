@@ -157,9 +157,31 @@ def evaluate(cli):
         if args.evaluation_sampling is not None:
             plan["sampling"] = args.evaluation_sampling
         receipt = args.output / "evaluation-plan.json"
+        results = []
         if receipt.exists():
             if read_json(receipt) != plan:
                 raise ValueError("Resume requires the original evaluation panel")
+            from .panel_audit import resume_prefix
+
+            results = resume_prefix(args.output)
+            # Keep the archive integrity checks even when a complete prefix
+            # can be reused without starting any policy or simulator workers.
+            for binding in bindings[:len(results)]:
+                if weight_kind(binding) != weight_kind(first):
+                    raise ValueError("Weight representation changed during evaluation")
+                if full:
+                    from roboareal.weights import full_model_digest
+
+                    if full_model_digest(weight_path(binding)) != binding["weight_sha256"]:
+                        raise ValueError("Archived checkpoint digest changed")
+                else:
+                    verify_weight(binding)
+            steps, bindings = steps[len(results):], bindings[len(results):]
+            if not steps:
+                summary = args.output / "evaluation.json"
+                if not summary.exists() or read_json(summary) != results:
+                    store_json(summary, results)
+                return results
         else:
             store_json(receipt, plan, immutable=True)
         start = bindings[0]
@@ -177,7 +199,6 @@ def evaluate(cli):
                 engine = stack.enter_context(native_rollout(endpoint, args.output, config))
                 model_config = AutoConfig.from_pretrained(args.model, local_files_only=True)
                 backend.connect_engine(engine, stack, model_config.image_token_id)
-        results = []
         for step, binding in zip(steps, bindings, strict=True):
             with ExitStack() as services:
                 if weight_kind(binding) != weight_kind(first):

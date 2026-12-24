@@ -51,6 +51,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=220)
     parser.add_argument("--max-turns", type=int, default=6)
+    parser.add_argument("--stop-on-terminal", action="store_true",
+                        help="Interrupt the SDK when an action returns a terminal environment observation")
     parser.add_argument("--task", default="Move the TCP to the fixture point and finish.")
     parser.add_argument("--reasoning-effort", default="none")
     args = parser.parse_args()
@@ -73,6 +75,13 @@ def main():
             value = result["result"]
             value, views = separate_views(value)
             images = [ImageAttachment(base64.b64decode(im, validate=True), "image/jpeg") for im in views]
+            # The simulator has committed the last action before replying. A tool-only
+            # loop may never consume the SDK's assistant-message turn budget.
+            if args.stop_on_terminal and isinstance(value, dict):
+                if tool["name"] == "run_program" and value.get("terminated") is True:
+                    agent.cancel("environment_terminal")
+                elif tool["name"] == "finish_task" and type(value.get("success")) is bool:
+                    agent.cancel("agent_finished")
             return ToolOutput(extra=value if isinstance(value, dict) else {"result": value}, images=images)
         return handler
 

@@ -95,6 +95,31 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 roboareal cluster --config "$six" --dry-run \
 
 机器人记录位于 `$AREAL_ROOT/robot/<experiment_name>/<trial_name>/<worker-id>/<episode-id>/`，其中 `episode.json` 保存归一化前的奖励、场景槽、工具名和指标。AReaL 单独写训练日志、模型和恢复数据。控制器被强制退出时不能依赖进程退出钩子生成完整的资源报告。
 
+### 采样报告
+
+```bash
+roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
+```
+
+将 `local6` 换成实际的 `trial_name`。这个命令只读单个实验的机器人记录，不启动模型和仿真服务。报告按 worker 和 Agent 汇总局数、奖励和成功率。各主机需要校时。整体吞吐按有时间记录的局数除以首个 Agent 开始到最后一个 Agent 结束的秒数，包含期间的空闲间隔。每局时长不含排队和仿真初始化。
+
+| 字段 | 如何解读 |
+|---|---|
+| `sampled_groups` | 每次派发使用独立标识。检查组大小、样本序号、策略版本与权重摘要。全等分数组计入完整组。只有部分记录到达时，组暂列为不完整。|
+| `overall.terminal_tail` | 从终止动作到 Agent 进程退出的累计秒数和占比。并发进程的时间可重叠，不能直接换算为节省的墙钟时间。|
+| `workers` | 查看本机渲染卡编号、p50 和 p95、槽位与图像复用、动作缓存命中。不同主机可以有相同卡号。|
+| `imbalance` | 各 worker 局数和忙碌时长的最大值与均值之比。值为 1 表示均衡。|
+
+报告只覆盖已有记录的采样。缺少 `episode.json` 的目录可能正在运行，也可能已失败。旧记录缺少派发标识时计入 `ungrouped_episodes`。最终接收组数和有效训练更新数请查 AReaL 的训练日志。
+
+两份原生 LIBERO 配置均启用 `stop_ura_on_terminal`。URA 在收到已终止的动作结果或确认 `finish_task` 后调用 SDK 的取消接口。单独收到成功标志不会中断，奖励仍取自仿真。SDK 关闭连接时可能报告 `TransportClosedError`，报告中的 `ura_transport_closed` 单列这类退出。旧版单机配对训练和 Qwen Code 沿用各自原来的退出行为。对比时两组应使用相同的退出设置。
+
+在已安装 URA 和 Codex SDK 的环境中，以下测试通过本机模拟服务验证真实进程退出，不需要 GPU。
+
+```bash
+ROBOAREAL_TEST_URA=1 python -m unittest discover -s tests -p test_ura_terminal.py -v
+```
+
 ## 验证范围和扩容标准
 
 在隔离的 Linux 环境分别检查模型、分布式通信和仿真。只有真实模型更新和跨机测量才能说明扩展效率。旧的 3.30× 为 `fused` 物理回放结果，不能外推到默认 `integrated` 集群训练。

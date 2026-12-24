@@ -1,0 +1,292 @@
+"""Read-only operational summary of native AReaL worker receipts.
+
+A receipt proves that one episode was sampled and scored. It does not prove that
+AReaL accepted its group or used it in an update, so neither is inferred here.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections import Counter, defaultdict
+from collections.abc import Collection
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+_NATIVE_ID = re.compile(r"[0-9a-f]{32}")
+_AGENT_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,23}")
+_LIMIT = 2**63
+
+
+@dataclass(frozen=True)
+class _Sample:
+    """The allowlisted receipt fields. Unknown or invalid optional values are None."""
+
+    worker: str
+    agent: str
+    reward: float
+    slot: int | None
+    revision: int | None
+    digest: str | None
+    dispatch: tuple[str, int, int] | None
+    gpu: int | None
+    stop: str | None
+    transport_closed: bool
+    reused: bool | None
+    success: bool | None
+    truncated: bool
+    span: tuple[int, int] | None
+    tail_ns: int | None
+    cache: Counter
+
+
+def _natural(value: Any) -> int | None:
+    return value if type(value) is int and 0 <= value < _LIMIT else None
+
+
+def _dict(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _ratio(part: float, whole: float) -> float | None:
+    return round(part / whole, 6) if whole else None
+
+
+def _timing(record: dict) -> tuple[tuple[int, int] | None, int | None]:
+    """Return the agent process span and its tail after the terminal action.
+
+    Without an earlier terminal action, the runtime marks the episode terminal just
+    after process exit. That is a zero tail, not a negative one.
+    """
+    start, end, terminal = (_natural(record.get(k)) for k in ("start_ns", "end_ns", "terminal_ns"))
+    if start is None or end is None or end < start:
+        return None, None
+    tail = max(0, end - terminal) if terminal is not None and terminal >= start else None
+    return (start, end), tail
+
+
+def _cache(metrics: dict) -> Counter:
+    counts: Counter = Counter()
+    if isinstance(reset := metrics.get("reset"), dict):
+        counts["resets"] += 1
+        counts["reset_camera_sets_reused"] += reset.get("images_reused") is True
+    transitions = metrics.get("transitions")
+    for item in transitions if isinstance(transitions, list) else ():
+        if type(reused := _dict(item).get("reused")) is not bool:
+            continue
+        counts["transition_chunks"] += 1
+        counts["transition_chunks_reused"] += reused
+        controls, shared = _natural(item.get("controls")), _natural(item.get("reused_controls"))
+        if controls is not None and shared is not None and shared <= controls:
+            counts["controls"] += controls
+            counts["controls_reused"] += shared
+    return counts
+
+
+def _load(path: Path, worker: str) -> _Sample | None:
+    """Parse one receipt, or return None if it is unreadable or has no finite reward."""
+    try:
+        row = _dict(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, RecursionError):
+        return None
+    reward = row.get("reward")
+    if type(reward) not in (int, float) or not abs(reward) < _LIMIT:
+        return None
+    agent, reused, metrics = row.get("agent"), row.get("worker_reused"), _dict(row.get("metrics"))
+    success = metrics.get("success")
+    span, tail = _timing(_dict(row.get("timing")))
+    ticket = _dict(row.get("dispatch"))
+    dispatch = None
+    if "dispatch" in row:
+        token = ticket.get("id")
+        size, index = _natural(ticket.get("size")), _natural(ticket.get("sample"))
+        if (not isinstance(token, str) or not _NATIVE_ID.fullmatch(token)
+                or not size or index is None or index >= size):
+            return None
+        dispatch = (token, size, index)
+    policy = _dict(row.get("policy"))
+    digest = policy.get("weight_sha256")
+    return _Sample(
+        worker=worker,
+        agent=agent if isinstance(agent, str) and _AGENT_LABEL.fullmatch(agent) else "other",
+        reward=reward,
+        slot=_natural(row.get("slot")),
+        revision=_natural(policy.get("revision")),
+        digest=digest if isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest) else None,
+        dispatch=dispatch,
+        gpu=_natural(row.get("render_gpu")),
+        stop=metrics.get("ura_stop") if metrics.get("ura_stop") in ("environment_terminal", "agent_finished") else None,
+        transport_closed=metrics.get("ura_transport_closed") is True,
+        reused=reused if type(reused) is bool else None,
+        success=success if type(success) is bool else None,
+        truncated=metrics.get("truncated") is True,
+        span=span,
+        tail_ns=tail,
+        cache=_cache(metrics),
+    )
+
+
+def _folders(path: Path) -> list[Path]:
+    try:
+        return sorted(p for p in path.iterdir() if p.is_dir())
+    except FileNotFoundError:
+        return []
+
+
+def _scan(folder: Path, worker: str) -> tuple[list[_Sample], Counter] | None:
+    """Read one worker, or return None for a directory that is not a worker."""
+    samples, issues, found = [], Counter(), False
+    for episode in _folders(folder):
+        receipt = episode / "episode.json"
+        if receipt.exists():
+            found = True
+            sample = _load(receipt, worker)
+            if sample is None:
+                issues["malformed"] += 1
+            else:
+                samples.append(sample)
+        elif _NATIVE_ID.fullmatch(episode.name):
+            found = True
+            issues["unfinished"] += 1
+    return (samples, issues) if found or _NATIVE_ID.fullmatch(folder.name) else None
+
+
+def _durations(samples: list[_Sample]) -> list[float]:
+    return [(s.span[1] - s.span[0]) / 1e9 for s in samples if s.span]
+
+
+def _groups(samples: list[_Sample]) -> dict:
+    """Classify observed dispatches before any learner-side staleness filtering."""
+    groups = defaultdict(list)
+    counts = dict(complete=0, equal_reward=0, incomplete=0, inconsistent=0, ungrouped_episodes=0)
+    for sample in samples:
+        if sample.dispatch is None:
+            counts["ungrouped_episodes"] += 1
+        else:
+            groups[sample.dispatch[0]].append(sample)
+    for rows in groups.values():
+        sizes = {s.dispatch[1] for s in rows}
+        indices = {s.dispatch[2] for s in rows}
+        policies = {(s.revision, s.digest) for s in rows}
+        if (len(sizes) != 1 or len(indices) != len(rows) or len(policies) != 1
+                or rows[0].revision is None or rows[0].digest is None):
+            counts["inconsistent"] += 1
+        elif len(rows) < rows[0].dispatch[1]:
+            counts["incomplete"] += 1
+        else:
+            counts["complete"] += 1
+            counts["equal_reward"] += len({s.reward for s in rows}) == 1
+    return counts
+
+
+def _outcomes(samples: list[_Sample]) -> dict:
+    """Rewards, simulator success and nearest-rank duration percentiles."""
+    seconds = sorted(_durations(samples))
+    graded = [s.success for s in samples if s.success is not None]
+    return {
+        "sampled_episodes": len(samples),
+        "ura_stops": dict(Counter(s.stop for s in samples if s.stop)),
+        "ura_transport_closed": sum(s.transport_closed for s in samples),
+        "mean_reward": _ratio(sum(s.reward for s in samples), len(samples)),
+        "simulator_success": {
+            "reported": len(graded), "successes": sum(graded), "rate": _ratio(sum(graded), len(graded)),
+        },
+        "truncated": sum(s.truncated for s in samples),
+        "duration_s": {
+            f"p{p}": round(seconds[math.ceil(len(seconds) * p / 100) - 1], 6) if seconds else None
+            for p in (50, 95)
+        },
+    }
+
+
+def _summary(samples: list[_Sample], issues: Counter) -> dict:
+    timed = [s for s in samples if s.span]
+    wall = (max(s.span[1] for s in timed) - min(s.span[0] for s in timed)) / 1e9 if timed else 0
+    tailed = [s for s in timed if s.tail_ns is not None]
+    tail = sum(s.tail_ns for s in tailed) / 1e9
+    known = [s.reused for s in samples if s.reused is not None]
+    cache: Counter = Counter()
+    for sample in samples:
+        cache.update(sample.cache)
+    return {
+        **_outcomes(samples),
+        "unfinished_episodes": issues["unfinished"],
+        "malformed_receipts": issues["malformed"],
+        "timed_episodes": len(timed),
+        "wall_s": round(wall, 6) if timed else None,
+        "sampled_episodes_per_s": _ratio(len(timed), wall),
+        "mean_concurrency": _ratio(sum(_durations(timed)), wall),
+        "terminal_tail": {
+            "episodes": len(tailed),
+            "total_s": round(tail, 6) if tailed else None,
+            "duration_fraction": _ratio(tail, sum(_durations(tailed))),
+        },
+        "policy_revisions": dict(Counter(
+            "unrecorded" if s.revision is None else str(s.revision) for s in samples)),
+        "slot_reuse": {"reported": len(known), "reused": sum(known), "rate": _ratio(sum(known), len(known))},
+        "cache": dict(cache) or None,
+    }
+
+
+def _imbalance(loads: Collection[float]) -> dict:
+    """Peak over mean load. 1.0 is balanced, and None means there is no load."""
+    return {"n": len(loads), "max_over_mean": _ratio(max(loads, default=0) * len(loads), sum(loads))}
+
+
+def cluster_report(root: Path) -> dict:
+    """Summarize ``root/<worker-id>/<episode-id>/episode.json`` without modifying it.
+
+    * Counts and rewards cover sampled episodes. ``accepted_groups`` and ``updates``
+      are always None because receipts do not record AReaL's later decisions.
+    * Durations cover the agent process, excluding setup and slot waits. Wall time
+      runs from the first start to the last end, including idle gaps, so overlapping
+      workers are not summed. Clock skew between hosts affects the overall value.
+    * Throughput is timed sampled episodes over wall time, not training throughput.
+      Receipts without valid timing still count everywhere else.
+    * ``unfinished_episodes`` are native episode directories without a receipt.
+      They may be running or failed, which cannot be distinguished here.
+    * The terminal tail is process time after the terminal action.
+    * Render ordinals are host-local. Pools may share a device. Slot imbalance covers
+      only slots seen in receipts. Equal-reward groups are a subset of complete groups.
+    * ``cache`` holds raw counts, or None if no receipt reports cache metrics.
+
+    Workers get ordinal labels in directory order, which can shift as workers join.
+    Agent names that are not short plain labels are grouped under ``other``.
+    """
+    samples: list[_Sample] = []
+    issues: Counter = Counter()
+    workers, episodes, busy = {}, [], []
+    for folder in _folders(Path(root)):
+        label = f"worker-{len(workers)}"
+        scanned = _scan(folder, label)
+        if scanned is None:
+            continue
+        rows, problems = scanned
+        workers[label] = _summary(rows, problems)
+        workers[label]["render_gpus"] = sorted({s.gpu for s in rows if s.gpu is not None})
+        episodes.append(len(rows))
+        if seconds := _durations(rows):
+            busy.append(sum(seconds))
+        samples.extend(rows)
+        issues.update(problems)
+    agents = defaultdict(list)
+    for sample in samples:
+        agents[sample.agent].append(sample)
+    slots = Counter((s.worker, s.slot) for s in samples if s.slot is not None)
+    return {
+        "scope": "sampled_episodes",
+        "accepted_groups": None,
+        "updates": None,
+        "overall": _summary(samples, issues),
+        "sampled_groups": _groups(samples),
+        "workers": workers,
+        "by_agent": {name: _outcomes(rows) for name, rows in sorted(agents.items())},
+        "imbalance": {
+            "gpu_recorded": any(s.gpu is not None for s in samples),
+            "worker_episodes": _imbalance(episodes),
+            "worker_busy_s": _imbalance(busy),
+            "slot_episodes": _imbalance(slots.values()),
+        },
+    }

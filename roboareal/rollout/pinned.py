@@ -6,6 +6,7 @@ from contextlib import ExitStack
 import json
 from pathlib import Path
 import re
+import secrets
 from threading import Lock
 
 from areal.api.io_struct import get_versioned_lora_name
@@ -116,6 +117,8 @@ class PinnedRobotWorkflow(RolloutWorkflow):
         self.robot, self.output, self.model_name = robot, output, model_name
         self.update_path = update_path
         self._task = self._binding = None
+        # The dataset index repeats across epochs. Keep separate dispatches distinct.
+        self._dispatch_id = secrets.token_hex(16)
 
     async def arun_episode(self, engine, data):
         ctx = workflow_context.get()
@@ -140,7 +143,9 @@ class PinnedRobotWorkflow(RolloutWorkflow):
 
         def invoke(url, key):
             timing = {}
-            reward = pool.run_proxy_episode(index, url, self.model_name, key, binding=policy, timing=timing)
+            dispatch = dict(id=self._dispatch_id, sample=ctx.sample_idx, size=ctx.group_size)
+            reward = pool.run_proxy_episode(index, url, self.model_name, key, binding=policy,
+                                            timing=timing, dispatch=dispatch)
             return dict(reward=reward, timing=timing)
 
         records, capture, outcome = await proxy.interactions(invoke, revision)

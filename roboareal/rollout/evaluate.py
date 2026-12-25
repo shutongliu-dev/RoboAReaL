@@ -57,20 +57,26 @@ def panel(backend, binding, tasks, directory, workers, *, sampling=None):
     todo = [i for i, f in enumerate(cases) if not f.exists()]
     failed = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        pending = {pool.submit(backend.sample_task, tasks[i], binding, directory): i for i in todo}
-        for future in as_completed(pending):
-            i = pending[future]
-            try:
-                row = future.result()
-                record = case_record(tasks[i], binding, row)
-                validate_draws(record.get("sampling"), sampling, tasks[i])
-            except Exception as error:
-                failed.append((i, error))
-                store_json(directory / f"attempt-failed-{i:05}.json",
-                           {"index": i, "error": type(error).__name__})
-                continue
-            store_json(cases[i], record, immutable=True)
-            print(binding["alias"], i, record["agent"], record["success"], flush=True)
+        try:
+            pending = {pool.submit(backend.sample_task, tasks[i], binding, directory): i for i in todo}
+            for future in as_completed(pending):
+                i = pending[future]
+                try:
+                    row = future.result()
+                    record = case_record(tasks[i], binding, row)
+                    validate_draws(record.get("sampling"), sampling, tasks[i])
+                except Exception as error:
+                    failed.append((i, error))
+                    store_json(directory / f"attempt-failed-{i:05}.json",
+                               {"index": i, "error": type(error).__name__})
+                    continue
+                store_json(cases[i], record, immutable=True)
+                print(binding["alias"], i, record["agent"], record["success"], flush=True)
+        except BaseException:
+            # Leaving the pool waits for its queue. Without this, an interrupt
+            # samples every remaining case and stores none of them.
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
     if failed:
         raise RuntimeError(f"Incomplete evaluation cases {[i for i, _ in failed]}") from failed[0][1]
     rows = [read_json(path) for path in cases]

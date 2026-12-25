@@ -2,8 +2,10 @@ import json
 from pathlib import Path
 import socket
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from examples.blackbox_agent.manipulation import Cube
 from roboareal.inference.launch import check_loopback_port
@@ -87,6 +89,34 @@ class AgentEvaluationTests(unittest.TestCase):
             a = panel(backend, self.binding, self.tasks, path, 1)
             self.assertEqual(a["recovered_cases"], 1)
             self.assertEqual(backend.sample_task.call_count, 4)
+
+    def test_interrupt_does_not_sample_the_rest_of_the_panel(self):
+        backend, started = Mock(), []
+        released = Event()
+
+        class Pool(ThreadPoolExecutor):
+            def shutdown(self, wait=True, *, cancel_futures=False):
+                if wait:
+                    released.set()
+                super().shutdown(wait=wait, cancel_futures=cancel_futures)
+
+        def slow(task, binding, directory):
+            started.append(task)
+            if len(started) > 1:
+                self.assertTrue(released.wait(5))
+            return self.sample(task, binding, directory)
+
+        backend.sample_task.side_effect = slow
+        tasks = self.adapter.evaluation_tasks([101, 102, 103])
+        self.tasks = tasks
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "panel"
+            with (patch("roboareal.rollout.evaluate.ThreadPoolExecutor", Pool),
+                  patch("builtins.print", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt)):
+                panel(backend, self.binding, tasks, path, 1)
+            self.assertLessEqual(len(started), 2)
+            self.assertEqual(len(list(path.glob("case-*.json"))), 1)
+            self.assertEqual(panel(backend, self.binding, tasks, path, 4)["n"], len(tasks))
 
     def test_mixed_policies_are_rejected(self):
         with self.assertRaises(ValueError):

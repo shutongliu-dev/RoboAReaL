@@ -205,6 +205,20 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         finally:
             spec.n_mbs = old
 
+    def _prepare_mb_inputs(self, mb_item):
+        inputs, ctx = super()._prepare_mb_inputs(mb_item)
+        # AReaL 2.1.1 supplies linear text positions for Qwen3.5, bypassing
+        # Transformers' multimodal RoPE. Each microbatch holds one complete
+        # call, so the model can derive positions from its image grids.
+        positions = inputs.get("position_ids")
+        if (self.model_config.model_type in ("qwen3_5", "qwen3_5_moe")
+                and inputs.get("image_grid_thw") is not None
+                and positions is not None and positions.ndim == 2):
+            if inputs.get("mm_token_type_ids") is None:
+                raise ValueError("Qwen3.5 image calls require multimodal token types")
+            inputs.pop("position_ids")
+        return inputs, ctx
+
     def forward_backward_batch(self, mb_list, process_output_fn, forward_only=False):
         work, active = lockstep(mb_list, self.cpu_group, self.device)
 

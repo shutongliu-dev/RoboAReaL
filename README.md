@@ -19,7 +19,7 @@ Suppose a robot has just picked up a cup. Should it place the cup, adjust its gr
 
 While one group explores those choices, workers can prepare the next scene and [AReaL](https://github.com/areal-project/AReaL) can train on completed rollouts. Both the local `train` driver and the LIBERO cluster workflow pin the policy version for each group.
 
-On one host, LIBERO presets for [two](configs/cluster/libero-2gpu.yaml), [four](configs/cluster/libero-4gpu.yaml) and [six](configs/cluster/libero-6gpu.yaml) GPUs run the same experiment through the native AReaL local scheduler. The [controller guide and reuse audit](docs/native-areal-cluster.md) covers the [paired reference study](docs/native-areal-cluster.md#单机配对实验) and [multi-node deployment](configs/cluster/libero.yaml) with Ray or Slurm. The 128-GPU example is a placement plan. Throughput and learning quality of the native path are unmeasured at every size.
+On one host, LIBERO presets for [two](configs/cluster/libero-2gpu.yaml), [four](configs/cluster/libero-4gpu.yaml) and [six](configs/cluster/libero-6gpu.yaml) GPUs run the same experiment through the native AReaL local scheduler. The [controller guide and reuse audit](docs/native-areal-cluster.md) covers the [resumable one-command paired study](docs/native-areal-cluster.md#一条命令完成配对实验) and [multi-node deployment](configs/cluster/libero.yaml) with Ray or Slurm. The 128-GPU example is a placement plan. Throughput and learning quality of the native path are unmeasured at every size.
 
 > Save a decision point once. Explore several continuations. Train on the actions each branch actually sampled.
 

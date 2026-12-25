@@ -84,6 +84,53 @@ roboareal cluster --config "$cfg" --dry-run trial_name=scale128 \
 | [4 卡](../configs/cluster/libero-4gpu.yaml) | 1 | 3 | 6 |
 | [6 卡](../configs/cluster/libero-6gpu.yaml) | 2 | 4 | 8 |
 
+#### 一条命令完成配对实验
+
+`recipes.libero.native_study` 依次执行两步冒烟、冒烟评测、参考组训练、集成组训练和两组留出评测，最后输出配对报告。每个阶段都调用下文的手动命令，在前台同步运行。**此流程只用模拟进程和 AReaL 的真实配置解析验证过，尚未在 CUDA 上训练。**
+
+先在训练环境中设置 `MODEL`、`LIBERO_DATA`、`LIBERO_PYTHON` 和两个 Agent 的变量，并编译原生扩展。`AREAL_ROOT` 由命令设为实验目录下的 `areal/`。下例的 vLLM 位于另一个环境，该环境还需安装 `torch`、`transformers`、`safetensors`、`h5py` 和 `msgpack`。
+
+```bash
+export MODEL=/shared/models/Qwen3.5-4B LIBERO_DATA=/shared/libero/datasets
+export LIBERO_PYTHON=/shared/libero/runtime/libero-python
+export URA_ROOT=/shared/ura URA_PYTHON=/shared/ura-env/bin/python
+export QWEN_CLI=/shared/qwen/cli.js NODE_BIN=/shared/node/bin/node
+study="python -m recipes.libero.native_study /shared/robo-experiments/pair-812 \
+  --gpus 0 1 2 3 4 5 --eval-python /envs/vllm/bin/python"
+
+$study          # 只预检，不创建实验目录或分配 GPU
+$study --run    # 开始实验，中断后用同一条命令继续
+python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report   # 离线复核
+```
+
+`--gpus` 接受 2、4 或 6 个 `nvidia-smi` 编号，并据此选择上表的配置。作业已有 `CUDA_VISIBLE_DEVICES` 时只能从中选取。计划列出预算、六条实际命令和阻碍启动的问题。有问题时返回非零状态。
+
+[推理环境检查](../recipes/libero/native_runtime.py) 在隐藏 GPU 的子进程中解析原生 AReaL 生成的 SGLang 参数，并加载内核、HTTP 服务、调度器和 Qwen3.5 模型模块。内核必须与 PyTorch 及其 CUDA 运行库匹配。仅检查包名或执行 `--help` 都可能漏掉动态链接错误。通过检查后仍须用冒烟阶段验证 GPU 上的模型加载、推理、训练和评测。启动时会记录内核版本。直接从源码导入且没有安装元数据的 AReaL 使用 Python 源码摘要。
+
+| 情况 | 处理方式 |
+|---|---|
+| GPU 被占用 | 每个阶段启动前检查一次计算进程和显存，占用时退出。不等待，也不结束其他进程。同一主机上的多个配对实验以 `/tmp` 中的锁互斥。手动启动的作业不持有该锁。 |
+| Ctrl-C、SIGTERM 或终端断开 | 向当前阶段发送一次中断，等它写完结束记录并退出。评测会先完成正在运行的用例。不要再对控制器使用 `kill -9`。 |
+| 训练失败 | 保留试验并退出。重跑时从最近的恢复点继续，已花费的时间计入结果。 |
+| 控制器被强制终止 | 该次启动的耗时无法确认，配对比值不再成立。命令拒绝继续，加 `--new-attempt integrated` 可保留旧试验并从头训练该组。报告在 `discarded_attempts` 中列出弃用的试验。 |
+| 冒烟未通过 | 下次运行使用新的试验名。要求单次启动完成两次更新、每次更新都改变权重、策略均已归档、两种 Agent 都有得分记录，且每张采样卡都有仿真。 |
+| 评测中断 | 已完成的用例不重采。残留的工作目录移到 `interrupted/`，不删除。 |
+| 代码、配置、设备、驱动、模型、依赖版本或种子改变 | 拒绝继续，并列出改变的字段。恢复原状，或换用新目录。 |
+
+实验目录中的 `study.json` 固定全部设置，`comparison.json` 是最终报告。报告的 `withheld` 非空时返回非零状态。两组各训练 32 次更新，按相同的 68 个用例评测第 0、12、24、32 步。冒烟评测只用第 16 号演示检查评测环境，分数不参与比较。
+
+实验有以下限制。
+
+- 实验期间不要更新这份代码。命令在每个阶段前检查源码，训练中途的改动要到阶段结束后才能发现。
+- 记录不包含 URA、Qwen Code 和 LIBERO 数据的内容摘要，只核对它们的路径。
+- 命令不检查磁盘余量，也无法发现其他容器中显存占用低于 1 GiB 的进程。
+- 两步冒烟允许策略滞后一步，可能只采到初始策略的轨迹。用 `cluster-report` 查看正式训练的 `policy_revisions`，确认出现版本 1 或更高。
+- `PYTHONPATH` 会同时传给训练和评测环境，不要在其中加入某个环境的 `site-packages`。
+
+#### 手动分步运行
+
+以下命令仍可单独使用。
+
 沿用上面的环境变量。下面假设作业获分配 GPU 0–5。在共享机器上使用实际获分配的数字编号，不要覆盖资源管理器给出的限制。实际启动会检查编号是否重复和 CUDA 可见卡数，无法判断其他作业是否占卡。
 
 先跑两步冒烟。最后一条命令在记录不一致、训练未正常结束或更新不足两次时返回非零状态。
@@ -187,7 +234,7 @@ ROBOAREAL_TEST_PROCESSOR="$MODEL" ROBOAREAL_TEST_NATIVE=1 \
 
 [训练语义测试](../tests/test_cluster_semantics.py) 用旧训练器逐项对照掩码、行为 logprob、分组优势和奖励。两个 CPU Gloo 进程执行 AReaL 打包和前后向循环，用小型测试模型检查不等长分片、模态缺失及同步拒绝错误批次。Qwen3.5-4B 在 meta 设备上验证 12 个 LoRA 投影和 24 个可训练张量。真实仿真测试使用脚本化 Agent 执行重复动作，核对预取、重置图像复用和转移缓存。
 
-[记录测试](../tests/test_training_ledger.py)、[试验标识测试](../tests/test_trial_identity.py) 和 [配对测试](../tests/test_native_study.py) 不需要 AReaL，用模拟事件覆盖中断、恢复、残缺文件和混合策略。[接口测试](../tests/test_cluster_contracts.py) 核对所依赖的 AReaL 2.1.1 接口。未启动真实 SGLang 推理、CUDA Graph 捕获或多机 GPU 优化器更新。
+[记录测试](../tests/test_training_ledger.py)、[试验标识测试](../tests/test_trial_identity.py) 和 [配对测试](../tests/test_native_study.py) 不需要 AReaL，用模拟事件覆盖中断、恢复、残缺文件和混合策略。[一键实验测试](../tests/test_native_paired_study.py) 启动真实子进程，注入崩溃、信号、强制终止、残留目录和配置漂移。训练、推理和 `nvidia-smi` 均由替身提供。[接口测试](../tests/test_cluster_contracts.py) 核对所依赖的 AReaL 2.1.1 接口。未启动真实 SGLang 推理、CUDA Graph 捕获或多机 GPU 优化器更新。
 
 1. **两卡闭环**。用独立资源跑两步，核对首个有效梯度、LoRA v0 到 v1 加载和下一批采样版本。记录实际 URA、Qwen Code 工具调用、图像及终止位置，排查全等分组和空响应。
 2. **跨机 16 卡**。核对每个 rank 的主机和设备、每副本版本、共享盘发布耗时、队列等待和仿真槽利用率。单独做一次失败和恢复演练，检查数据游标、优化器及版本连续性。

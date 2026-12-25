@@ -192,3 +192,19 @@ ROBOAREAL_TEST_PROCESSOR="$MODEL" ROBOAREAL_TEST_NATIVE=1 \
 1. **两卡闭环**。用独立资源跑两步，核对首个有效梯度、LoRA v0 到 v1 加载和下一批采样版本。记录实际 URA、Qwen Code 工具调用、图像及终止位置，排查全等分组和空响应。
 2. **跨机 16 卡**。核对每个 rank 的主机和设备、每副本版本、共享盘发布耗时、队列等待和仿真槽利用率。单独做一次失败和恢复演练，检查数据游标、优化器及版本连续性。
 3. **再扩至 128 卡**。上面的大小批次示例用于部署检查。评估扩展效率时需固定全局批次、任务与模型口径，增加训练轮数或任务数，并报告有效更新每小时、有效局数每 GPU 小时、尾部时延、丢组比例与策略滞后。验证学习收益另需独立留出集和同成功率耗时。旧版回放加速、单机结果和上游大规模论文都不能作为这个入口的实测结果。
+
+## 用 CPU 验证数值和策略发布
+
+在已安装 AReaL 2.1.1、PyTorch、Transformers、PEFT 且能读取本地 Qwen3.5-4B 的训练环境中，从仓库根目录运行。最后一项会把完整 BF16 权重读到主存，建议单独运行。
+
+```bash
+export ROBOAREAL_TEST_PROCESSOR="$MODEL"
+export CUDA_VISIBLE_DEVICES="" TORCH_COMPILE_DISABLE=1 OMP_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/tests${PYTHONPATH:+:$PYTHONPATH}"
+python -m unittest -v test_native_visual test_native_update
+ROBOAREAL_TEST_CPU_MODEL=1 python -m unittest -v test_native_checkpoint_cpu
+```
+
+- [视觉位置](../tests/test_native_visual.py) 用小型 Qwen3.5 比较 AReaL 打包后的响应 logits 和原始多模态前向。每个微批只有一次完整调用。对带图像的 Qwen3.5 请求，让模型按图像网格和模态标记计算三维位置。沿用线性文本位置会改变结果。
+- [分片更新](../tests/test_native_update.py) 用两个 Gloo 进程、真实 FSDP2 和小型策略做两次 PPO 更新。各进程的调用数、令牌数不同，每步都用独立的逐局损失核对完整参数。
+- [完整权重](../tests/test_native_checkpoint_cpu.py) 用同一张合成图像和三个单令牌回答，核对行为对数概率、优势计算、一次 LoRA 更新、梯度和策略归档摘要。单进程使用 CPU AdamW，绕过 GPU 初始化。这个检查不涉及在线采样、学习曲线或吞吐测量。

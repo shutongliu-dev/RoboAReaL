@@ -1,0 +1,16 @@
+# Same experiment as libero-6gpu.yaml. Only placement and concurrency differ.
+defaults:
+  - libero
+  - _self_
+
+trial_name: local2
+cluster:
+  n_nodes: 1
+  n_gpus_per_node: 2
+scheduler:
+  type: local
+actor:
+  backend: fsdp:d1
+rollout:
+  backend: sglang:d1
+  max_concurrent_rollouts: 2

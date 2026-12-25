@@ -139,6 +139,11 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(differences(local["experiment"], ray["experiment"]), [])
         self.assertEqual(local["experiment_sha256"], ray["experiment_sha256"])
         self.assertNotEqual(local["deployment"], ray["deployment"])
+        for name, gpus in [("libero-2gpu.yaml", 2), ("libero-4gpu.yaml", 4)]:
+            for overrides in ([], ["train_dataset.path=libero-reference.json"]):
+                small = record(name, *overrides)
+                self.assertEqual(small["experiment_sha256"], local["experiment_sha256"])
+                self.assertEqual((small["deployment"]["allocated_gpus"], small["deployment"]["gpus_per_node"]), (gpus, gpus))
         reference = record("libero-6gpu.yaml", "train_dataset.path=libero-reference.json")
         self.assertEqual(reference["experiment_sha256"], local["experiment_sha256"])
         changed = differences(reference["treatment"], local["treatment"])

@@ -19,7 +19,7 @@ Suppose a robot has just picked up a cup. Should it place the cup, adjust its gr
 
 While one group explores those choices, workers can prepare the next scene and [AReaL](https://github.com/areal-project/AReaL) can train on completed rollouts. Both the local `train` driver and the LIBERO cluster workflow pin the policy version for each group.
 
-On one six-GPU host, the [LIBERO preset](configs/cluster/libero-6gpu.yaml) runs the native AReaL local scheduler with two FSDP training GPUs and four SGLang rollout GPUs. The [controller guide and reuse audit](docs/native-areal-cluster.md) covers the reference comparison and [multi-node deployment](configs/cluster/libero.yaml) with Ray or Slurm. The 128-GPU example is a placement plan. Multi-node throughput and learning quality are unmeasured.
+On one host, LIBERO presets for [two](configs/cluster/libero-2gpu.yaml), [four](configs/cluster/libero-4gpu.yaml) and [six](configs/cluster/libero-6gpu.yaml) GPUs run the same experiment through the native AReaL local scheduler. The [controller guide and reuse audit](docs/native-areal-cluster.md) covers the [paired reference study](docs/native-areal-cluster.md#单机配对实验) and [multi-node deployment](configs/cluster/libero.yaml) with Ray or Slurm. The 128-GPU example is a placement plan. Throughput and learning quality of the native path are unmeasured at every size.
 
 > Save a decision point once. Explore several continuations. Train on the actions each branch actually sampled.
 
@@ -31,7 +31,7 @@ On one six-GPU host, the [LIBERO preset](configs/cluster/libero-6gpu.yaml) runs 
 
 ## 📰 News
 
-- [Inspect an interrupted evaluation](docs/evaluation.md#recover-an-interrupted-panel) with `roboareal panel-status`. Recover verified scores without resampling. [Inspect native rollout workers](docs/native-areal-cluster.md#采样报告) with `roboareal cluster-report` to find incomplete groups, policy mismatches and time spent after terminal actions.
+- [Inspect an interrupted evaluation](docs/evaluation.md#recover-an-interrupted-panel) with `roboareal panel-status`. Recover verified scores without resampling. [Inspect native rollout workers](docs/native-areal-cluster.md#采样和训练报告) with `roboareal cluster-report` to find rejected groups, policy lag, training bottlenecks and GPU cost per update. Compare two finished trials with `roboareal cluster-compare`.
 - **2026-12-15** · [Train an existing agent](docs/quickstart.md) with a command, tasks and a scoring function from Python or YAML. The framework launches the same external rollout backend and AReaL trainer for both.
 - **2026-12-15** · [Two external agents on LIBERO](docs/evidence/2026-12-15/libero.md) finished two 36-update continuation runs at 42/68 each, from baselines of 32/68 and 41/68. [100 updates on ManiSkill](docs/evidence/2026-12-15/external.md) include per-case regressions and policy lag.
 

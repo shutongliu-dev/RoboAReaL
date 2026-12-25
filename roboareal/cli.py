@@ -169,6 +169,15 @@ def main(argv=None):
     audit.add_argument("--finalize", action="store_true", help="Recover verified scores and missing summaries offline")
     workers = commands.add_parser("cluster-report", help="Summarize sampled episodes from native AReaL workers")
     workers.add_argument("root", type=Path, help="Robot receipt directory for one trial")
+    workers.add_argument("--require-updates", type=int, metavar="N",
+                         help="Fail unless the trial finished with verified records and at least N updates")
+    trials = commands.add_parser("cluster-compare", help="Compare two native trials of the same experiment offline")
+    trials.add_argument("reference", type=Path, help="Robot trial directory of the reference arm")
+    trials.add_argument("candidate", type=Path, help="Robot trial directory of the other arm")
+    trials.add_argument("--reference-panels", type=Path, nargs="+", default=[], help="Held-out panels of the reference")
+    trials.add_argument("--candidate-panels", type=Path, nargs="+", default=[], help="Held-out panels of the candidate")
+    trials.add_argument("--target-hits", type=int, help="Report training time to this many held-out successes")
+    trials.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     compare = commands.add_parser("compare", help="Pair saved cases across complete evaluation panels")
     compare.add_argument("panels", nargs="+", type=Path)
     compare.add_argument("--baseline", type=int, default=0)
@@ -185,7 +194,18 @@ def main(argv=None):
         from .rollout.cluster_report import cluster_report
         if not cli.root.is_dir():
             parser.error("Expected a robot trial directory")
-        print(json.dumps(cluster_report(cli.root), indent=2, allow_nan=False))
+        result = cluster_report(cli.root)
+        print(json.dumps(result, indent=2, allow_nan=False))
+        if cli.require_updates is not None:
+            from .rollout.training_report import shortfall
+            if reasons := shortfall(result["training"], cli.require_updates):
+                parser.exit(1, "Trial check failed: " + "; ".join(reasons) + "\n")
+        return
+    if cli.command == "cluster-compare":
+        from .rollout.trial_compare import compare_trials
+        result = compare_trials(cli.reference, cli.candidate, reference_panels=cli.reference_panels,
+                                candidate_panels=cli.candidate_panels, target_hits=cli.target_hits, draws=cli.draws)
+        print(json.dumps(result, indent=2, allow_nan=False))
         return
     if cli.command == "cluster":
         from .trainer.cluster import launch

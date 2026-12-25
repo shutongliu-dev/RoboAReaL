@@ -16,6 +16,8 @@ from roboareal.metrics import percentiles
 from .ledger import WORKER_FILE, launches, read_ledger, role_path
 
 _REASONS = ("equal_reward", "stale", "failed", "cancelled")
+_PLACEMENT = ("scheduler", "nodes", "gpus_per_node", "allocated_gpus", "actor", "rollout", "max_concurrent_rollouts",
+              "workers_per_gpu")
 
 
 @dataclass
@@ -33,6 +35,8 @@ class Update:
     step_ns: int
     publish_started_ns: int
     published_ns: int
+    # Controller seconds over all launches so far, without the time between them.
+    active_s: float = 0.
 
 
 @dataclass
@@ -113,6 +117,8 @@ def load_trial(root: Path) -> Trial | None:
             continue
         header, last = events[0], events[-1]
         trial.accounting &= header["accounting"]
+        if any(b["at_ns"] < a["at_ns"] for a, b in zip(events, events[1:])):
+            trial.problems["controller_clock_regressed"] += 1
         # Recovery abandons every update after its checkpoint, even if the new
         # launch stops before training them again.
         for event in events:
@@ -120,12 +126,18 @@ def load_trial(root: Path) -> Trial | None:
                 kept = [u for u in trial.updates if u.revision <= event["revision"]]
                 trial.superseded += len(trial.updates) - len(kept)
                 trial.updates = kept
-        trial.updates += _launch(events, {e["revision"]: e for e in learner if e["kind"] == "step"}, trial)
+        updates = _launch(events, {e["revision"]: e for e in learner if e["kind"] == "step"}, trial)
+        earlier = sum(entry["seconds"] for entry in trial.launches)
+        for update in updates:
+            update.active_s = earlier + (update.published_ns - header["at_ns"]) / 1e9
+        trial.updates += updates
         trial.launches.append(dict(
             status=last["status"] if last["kind"] == "finished" else "running_or_killed",
             error=last.get("error"), seconds=(last["at_ns"] - header["at_ns"]) / 1e9,
             allocated_gpus=header["allocated_gpus"], groups_per_batch=header["groups_per_batch"],
             samples_per_group=header["samples_per_group"], max_lag=header["max_lag"],
+            # Recovery may continue elsewhere, so the receipt covers only the first launch.
+            deployment={k: header.get(k) for k in _PLACEMENT}, source_sha256=header.get("source_sha256"),
             queue=next((e["queue"] for e in reversed(events) if e["kind"] == "published"), None)))
     for path in sorted(root.glob(f"*/{WORKER_FILE}")):
         for event in _load(path, trial.problems, "worker"):
@@ -187,9 +199,30 @@ def _bottleneck(phases: dict) -> dict:
     return {key: round(value / whole, 6) if whole else None for key, value in totals.items()}
 
 
+def shortfall(report: dict | None, updates: int) -> list[str]:
+    """Why a trial, for example a smoke run, does not support a longer launch."""
+    if updates < 1:
+        return ["require-updates must be positive"]
+    if report is None or not report["accounting"]:
+        return ["no group accounting"]
+    reasons = []
+    if not report["verified"]:
+        reasons.append("inconsistent records " + ", ".join(sorted(report["problems"])))
+    last = report["launches"][-1] if report["launches"] else dict(status="unreadable", error=None)
+    if last["status"] != "completed":
+        reasons.append(f"last launch is {last['status']}" + (f" with {last['error']}" if last["error"] else ""))
+    if report["updates"] < updates:
+        reasons.append(f"{report['updates']} of {updates} updates were published")
+    return reasons
+
+
 def training_report(root: Path) -> dict | None:
     """Aggregate one trial. Hours and GPU hours cover every launch, including failures."""
-    trial = load_trial(root)
+    return summarize_trial(load_trial(root))
+
+
+def summarize_trial(trial: Trial | None) -> dict | None:
+    """Use the same snapshot for statistics, timings and policy identities."""
     if trial is None:
         return None
     groups = Counter(event["reason"] or "informative" for event in trial.settled.values())

@@ -29,6 +29,8 @@ roboareal compare runs/reversed --against runs/first
 
 These commands assume a LIBERO run with 24 or more committed updates. Supply the external agent and simulator dependencies from the [training setup](quickstart.md). For separate runs, including separate training seeds, pass one complete panel on each side. Each side may contain disjoint shards from one source. Use `--baseline` to select the reference checkpoint within the first panel. The default is step zero.
 
+`roboareal evaluate` also accepts the robot trial directory of a native `cluster` run with a LIBERO arm. It serves the archived adapter of each published update and needs the same `MODEL`, `LIBERO_DATA` and `LIBERO_PYTHON` variables. `roboareal cluster-compare` joins two such panels with training time and GPU cost. See the [paired native study](native-areal-cluster.md#单机配对实验).
+
 ## What is paired
 
 - With `--sampling-seed`, the vLLM recorder assigns each request a nonnegative 63-bit seed. Its inputs are a versioned scheme, the evaluation seed, the complete canonical task including the agent, and the request's zero-based admission ordinal inside that session. Model revisions and scheduling order across sessions do not enter the key.

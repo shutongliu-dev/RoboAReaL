@@ -18,6 +18,7 @@ from roboareal.backends.publication import adapter_digest, store_json
 from roboareal.rollout.consumption import ReadyGroups, group_ticket
 from roboareal.rollout.groups import reject_ready_group
 from roboareal.rollout.ledger import Ledger
+from roboareal.rollout.policies import archive_policy
 from roboareal.trajectory import group_advantages
 from .partition import order_modalities
 from .response_logits import ResponseLogits
@@ -175,7 +176,7 @@ def lockstep(layout, cpu_group, device):
 
 class RobotActor(ResponseLogits, FSDPPPOActor):
     response_logits = True
-    ledger = receipt = None
+    ledger = receipt = trial = None
 
     def _apply_peft_wrapper(self):
         names = [name for name, module in self.model.named_modules() if isinstance(module, torch.nn.Linear)]
@@ -189,6 +190,10 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         match = re.fullmatch(r"weight_update_v(\d+)", Path(path).name)
         if match and dist.get_rank() == 0:
             record_adapter(path, path, int(match[1]))
+            # Recovery republishes a revision before the first batch. The
+            # interrupted launch has already archived that policy.
+            if self.trial is not None:
+                archive_policy(self.trial, path, **read_adapter_record(path, int(match[1])))
 
     def _prepare_mb_list(self, input_, **kwargs):
         # Never concatenate independent Qwen3.5 recurrent contexts.
@@ -225,6 +230,7 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         self.receipt = batch_receipt(batches, version, self.cpu_group)
         if dist.get_rank() == 0 and self.ledger is None:
             self.ledger = Ledger(Path(ledger), "learner", durable=True)
+            self.trial = Path(ledger).parents[1]
         return batches
 
     def optimizer_step(self):
@@ -290,7 +296,9 @@ class RobotTrainer(PPOTrainer):
         cfg = self.config
         update = WeightUpdateMeta.from_disk(cfg.experiment_name, cfg.trial_name, cfg.cluster.fileroot)
         record_adapter(path, update.path, 0)
-        self.ledger.append("initial", **read_adapter_record(update.path, 0))
+        record = read_adapter_record(update.path, 0)
+        archive_policy(Path(self.learner_path).parents[1], path, **record)
+        self.ledger.append("initial", **record)
         return path
 
     def _update_weights_and_publish_version(self, meta, new_version):

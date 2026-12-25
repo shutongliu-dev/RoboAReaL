@@ -358,6 +358,53 @@ class ActorTests(unittest.TestCase):
             self.assertEqual((event["kind"], event["revision"], event["weight_sha256"]), ("published", 1, "b" * 64))
             self.assertEqual(event["queue"], dict(accepted=2, rejected=1, running=3))
 
+    def test_exported_adapters_outlive_the_transport_directory(self):
+        import shutil
+
+        import torch
+        from areal import PPOTrainer
+        from areal.engine.fsdp_engine import FSDPPPOActor
+        from safetensors.torch import save_file
+        from roboareal.backends.publication import adapter_digest
+        from roboareal.rollout.ledger import Ledger, role_path
+        from roboareal.rollout.policies import policy_path
+        from roboareal.trainer.robot_actor import RobotActor, RobotTrainer
+
+        def export(path, value):
+            Path(path).mkdir(parents=True, exist_ok=True)
+            (Path(path) / "adapter_config.json").write_text("{}")
+            save_file({"q.lora_A.weight": torch.full((2,), value)}, Path(path) / "adapter_model.safetensors")
+            return str(path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, transport = Path(tmp) / "trial", Path(tmp) / "transport"
+            name = f"{1:020d}-{'0' * 8}"
+            trainer = object.__new__(RobotTrainer)
+            trainer.learner_path = role_path(root, "learner", name)
+            trainer.ledger = Ledger(role_path(root, "controller", name), "controller", durable=True)
+            self.addCleanup(trainer.ledger.close)
+            trainer.config = SimpleNamespace(experiment_name="e", trial_name="t", cluster=SimpleNamespace(fileroot=tmp))
+            initial = transport / "initial"
+            with (patch.object(PPOTrainer, "_save_initial_lora_weights", lambda self: export(initial, 0.)),
+                  patch("roboareal.trainer.robot_actor.WeightUpdateMeta.from_disk",
+                        return_value=SimpleNamespace(path=str(transport / "weight_update")))):
+                trainer._save_initial_lora_weights()
+            actor = object.__new__(RobotActor)
+            with (patch.object(FSDPPPOActor, "_save_lora_to_hf", lambda self, path: export(path, 1.)),
+                  patch("roboareal.trainer.robot_actor.dist.get_rank", return_value=1) as rank):
+                actor.trial = root
+                actor._save_lora_to_hf(str(transport / "weight_update_v1"))
+                self.assertEqual(len(list((root / "policies").iterdir())), 1)
+                rank.return_value = 0
+                actor._save_lora_to_hf(str(transport / "weight_update_v1"))
+                # Recovery exports before any batch has named the trial.
+                actor.trial = None
+                actor._save_lora_to_hf(str(transport / "weight_update_v1"))
+            digests = [adapter_digest(p) for p in (initial, transport / "weight_update_v1")]
+            shutil.rmtree(transport)
+            for revision, digest in enumerate(digests):
+                self.assertEqual(adapter_digest(policy_path(root, revision, digest)), digest)
+
     def test_terminal_summary_is_excluded(self):
         from roboareal.inference.areal_proxy import Capture
         from roboareal.rollout.pinned import select_interactions

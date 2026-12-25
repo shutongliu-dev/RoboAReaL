@@ -17,6 +17,8 @@ from roboareal.inference.launch import engine_config, serve_policy
 from roboareal.inference.draws import schedule, validate as validate_draws
 from roboareal.inference.router import ReplicaPool
 from .external import ExternalRollouts
+from .ledger import launches
+from .policies import evaluation_run, is_native
 
 
 def case_record(task, binding, row):
@@ -103,17 +105,28 @@ def panel_registry(directory, bindings):
         yield registry
 
 
+def committed_policies(root):
+    """Configuration, bindings in step order, and a retirement check for either trainer."""
+    if is_native(root):
+        configuration, bindings = evaluation_run(root)
+        return configuration, bindings, lambda step: None
+    journal = RunJournal(root)
+    run = read_json(root / "run.json")
+    history = journal.history(run["initial"], active_binding(journal.registry))
+    bindings = [run["initial"], *(row["publication"]["active"] for row in history)]
+    return run["configuration"], bindings, lambda step: retirement(journal, history[step-1]) if step else None
+
+
 def evaluate(cli):
-    journal = RunJournal(cli.run.resolve(strict=True))
-    run = read_json(journal.root / "run.json")
-    first = run["initial"]
-    history = journal.history(first, active_binding(journal.registry))
-    steps = sorted(set(cli.steps or [0, len(history)]))
-    if min(steps) < 0 or max(steps) > len(history):
+    source = cli.run.resolve(strict=True)
+    configuration, policies, retired = committed_policies(source)
+    first = policies[0]
+    steps = sorted(set(cli.steps or [0, len(policies) - 1]))
+    if min(steps) < 0 or max(steps) >= len(policies):
         raise ValueError("Requested a step outside the committed training prefix")
-    bindings = [history[s-1]["publication"]["active"] if s else first for s in steps]
-    args = SimpleNamespace(**run["configuration"], policy_gpu=cli.policy_gpu, render_gpus=cli.render_gpus,
-                           port=cli.port, memory_fraction=serving_fraction(journal.root, cli.memory_fraction))
+    bindings = [policies[s] for s in steps]
+    args = SimpleNamespace(**configuration, policy_gpu=cli.policy_gpu, render_gpus=cli.render_gpus,
+                           port=cli.port, memory_fraction=serving_fraction(source, cli.memory_fraction))
     opts = args.backend_options
     provider = opts.get("provider", "vllm")
     proxy = provider == "areal-sglang"
@@ -141,9 +154,9 @@ def evaluate(cli):
     traces = args.output / "traces"
     traces.mkdir(exist_ok=True)
     with ExitStack() as stack:
-        stack.enter_context(archive_access(journal.root))
+        stack.enter_context(archive_access(source))
         for step in steps:
-            if step and retirement(journal, history[step-1]) is not None:
+            if retired(step) is not None:
                 raise ValueError(f"Evaluation step {step} has been retired")
         stack.enter_context(RunJournal(args.output).lock())
         backend = ExternalRollouts(args, args.deployment, traces)
@@ -151,7 +164,10 @@ def evaluate(cli):
         tasks = list(backend.adapter.evaluation_tasks(cli.seeds))
         if not tasks or len(set(json.dumps(t, sort_keys=True, allow_nan=False) for t in tasks)) != len(tasks):
             raise ValueError("Provide a nonempty list of distinct evaluation tasks")
-        plan = dict(source=str(journal.root), steps=steps, digests=[b["weight_sha256"] for b in bindings], tasks=tasks)
+        plan = dict(source=str(source), steps=steps, digests=[b["weight_sha256"] for b in bindings], tasks=tasks)
+        if native_launches := launches(source):
+            # Stable across recovery and moving the archive to an evaluation host.
+            plan["initial_launch"] = native_launches[0]
         if args.evaluation_workspace is not None:
             plan["agent_workspace"] = str(args.evaluation_workspace)
         if args.evaluation_sampling is not None:

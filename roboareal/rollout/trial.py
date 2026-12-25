@@ -84,18 +84,22 @@ def source_digest() -> str:
     return digest.hexdigest()
 
 
+def option_digests(adapter_options: dict, *, libero: bool) -> dict[str, str]:
+    """Hash each task option. Adapter options belong to the lab and can be private."""
+    skip = _MACHINE | {"execution"} if libero else ()
+    return {key: _digest(value) for key, value in adapter_options.items() if key not in skip}
+
+
 def trial_record(config, robot: dict, plan: dict) -> dict:
     learning = {key: value for key, value in _flatten(asdict(config))
                 if not _DEPLOYMENT.fullmatch(key) and not _SECRET.search(key)}
     options = robot["options"]
-    adapter = dict(options.get("adapter_options", {}))
+    adapter = options.get("adapter_options", {})
     treatment = dict(arm=robot.get("libero_arm"), prefetch=robot.get("prefetch", False),
                      **{key: options.get(key) for key in _TREATMENT})
     if "libero_arm" in robot:
-        treatment["execution"] = adapter.pop("execution", {})
-        adapter = {key: value for key, value in adapter.items() if key not in _MACHINE}
-    # Adapter options belong to the lab. Keep hashes so that private values stay out.
-    task = dict(adapter=options["adapter"], adapter_options={k: _digest(v) for k, v in adapter.items()},
+        treatment["execution"] = adapter.get("execution", {})
+    task = dict(adapter=options["adapter"], adapter_options=option_digests(adapter, libero="libero_arm" in robot),
                 **{key: robot[key] for key in ("groups_per_epoch", "turn_limit", "episode_timeout")})
     experiment = json.loads(json.dumps(
         dict(learning=learning, task=task, model=model_manifest(config.actor.path)), default=str))

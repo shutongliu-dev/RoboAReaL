@@ -14,7 +14,7 @@
 | 代理与多模态 | 默认 [vLLM recorder](../roboareal/inference/recorder.py) 写调用记录。可选 [PinnedEngine](../roboareal/inference/areal_proxy.py) 使用上游 SGLang 和 OpenAIProxyWorkflow。 | [PinnedRobotWorkflow](../roboareal/rollout/pinned.py) 在每个推理 worker 内复用一个回环代理，用上游 OpenAIProxyWorkflow 生成独立会话。上游导出的交互直接进入组采样，省去训练前重读轨迹文件。普通自定义 `options` 仍走上游 `start_proxy` 和 [RobotAgent](../roboareal/rollout/cluster.py)。 |
 | 分组、奖励与损失 | [AgentActor](../roboareal/trainer/async_train.py) 继承 FSDPPPOActor，另做响应掩码、终止点截断、每局等权和训练分片。 | 缺样和全等分组被过滤。LIBERO 只保留终止前的模型调用，使用 [RobotActor](../roboareal/trainer/robot_actor.py) 在每组内按局计算样本标准差。跨 DP 汇总有效 token 和局数，按每局有效 token 数反向加权。每个调用独立前向，只投影响应位置。 |
 | 权重与版本 | 上游推理后端配合本仓库的版本注册表、摘要校验、路由、LoRA 磁盘发布或全参 XCCL。 | 上游发布权重并更新 SGLang 副本。记录共享盘 LoRA 文件的权重摘要，组内所有请求和重试使用同一个版本别名，逐 token 检查返回版本。训练侧检查策略滞后和同版本 logprob 偏差。文件摘要不能独立证明远端 GPU 常驻权重内容。 |
-| 恢复、监控和评测 | [RunJournal](../roboareal/backends/journal.py)、本地重启、策略校验、留出评测和配对实验已有各自的记录。 | 使用 AReaL saver、recover 和 stats_logger。示例每轮保存，恢复默认关闭。旧 journal 和配对报告不可直接接用。Slurm 重排队、节点失效和跨节点恢复需另做实测。 |
+| 恢复、监控和评测 | [RunJournal](../roboareal/backends/journal.py)、本地重启、策略校验、留出评测和配对实验已有各自的记录。 | 使用 AReaL saver、recover 和 stats_logger。示例每轮保存，恢复默认关闭。[ledger.py](../roboareal/rollout/ledger.py) 记录每组的去向、优化器更新和权重发布。每个已发布的 LoRA 按版本和摘要归档，可用 `evaluate` 做留出评测。恢复、Slurm 重排队和节点失效均未在真实 GPU 作业上验证。 |
 | 物理执行 | [ExternalRollouts](../roboareal/rollout/external.py) 管理应用进程、场景租约、工具网关、重置缓存、环境恢复和打分。[ElasticFleet](../roboareal/elastic.py) 能协调仿真资源。 | 两条路径共用场景和打分生命周期。每个 rollout 进程复用本地 ScenePool，工具密钥独立。仿真与推理共用该 worker 的第一张卡。没有跨机共享仿真池或自动迁移承诺。 |
 
 上游关键实现可对照 [RLTrainer](https://github.com/areal-project/AReaL/blob/v2.1.1/areal/trainer/rl_trainer.py)、[控制器](https://github.com/areal-project/AReaL/tree/v2.1.1/areal/infra/controller)、[调度器](https://github.com/areal-project/AReaL/tree/v2.1.1/areal/infra/scheduler)、[组采样](https://github.com/areal-project/AReaL/blob/v2.1.1/areal/infra/remote_inf_engine.py)、[代理工作流](https://github.com/areal-project/AReaL/blob/v2.1.1/areal/experimental/openai/proxy/workflow.py) 和 [VLM 示例](https://github.com/areal-project/AReaL/blob/v2.1.1/examples/vlm/geometry3k_agent_grpo.yaml)。
@@ -46,11 +46,9 @@ export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 mkdir -p "$AREAL_ROOT/names"
 cfg=configs/cluster/libero.yaml
 
-# 本机 2 卡，1 训练 + 1 采样
-roboareal cluster --config "$cfg" --dry-run scheduler.type=local \
-  cluster.n_nodes=1 cluster.n_gpus_per_node=2 actor.backend=fsdp:d1 \
-  rollout.backend=sglang:d1 train_dataset.batch_size=2 \
-  rollout.max_concurrent_rollouts=2 +total_train_steps=2 trial_name=smoke02
+# 本机 2 卡，1 训练 + 1 采样，小批次冒烟
+roboareal cluster --config configs/cluster/libero-2gpu.yaml --dry-run \
+  train_dataset.batch_size=2 +total_train_steps=2 trial_name=smoke02
 
 # Ray，2 节点 × 8 卡，8 训练 + 8 采样
 roboareal cluster --config "$cfg" --dry-run trial_name=scale16
@@ -69,31 +67,67 @@ roboareal cluster --config "$cfg" --dry-run trial_name=scale128 \
 
 | 方案 | 每批组数 | 每组采样 | 名义每批局数 | 每轮名义批次 |
 |---|---:|---:|---:|---:|
-| 本机 2 卡 | 2 | 3 | 6 | 128，示例限 2 步 |
-| 本机 6 卡 | 8 | 3 | 24 | 32 |
+| 本机 2 卡冒烟 | 2 | 3 | 6 | 128，示例限 2 步 |
+| 本机 2、4、6 卡 | 8 | 3 | 24 | 32 |
 | Ray 16 卡 | 8 | 3 | 24 | 32 |
 | Ray 128 卡 | 64 | 3 | 192 | 4 |
 
-预检查只读配置、解析角色和检查容量，无法确认实际设备可用性、驱动、显存或共享目录。GPU 编号默认取每个 worker 的 `CUDA_VISIBLE_DEVICES` 第一项。对 UUID 或容器重映射，先确认 EGL 设备映射，必要时在机器人 JSON 设定 `render_gpu`。只有各 worker 都能安全使用同一个局部序号时才应覆盖。每进程最多六个仿真槽，需评估 CPU、内存与 GPU 渲染空间。
+预检查解析角色和容量，拒绝已有的试验名，并在 `preflight` 中列出本机缺少的演示文件、Python 包、仿真解释器、原生扩展和 Agent 程序。使用本机调度器时，存在这些问题就不会启动。它不检查远端节点，也无法确认设备占用、驱动、显存或共享目录。GPU 编号默认取每个 worker 的 `CUDA_VISIBLE_DEVICES` 第一项。对 UUID 或容器重映射，先确认 EGL 设备映射，必要时在机器人 JSON 设定 `render_gpu`。只有各 worker 都能安全使用同一个局部序号时才应覆盖。每进程最多六个仿真槽，需评估 CPU、内存与 GPU 渲染空间。
 
-### 单机六卡对照
+### 单机配对实验
 
-[六卡配置](../configs/cluster/libero-6gpu.yaml) 继承同一份 LIBERO 配置，使用 AReaL LocalScheduler，单机无需启动 Ray。两张卡运行 FSDP，四张卡分别运行 SGLang 和同卡仿真。全局最多并发 8 组，均匀派发时每个副本同时处理 2 组、6 局。这个分配适合先测采样瓶颈，最优比例仍需实测。
+三份单机配置继承同一份 LIBERO 配置，使用 AReaL LocalScheduler，无需启动 Ray。它们的任务、批次、种子和优化设置相同，只有卡数和并发不同。训练与采样的最优配比尚未实测。
+
+| 配置 | FSDP 训练卡 | SGLang 与仿真卡 | 最大并发组数 |
+|---|---:|---:|---:|
+| [2 卡](../configs/cluster/libero-2gpu.yaml) | 1 | 1 | 2 |
+| [4 卡](../configs/cluster/libero-4gpu.yaml) | 1 | 3 | 6 |
+| [6 卡](../configs/cluster/libero-6gpu.yaml) | 2 | 4 | 8 |
 
 沿用上面的环境变量。下面假设作业获分配 GPU 0–5。在共享机器上使用实际获分配的数字编号，不要覆盖资源管理器给出的限制。实际启动会检查编号是否重复和 CUDA 可见卡数，无法判断其他作业是否占卡。
 
+先跑两步冒烟。最后一条命令在记录不一致、训练未正常结束或更新不足两次时返回非零状态。
+
 ```bash
-six=configs/cluster/libero-6gpu.yaml
-run_id=$(date +%Y%m%d%H%M%S)
-CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 roboareal cluster --config "$six" --dry-run \
-  trial_name="ref6_$run_id" +total_train_steps=2 train_dataset.path=libero-reference.json
-CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 roboareal cluster --config "$six" --dry-run \
-  trial_name="opt6_$run_id" +total_train_steps=2
+export CUDA_VISIBLE_DEVICES=0,1,2,3,4,5
+cfg=configs/cluster/libero-6gpu.yaml
+trials=$AREAL_ROOT/robot/robo_libero
+id=$(date +%Y%m%d%H%M%S)
+roboareal cluster --config "$cfg" --dry-run trial_name="smoke_$id" +total_train_steps=2
+roboareal cluster --config "$cfg" trial_name="smoke_$id" +total_train_steps=2
+roboareal cluster-report "$trials/smoke_$id" --require-updates 2
 ```
 
-六张卡都可用后，去掉 `--dry-run`，先后运行两组。两步只验证权重发布和训练闭环。正式对照换一组试验名，去掉两处 `+total_train_steps=2`，保持种子、批次和 GPU 分配一致。分开记录启动耗时、有效更新数、丢组率、策略滞后和显存峰值。每次有效更新的 GPU 小时按六卡占用秒数乘 6 再除以 3600 和实际有效更新数计算。异步调度和丢组可能改变样本顺序，另需核对实际任务分布。
+冒烟通过后，在同一组 GPU 上依次训练两组。开启逐步恢复点后，中断时用原命令重跑即可继续。
 
-机器人记录位于 `$AREAL_ROOT/robot/<experiment_name>/<trial_name>/<worker-id>/<episode-id>/`，其中 `episode.json` 保存归一化前的奖励、场景槽、工具名和指标。AReaL 单独写训练日志、模型和恢复数据。控制器被强制退出时不能依赖进程退出钩子生成完整的资源报告。
+```bash
+recover="recover.mode=on +recover.freq_steps=1"
+roboareal cluster --config "$cfg" trial_name="ref_$id" $recover train_dataset.path=libero-reference.json
+roboareal cluster --config "$cfg" trial_name="opt_$id" $recover
+roboareal cluster-compare "$trials/ref_$id" "$trials/opt_$id"
+```
+
+留出评测沿用单机实验的 vLLM 服务和 68 个用例，需在旧入口的 vLLM 环境中运行，并设置相同的 `MODEL`、`LIBERO_DATA` 和 `LIBERO_PYTHON`。两组依次评测，使用同一个 Agent 工作目录。步数不能超过实际更新数。
+
+```bash
+for arm in ref opt; do
+  roboareal evaluate "$trials/${arm}_$id" --output "runs/${arm}_$id-panel" \
+    --policy-gpu 0 --render-gpus 0 --steps 0 12 24 32 --seeds $(seq 16 49) \
+    --sampling-seed 731 --agent-workspace runs/cases
+done
+roboareal cluster-compare "$trials/ref_$id" "$trials/opt_$id" --target-hits 42 \
+  --reference-panels "runs/ref_$id-panel" --candidate-panels "runs/opt_$id-panel"
+```
+
+`cluster-compare` 离线读取记录。两组的任务、种子、批次、优化设置或基础模型不同时拒绝比较，并列出不同的字段名。下列任一情况会使所有比值为空，原因写在 `withheld` 中。
+
+- 记录不一致，有一组未正常结束，或恢复前的某次启动缺少结束记录，无法确认耗时。
+- 任意一次启动的卡数、并发或 RoboAReaL 代码不同。
+- 初始 LoRA 摘要不同，或有效更新数不同。
+
+比值大于 1 表示候选组更好。达到目标分数的耗时只在两组都通过训练达标时计算，并要求评测的权重摘要与该步发布的权重一致。耗时为控制器运行时间，包含启动和恢复时丢弃的工作，不含两次启动之间的间隔。单个种子的差异不能说明学习效率，至少换用几个 `seed` 重复配对。
+
+机器人记录位于 `$AREAL_ROOT/robot/<experiment_name>/<trial_name>/<worker-id>/<episode-id>/`，其中 `episode.json` 保存归一化前的奖励、场景槽、工具名和指标。试验目录中的 `run.json` 保存实验、仿真组别和部署信息，`ledger/` 保存更新记录，`policies/` 保存每个已发布的 LoRA。AReaL 单独写训练日志、模型和恢复数据。
 
 ### 采样和训练报告
 
@@ -119,6 +153,9 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | `updates`、`accepted_groups` | 按成功执行优化并完成发布的更新及其训练组计数。恢复时回滚的更新单独列入 `training.superseded_updates`。 |
 | `training.expired_in_queue`、`training.policy_lag` | 分别统计排队期间过期并被替换的组数，以及进入更新的组采样时落后的版本数。 |
 | `training.gpu_hours_per_update` | 各次启动的控制器时长乘分配卡数，求和后除以保留的更新数。强制退出时只能计到最后一条日志。 |
+| `training.settled_groups` | 每次派发的结果，分为可训练、全等分、过期、失败和取消。|
+| `training.phases`、`training.loop_share` | 控制器等待采样、训练和发布的时间及占比。|
+| `training.allocated_gpu_hours` | 所有启动占用的 GPU 小时，包括失败的启动。强制终止的启动只计到最后一条记录。|
 
 对照前核对两个预检输出的 `preflight` 均为空且 `experiment_sha256` 一致。首次预检会读取底模权重、分词器和配置文件计算摘要。新实验请使用新目录。需要恢复时从首次启动起设置 `recover.mode=on +recover.freq_steps=1`，重启沿用相同的实验名、试验名和训练参数。控制器在 `run.json` 核对实验和仿真设置，拒绝复用不匹配的目录。
 
@@ -148,7 +185,9 @@ ROBOAREAL_TEST_PROCESSOR="$MODEL" ROBOAREAL_TEST_NATIVE=1 \
 
 [控制器和代理测试](../tests/test_cluster.py) 运行 128 卡配置的 PPOTrainer 初始化与数据加载，替换调度器并在 TrainController 启动 worker 前截停。三个 Agent 子进程使用实际 HTTP 代理、图像处理器、RemoteInfEngine 和 SGLang 请求构造器。测试在生成中途发布下一版本并注入一次中断，检查重试和后续交互是否仍使用同一别名。推理服务响应由测试提供。
 
-[训练语义测试](../tests/test_cluster_semantics.py) 用旧训练器逐项对照掩码、行为 logprob、分组优势和奖励。两个 CPU Gloo 进程执行 AReaL 打包和前后向循环，用小型测试模型检查不等长分片、模态缺失及同步拒绝错误批次。Qwen3.5-4B 在 meta 设备上验证 12 个 LoRA 投影和 24 个可训练张量。真实仿真测试使用脚本化 Agent 执行重复动作，核对预取、重置图像复用和转移缓存。未启动真实 SGLang 推理、CUDA Graph 捕获或多机 GPU 优化器更新。
+[训练语义测试](../tests/test_cluster_semantics.py) 用旧训练器逐项对照掩码、行为 logprob、分组优势和奖励。两个 CPU Gloo 进程执行 AReaL 打包和前后向循环，用小型测试模型检查不等长分片、模态缺失及同步拒绝错误批次。Qwen3.5-4B 在 meta 设备上验证 12 个 LoRA 投影和 24 个可训练张量。真实仿真测试使用脚本化 Agent 执行重复动作，核对预取、重置图像复用和转移缓存。
+
+[记录测试](../tests/test_training_ledger.py)、[试验标识测试](../tests/test_trial_identity.py) 和 [配对测试](../tests/test_native_study.py) 不需要 AReaL，用模拟事件覆盖中断、恢复、残缺文件和混合策略。[接口测试](../tests/test_cluster_contracts.py) 核对所依赖的 AReaL 2.1.1 接口。未启动真实 SGLang 推理、CUDA Graph 捕获或多机 GPU 优化器更新。
 
 1. **两卡闭环**。用独立资源跑两步，核对首个有效梯度、LoRA v0 到 v1 加载和下一批采样版本。记录实际 URA、Qwen Code 工具调用、图像及终止位置，排查全等分组和空响应。
 2. **跨机 16 卡**。核对每个 rank 的主机和设备、每副本版本、共享盘发布耗时、队列等待和仿真槽利用率。单独做一次失败和恢复演练，检查数据游标、优化器及版本连续性。

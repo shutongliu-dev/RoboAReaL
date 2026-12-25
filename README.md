@@ -1,65 +1,90 @@
-<h1 align="center"><em>RoboAReaL</em> · Distributed RL Infrastructure<br>for Robot-Use Agents</h1>
+<h1 align="center">RoboAReaL</h1>
 
 <p align="center">
-  | <a href="#quickstart"><strong>Quickstart</strong></a>
-  | <a href="docs/quickstart.md">Training guide</a>
-  | <a href="docs/rua.md"><strong>中文文档</strong></a>
-  | <a href="#benchmarks">Benchmarks</a>
-  | <a href="#integrations">Integrations</a>
-  | <a href="https://github.com/areal-project/AReaL">AReaL</a> |
-  <br>
-  <a href="docs/standalone.md"><img src="docs/assets/stack.svg" width="322" alt="Python 3.11+, AReaL 2.1.1, vLLM 0.20.2"></a>
+  <strong>Distributed reinforcement learning for Robot-Use Agents</strong><br>
+  <a href="README.zh-CN.md">中文</a> · <a href="#benchmarks">Benchmarks</a> · <a href="#how-it-works">How it works</a> · <a href="#quickstart">Quickstart</a> · <a href="#train-an-agent">Training</a> · <a href="#integrations">Integrations</a> · <a href="https://github.com/areal-project/AReaL">AReaL</a>
 </p>
 
-<img align="right" src="docs/assets/roboareal.svg" alt="RoboAReaL robot arm picking up a block" width="20%">
+<img align="right" src="docs/assets/roboareal.svg" alt="Robot arm picking up a block" width="140">
 
-**RoboAReaL** is an asynchronous reinforcement learning system for post-training the **LLMs and VLMs behind Robot-Use Agents (RUA)**. It coordinates model inference, tool calls and physics simulation across persistent workers.
+**Train the model behind your robot agent while keeping its planning loop and tools.** RoboAReaL connects an LLM or VLM to physics simulators, records which model responses led to each outcome, and sends those trajectories to [AReaL](https://github.com/areal-project/AReaL) for asynchronous training.
 
-Suppose a robot has just picked up a cup. Should it place the cup, adjust its grip or take another look? RoboAReaL lets the agent **try each option from the same grasp**, without replaying the approach every time.
+A robot has already grasped a bowl. Should it lift, adjust its grip, or look again? With a checkpointable agent and simulator, save that decision once, try several continuations from the same grasp, and train on the responses each branch generated. Workers can prepare the next scene while the model is thinking.
 
-While one group explores those choices, workers can prepare the next scene and [AReaL](https://github.com/areal-project/AReaL) can train on completed rollouts. Both the local `train` driver and the LIBERO cluster workflow pin the policy version for each group.
+<br clear="right">
 
-On one host, LIBERO presets for [two](configs/cluster/libero-2gpu.yaml), [four](configs/cluster/libero-4gpu.yaml) and [six](configs/cluster/libero-6gpu.yaml) GPUs run the same experiment through the native AReaL local scheduler. The [controller guide and reuse audit](docs/native-areal-cluster.md) covers the [resumable one-command paired study](docs/native-areal-cluster.md#一条命令完成配对实验) and [multi-node deployment](configs/cluster/libero.yaml) with Ray or Slurm. The 128-GPU example is a placement plan. Throughput and learning quality of the native path are unmeasured at every size.
+## Benchmarks
 
-> Save a decision point once. Explore several continuations. Train on the actions each branch actually sampled.
+| What changed | Measured result | Workload |
+| --- | --- | --- |
+| **Simulator replay** | **3.33× throughput** · 473.33 → 142.05 s | [732 LIBERO episode replays](docs/evidence/2026-12-18/libero-execution.md) with fused Panda control |
+| **Live rollout throughput** | **2.04×** · 5.46 → 11.16 episodes/s | [ManiSkill with Qwen3.5-9B](docs/runtime-systems.md), eight concurrent episodes, routing to one vs two inference replicas |
+| **Training time** | **18.8% less time** · 101.7 → 82.5 s | [Eight ManiSkill LoRA updates](docs/runtime-systems.md#training-and-idle-time), compared with the faster of two baseline runs |
+| **Held-out task success** | **32/68 → 42/68** and **41/68 → 42/68** | [Two independent Qwen3.5-4B runs](docs/evidence/2026-12-15/libero.md), each with 36 LoRA updates on LIBERO bowl transfer |
 
-**RoboAReaL Highlights**
+These are separate experiments on shared H100 hardware. **The 3.33× result measures simulator replay** with agents and the optimizer offline. The default Integrated configuration reached **3.29×** on the same workload. The time for native AReaL training to reach a given success rate remains unmeasured.
 
-- 🧊 **[Physical State Virtualization](roboareal/states.py)** saves the simulator, agent context and tool state together. Fork a branch, reuse a camera view or resume on another worker.
-- ⚡ **[Physical-aware Execution Scheduling](roboareal/execution.py)** overlaps model calls, planning, rendering and physics across rollout groups as resources become available.
-- 🌐 **[Elastic Distributed Rollout Runtime](roboareal/elastic.py)** scales the worker pool with demand, recovers failed simulators and routes requests to replicas serving the right policy version.
+<details>
+<summary><strong>Where does the LIBERO speedup come from?</strong></summary>
 
-## 📰 News
 
-- [Inspect an interrupted evaluation](docs/evaluation.md#recover-an-interrupted-panel) with `roboareal panel-status`. Recover verified scores without resampling. [Inspect native rollout workers](docs/native-areal-cluster.md#采样和训练报告) with `roboareal cluster-report` to find rejected groups, policy lag, training bottlenecks and GPU cost per update. Compare two finished trials with `roboareal cluster-compare`.
-- **2026-12-15** · [Train an existing agent](docs/quickstart.md) with a command, tasks and a scoring function from Python or YAML. The framework launches the same external rollout backend and AReaL trainer for both.
-- **2026-12-15** · [Two external agents on LIBERO](docs/evidence/2026-12-15/libero.md) finished two 36-update continuation runs at 42/68 each, from baselines of 32/68 and 41/68. [100 updates on ManiSkill](docs/evidence/2026-12-15/external.md) include per-case regressions and policy lag.
+Two logs contain 180 and 186 episodes from Uni-Robot-Agent and Qwen Code. We replayed each log twice per configuration, reversing the configuration order on the second pass. All 24 local trials across six configurations matched the reference decision images, final physics states and outcomes.
 
-- **2026-12-15** · [External agent training](docs/external-training.md) — Qwen Code and Uni-Robot-Agent collected visual ManiSkill trajectories for two successive LoRA updates. Both used the final policy in a fresh episode.
-- **2026-12-15**
-- **2026-12-15** · [Full-parameter RL and weight sync](docs/parameterization-and-weight-sync.md) — Qwen3.5-9B full-weight FSDP training on 4 H100s with in-memory XCCL publication, versioned routing, checkpoint reload and a LoRA regression run.
-- **2026-12-14** · [Distributed training](docs/pipeline-scaling.md) — Live ManiSkill rollouts with two and four FSDP training GPUs, matched replay timings and a replica routing test.
-- **2026-12-14** · [Runtime study](docs/runtime-systems.md) — 512 timed ManiSkill episodes, a simulator failure test and cross-host MuJoCo state migration.
-- **2026-12-14** · [Standalone training](docs/rua-gpu.md) — Qwen3.5-9B training on ManiSkill and a separate Uni-Robot-Agent run with MCP tools and OpenPI.
+| Selected configuration | What it does | Time for 732 replays ↓ | Episodes/s ↑ | vs. reference |
+| --- | --- | ---: | ---: | ---: |
+| Reference | Stock Panda step and both camera views | 473.33 s | 1.55 | 1.00× |
+| Combined | Native physics, deferred rendering and transition reuse | 174.68 s | 4.19 | 2.71× |
+| Fused | Adds native actuation and compiled Panda feedback control | **142.05 s** | **5.15** | **3.33×** |
+| Integrated | Adds reuse across camera views and bundles worker replies | 143.70 s | 5.09 | **3.29×** |
+
+Rates divide total episodes by total elapsed time across both logs. Including worker startup and warmup reduces the Fused speedup to **3.08×**. Fused led on the first log and Integrated on the second. The two configurations finished only 1.65 seconds apart overall.
+
+[Replay protocol and raw logs](docs/evidence/2026-12-18/libero-execution.md#local-replay) · [Torque checks](docs/evidence/2026-12-18/libero-execution.md#panda-feedback) · [Reproduce the comparison](docs/simulation-execution.md#build-and-compare)
+
+</details>
+
+<details>
+<summary><strong>What changed during live rollouts and training?</strong></summary>
+
+- **Rollouts.** Across 512 timed PushCube and PullCube episodes, actions and outcomes matched. The 2.04× ratio is sensitive to shared-host load. Both replicas stayed loaded. At concurrency eight, routing to both reduced mean trial p95 latency from 2.06 to 0.91 s. Raising concurrency to 16 reduced throughput to 10.37 episodes/s and raised p95 to 2.07 s. [Raw measurements](docs/evidence/runtime-20261214/systems.json)
+- **Worker recovery.** After we terminated a simulator, a replacement restored the decision and finished the same episode in **19.11 s** including startup and replay. Image hashes, tool choices and the outcome matched. [Failure test](docs/runtime-systems.md#qwen35-9b-and-maniskill-scaling)
+- **Training.** With one policy server, the two baselines took 150.0 and 101.7 s. The optimized run combined scene lookahead, up to four active groups, binary transport, view reuse and processor caching. All three scored 4/8 on held-out states. Timing excludes service startup and final evaluation. [Training study](docs/runtime-systems.md#training-and-idle-time)
+- **Learning.** Each LIBERO evaluation paired 34 held-out scenes with two agents. The task starts partway through a demonstration and tests whether the agent finishes the transfer. The two runs gained 10 and 1 successes respectively. The larger gain did not repeat. [Per-agent scores and uncertainty](docs/evidence/2026-12-15/libero.md#training-and-held-out-cases)
+- **Contact task.** In a separate [ManiSkill experiment](docs/rua-gpu.md#training-results), 18 updates improved test success from 0/32 to 16/32. The robot succeeded on all 16 contact-ready starts and none of the 16 hovering starts.
+
+</details>
+
+## How it works
+
+| Robot training problem | What RoboAReaL does |
+| --- | --- |
+| **State reuse** · Repeating a long approach | [Save the decision](docs/physical-state.md) with controller state, agent history, tools and randomness. Fork at validated tool boundaries and mask the shared prefix from the loss. |
+| **Scheduling**
+| **Policy consistency** · Updating weights mid-episode | [Pin one policy revision per group](roboareal/rollout/pinned.py), including retries. Train on generated response tokens, exclude tool feedback and reject stale groups. |
+| **Recovery** · Losing work after an interruption | [Restore compatible simulator state](docs/simulator-workers.md), [resume training](docs/checkpoints.md) and [recover completed evaluation cases](docs/evaluation.md#recover-an-interrupted-panel). |
+
+Agents without checkpoint hooks can start fresh episodes. Branching requires the agent, simulator and all stateful tools to restore the same decision.
+
+[Native integration audit](docs/native-areal-cluster.md)
 
 ## Quickstart
 
-Use Python 3.11 or newer. The core package has no third-party runtime dependencies. Run these commands from a source checkout to include the tests and recipes.
+Use Python 3.11+ from a source checkout. The core has no third-party runtime dependencies. The wheel contains the framework, while examples, simulator recipes and evidence live in this repository.
 
 ```bash
 git clone https://github.com/shutongliu-dev/RoboAReaL.git
 cd RoboAReaL
 python -m pip install -e .
-python -m unittest discover -s tests -v
+roboareal --help
+python -S docs/evidence/2026-12-18/verify.py
 ```
 
-Tests that require optional training libraries skip when those libraries are absent.
+The last command checks the archived replay records and prints throughput per log. It needs no GPU, simulator or model weights. Look for `recorded-60` and `recorded-62` to see the two inputs to the pooled result.
 
-**Have an agent already?** [Use the Python client or YAML configuration](docs/quickstart.md#use-an-existing-command). The command keeps its own planning and tool loop. Each episode receives a session-scoped model endpoint and a private working directory. To try a real training run, follow the [four-update ManiSkill recipe](docs/quickstart.md#run-a-real-training-job).
+<details>
+<summary><strong>Try state reuse in Python with no simulator</strong></summary>
 
-### Try state reuse on CPU
-
-This example creates two agent contexts over the same physical state, then releases one branch. The surviving child keeps its ancestor alive. A simulator provides the physical payload in a real deployment.
+Save two agent histories over the same physical state. Pinning one branch keeps its parent alive when the other branch is collected.
 
 ```python
 from tempfile import TemporaryDirectory
@@ -77,13 +102,11 @@ with TemporaryDirectory() as root:
         assert not states.path(right).exists()
 ```
 
+</details>
+
 ## Run a simulation
 
-
-
-The ManiSkill benchmark compares full prefix replay, serial state restoration, concurrent FIFO execution and adaptive scheduling with matched action sequences. It runs without an LLM checkpoint or a trainer.
-
-On Linux, set `MANISKILL_PYTHON` to an environment containing ManiSkill, SAPIEN, PyTorch, Pillow and the task assets. For a state-only run, use two CPU processes. The scripted policy reads tool history and end-effector state. This mode skips rendering, CUDA state and model inference.
+For [LIBERO](docs/simulation-execution.md), build the native extension and compare it with the stock controller on the same assets. For a CPU-only ManiSkill example on Linux, set `MANISKILL_PYTHON` to an environment with ManiSkill, SAPIEN, PyTorch, Pillow and task assets.
 
 ```bash
 export MANISKILL_PYTHON=/path/to/maniskill/bin/python
@@ -93,100 +116,45 @@ python -m recipes.rua.benchmark --cpu-workers 2 \
 python -m recipes.rua.report runs/cpu-demo
 ```
 
-For RGB observations, use a Vulkan renderer and two NVIDIA GPUs. Here `--physics cpu` selects the physics engine only.
-
-```bash
-python -m recipes.rua.benchmark \
-  --maniskill-python "$MANISKILL_PYTHON" --render-gpus 0 1 \
-  --physics cpu --warmup --seeds 2 --branches 4 --output runs/fork-demo
-python -m recipes.rua.report runs/fork-demo
-```
-
-Use a fresh output directory for each run. Repeat with `--reverse` to check sensitivity to run order. Inspect `summary.json` for timings, `events.jsonl` for node dependencies and service times, and `certification.json` for states that changed task outcomes. The benchmark exits with an error if a state fails the outcome or migration checks.
+This uses a scripted policy and checks restored outcomes against replay. Use a fresh output directory per run. Inspect `summary.json` for timings and `certification.json` for outcome checks. See [visual rollouts and migration tests](docs/runtime-systems.md#reproduce) for the GPU experiment.
 
 ## Train an agent
 
-The [standalone launcher](recipes/rua/train.sh) connects the [ManiSkill rollout factory](recipes/rua/learning.py) to the [group queue](roboareal/rollout/groups.py), [native trainer](roboareal/trainer/async_train.py) and [vLLM recorder](roboareal/inference/recorder.py). No previous run or external robotics project is required. Provision the [training dependencies and model](docs/standalone.md) first. The [runtime configuration](configs/rua-runtime.json) uses MessagePack, so install `msgpack` in both the controller and simulator environments.
+### Bring your own agent
+
+Keep your existing command, prompts, tools and stopping rules. Supply the command, tasks and a reward function through [Python or YAML](docs/quickstart.md#use-an-existing-command). Each episode gets a private working directory and a session-scoped, OpenAI-compatible model endpoint.
+
+- **First training job** · Follow the [four-update ManiSkill example](docs/quickstart.md#run-a-real-training-job) with Qwen Code and Uni-Robot-Agent. The local `roboareal train` path supports [LoRA and full-parameter training](docs/parameterization-and-weight-sync.md) with vLLM.
+- **Distributed LIBERO study** · Use the native `roboareal cluster` path with Qwen3.5-4B, FSDP LoRA and SGLang. The paired study below also uses vLLM for evaluation.
+
+### Compare Reference and Integrated on one host
+
+Follow the [environment and agent setup](docs/native-areal-cluster.md#一条命令完成配对实验) first. Choose assigned GPU IDs from `nvidia-smi`. The number of IDs selects the [2-GPU](configs/cluster/libero-2gpu.yaml), [4-GPU](configs/cluster/libero-4gpu.yaml) or [6-GPU](configs/cluster/libero-6gpu.yaml) preset. Six GPUs split into two training ranks and four rollout replicas. Add `--eval-python /path/to/vllm/bin/python` if evaluation uses a separate interpreter.
 
 ```bash
-export MODEL=/models/Qwen3.5-9B
-export MANISKILL_PYTHON=/path/to/maniskill/bin/python
-export TRAIN_GPU=0 POLICY_GPU=1 OUT=runs/push-pull
-VARIANT=runtime bash recipes/rua/train.sh --steps 8 --max-lag 2
+# Preview only. Checks dependencies, GPU availability and the experiment settings.
+python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5
+
+# Start or resume on the same assigned GPUs.
+python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5 --run
+
+# Verify results offline.
+python -m recipes.libero.native_study runs/pair-812 --report
 ```
 
-The default Qwen3.5 recipe creates a zero-delta LoRA adapter. For a new job, select the trainable weights in the configuration's `parameterization` field. Both LoRA and full-parameter training use `roboareal train --config ...`. See the [single-rank](configs/contact-full.json) and [two-rank](configs/contact-full-dp.json) full examples. Both require a separate vLLM GPU. Full training currently publishes to one serving instance.
+The study checks for busy devices before launch. It runs a two-update smoke test and evaluation, then trains each configuration for **32 updates** with 24 episodes per update. It evaluates the same **68 cases** at steps **0, 12, 24 and 32**. The [reports](docs/native-areal-cluster.md#采样和训练报告) cover updates per hour, GPU-hours per update, policy lag and time to a shared success target.
 
-Use `--resume` with the original configuration after an interruption. The journal restores committed weights, optimizer, scheduler and rank RNG state. Preview old versions with `roboareal prune RUN --keep-last 3`. See [checkpoint retention](docs/checkpoints.md), [training and publication](docs/parameterization-and-weight-sync.md) and [paired evaluation](docs/evaluation.md).
-
-**Live GPU validation.** Qwen3.5-9B completed 18 native updates on the independent contact recipe. Greedy task success on fresh seeds increased from 0/32 to 16/32. All 16 successes started at table height. The harder hovering state remains unsolved on that checkpoint. A separate Uni-Robot-Agent session run exercised two vLLM replicas, MCP and OpenPI. See the [training and profiling study](docs/rua-gpu.md) for commands, negative results and limits.
-
-## Bring your own agent
-
-
-
-## How it works
-
-The [runtime](recipes/rua/runtime.py) restores a decision point and sends each continuation through the agent harness. The trainer masks the shared prefix and learns from the model tokens generated **after the fork**.
-
-```mermaid
-flowchart LR
-    S["Decision state"] --> B["Sample branches"]
-    B --> A["Agent harness"]
-    A --> D{"Tool choice"}
-    D --> P["Learned policy"]
-    D --> C["Program or planner"]
-    P --> E["Simulator worker"]
-    C --> E
-    E -->|Observation and receipt| A
-    E -->|Checkpoint| S
-    A -->|Completed trajectories| G["Group rewards and token masks"]
-    G --> T["AReaL trainer"]
-    T -->|Publish policy revision| B
-    G -.->|Optional sampling strategy| B
-```
-
-Each simulator adapter owns its state codec and action semantics. The core provides scheduling, state and worker contracts. The training recipe uses fixed sampling by default. [Sampling strategies](roboareal/sampling.py) can supply task weights and group budgets independently, including the existing [learning-aware allocator](roboareal/allocation.py).
-
-## Benchmarks
-
-The [experiment log](docs/evidence/2026-12-15/README.md) separates [one vs two OpenPI replicas](docs/evidence/2026-12-15/service-scaling.md), [external agent learning curves](docs/evidence/2026-12-15/libero.md) and [restart tests](docs/evidence/2026-12-15/full-training.md). Use `roboareal report RUN --output PROFILE` to [inspect a run](docs/profiling.md) without a running server.
-
-We ran **512 timed episodes** of PushCube and PullCube with Qwen3.5-9B, 16 warm ManiSkill workers and GPU rendering on a shared H100 server. Each episode involved two visual decisions. Actions and outcomes matched across configurations.
-
-| Concurrent rollouts | One replica (episodes/s) | Two replicas (episodes/s) | Two replicas, mean trial p95 |
-| ---: | ---: | ---: | ---: |
-| 1 | 0.99 | 1.50 | 1.10 s |
-| 4 | 3.77 | 4.60 | 1.35 s |
-| 8 | 5.46 | **11.16** | **0.91 s** |
-| 16 | **9.30** | 10.37 | 2.07 s |
-
-With two replicas, increasing concurrency from 8 to 16 more than doubled tail latency and reduced throughput. Both models stayed resident during the sweep. The one-replica trials sent requests to the first server only.
-
-**Training.** With one inference server, the runtime configuration completed eight updates in **82.5 s**. The two baseline runs took 101.7 s and 150.0 s. All three scored 4/8 on the held-out states. These short runs measure runtime performance under shared load. They leave time to target accuracy open.
-
-[Full study and reproduction](docs/runtime-systems.md) · [Raw measurements](docs/evidence/runtime-20261214/systems.json) · [Migration tests](docs/evidence/runtime-20261214/migration.json)
+**Validation scope.** AReaL has resolved the 2/4/6-GPU configurations, and the six-GPU study has passed the software checks on an H100 host. CPU tests exercise [two-rank FSDP updates](tests/test_native_update.py) and [a full Qwen3.5-4B LoRA update on synthetic inputs](tests/test_native_checkpoint_cpu.py). Native GPU training, multi-host scaling and the [128-GPU placement plan](docs/native-areal-cluster.md#部署与运行) still need hardware validation.
 
 ## Integrations
 
-| To add or use | Start here |
+| I want to… | Start here |
 | --- | --- |
-| An agent harness | Implement `EpisodeHarness.run_episode(job)` in your adapter. [HarnessWorkflow](roboareal/backends/areal.py) submits jobs through AReaL's workflow executor. |
-| A simulator | Implement the [environment protocols](roboareal/interfaces.py). Add a codec for supported decision boundaries and compare restored continuations against replay before enabling forks. |
-| A training backend | Pass `--environment package.module:factory` to the [trainer CLI](roboareal/trainer/__main__.py). The factory accepts `(args, settings, traces)` and returns a `RolloutGroupBackend`. See [DecisionGroups](recipes/rua/learning.py) for the behavior-policy binding and trace format. |
-| A learned tool | See the [OpenPI π0.5 worker](recipes/rua/pi05.py) for an example of a separate inference service operating alongside bounded Cartesian programs. |
-
-The reference training pipeline uses AReaL v2.1.1, vLLM and LoRA. It pins a policy revision for each group, masks prompts and tool feedback, rejects stale groups, and journals checkpoints before publishing new weights. The wheel includes `roboareal`. Simulator recipes run from a source checkout.
+| Connect an existing agent | [Minimal agent](examples/blackbox_agent/minimal_agent.py) · [Qwen Code and Uni-Robot-Agent](examples/blackbox_agent/README.md) · [REST and MCP](docs/integration-guide.md) |
+| Add a simulator or a learned tool | [Environment protocols](roboareal/interfaces.py) · [State transfer](docs/physical-state.md) · [OpenPI π0.5 worker](recipes/rua/pi05.py) |
+| Implement a rollout backend | [Developer guide](docs/developer-guide.md) · [AReaL workflow](roboareal/backends/areal.py) · [Decision groups](recipes/rua/learning.py) |
+| Inspect or recover a job | [Profiling](docs/profiling.md) · [Checkpoints](docs/checkpoints.md) · [Evaluation](docs/evaluation.md) |
 
 ## Documentation
 
-- [Runtime scaling, fault injection and profiling](docs/runtime-systems.md)
-
-
-
-
-
-
-## Project status
-
-Research prototype. Snapshot support is limited to compatible controllers at completed tool boundaries. Checkpoint transfer has been tested across GPUs on one simulator host with a remote controller. MuJoCo CPU state migration has also been exercised between Windows and Linux. The default trainer uses one training rank. The [experimental FSDP driver](docs/pipeline-scaling.md) supports multiple training GPUs on one host. Multi-host GPU training remains unverified.
+[Install the training stack](docs/standalone.md) · [Experiment log](docs/evidence/2026-12-15/README.md) · [Full-weight publication and restarts](docs/evidence/2026-12-15/full-training.md) · [FSDP scaling](docs/pipeline-scaling.md)

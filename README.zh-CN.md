@@ -1,0 +1,153 @@
+<h1 align="center">RoboAReaL</h1>
+
+<p align="center">
+  <strong>面向机器人智能体的分布式强化学习框架</strong><br>
+  <a href="README.md">English</a> · <a href="#实测结果">实测结果</a> · <a href="#核心能力">核心能力</a> · <a href="#快速开始">快速开始</a> · <a href="#原生分布式训练">原生分布式训练</a> · <a href="#接入指南">接入指南</a>
+</p>
+
+<img align="right" src="docs/assets/roboareal.svg" alt="机械臂抓取方块" width="140">
+
+**保留智能体原有的规划流程和工具，用仿真结果训练背后的语言模型或视觉语言模型。** RoboAReaL 记录智能体每次看到了什么、生成了哪些指令、调用了哪些工具，以及任务最终是否成功，再把轨迹送给 [AReaL](https://github.com/areal-project/AReaL) 异步训练。
+
+比如，机械臂已经抓住碗，下一步该直接抬起、调整抓姿，还是再看一眼？如果智能体和仿真器支持保存与恢复，就能从同一个抓姿尝试多种操作，省去每次从头接近和抓取的开销。模型思考时，仿真进程还能提前准备下一组场景。
+
+<br clear="right">
+
+## 实测结果
+
+| 测量项 | 结果 | 实验条件 |
+| --- | --- | --- |
+| **仿真回放吞吐** | **3.33×**，473.33 秒 → 142.05 秒 | [LIBERO 的 732 次回放](docs/evidence/2026-12-18/libero-execution.md)，使用 Fused 控制器 |
+| **在线采样吞吐** | **2.04×**，5.46 → 11.16 局/秒 | [ManiSkill 与 Qwen3.5-9B](docs/runtime-systems.md)，8 局并发，推理请求从单副本改为双副本分担 |
+| **训练耗时** | **缩短 18.8%**，101.7 秒 → 82.5 秒 | [ManiSkill 的 8 次 LoRA 更新](docs/runtime-systems.md#training-and-idle-time)，与两次基线中更快的一次比较 |
+| **留出集成功数** | **32/68 → 42/68** 和 **41/68 → 42/68** | [LIBERO 移碗任务](docs/evidence/2026-12-15/libero.md)，Qwen3.5-4B 独立训练两次，每次更新 36 步 |
+
+各行来自共享 H100 服务器上的不同实验。**3.33× 衡量的是仿真回放吞吐**，计时期间没有运行智能体推理或优化器。原生训练默认使用的 Integrated 配置在同批回放中达到 **3.29×**。达到同等成功率能节省多少训练时间，仍需端到端对照实验验证。
+
+<details>
+<summary><strong>仿真回放为什么变快？动作和观测还一致吗？</strong></summary>
+
+两份训练日志分别记录了 180 局和 186 局操作，来自 Uni-Robot-Agent 和 Qwen Code。每个配置在每份日志上回放两遍，第二遍倒序测试各配置。六种配置共 24 次本地测试，各决策点的双相机图像、最终物理状态和任务结果都与基线一致。
+
+| 代表配置 | 执行方式 | 732 次回放耗时 ↓ | 局/秒 ↑ | 相对基线 |
+| --- | --- | ---: | ---: | ---: |
+| Reference | 原始 Panda 步进与双相机渲染 | 473.33 秒 | 1.55 | 1.00× |
+| Combined | 原生物理步进、按需渲染、状态转移复用 | 174.68 秒 | 4.19 | 2.71× |
+| Fused | 进一步将执行器和 Panda 反馈控制计算放入编译后的原生代码 | **142.05 秒** | **5.15** | **3.33×** |
+| Integrated | 进一步跨视角复用状态转移，合并仿真进程返回的数据 | 143.70 秒 | 5.09 | **3.29×** |
+
+吞吐按总局数除以总耗时计算。把进程启动和预热也算进去，Fused 为 **3.08×**。第一份日志中 Fused 更快，第二份中 Integrated 更快，两者合计仅差 1.65 秒。
+
+[回放方法与原始数据](docs/evidence/2026-12-18/libero-execution.md#local-replay) · [逐步力矩校验](docs/evidence/2026-12-18/libero-execution.md#panda-feedback) · [复现实验](docs/simulation-execution.md#build-and-compare)
+
+</details>
+
+<details>
+<summary><strong>在线采样、训练耗时和成功率分别说明了什么？</strong></summary>
+
+- **在线采样**。PushCube 和 PullCube 共计时 512 局，动作和任务结果一致。共享服务器的负载波动会影响 2.04× 这个比值。两个推理副本始终驻留显存。8 局并发时，双副本分担请求使各轮 p95 延迟的平均值从 2.06 秒降到 0.91 秒。并发升到 16 后，吞吐反而降至 10.37 局/秒，p95 升至 2.07 秒。[原始记录](docs/evidence/runtime-20261214/systems.json)
+- **故障恢复**。主动终止一个仿真进程后，替代进程从原决策点恢复并完成了同一局，含启动和回放共 **19.11 秒**。图像摘要、工具选择和结果均一致。[故障注入测试](docs/runtime-systems.md#qwen35-9b-and-maniskill-scaling)
+- **训练耗时**。单推理服务下，两次基线分别用了 150.0 和 101.7 秒。优化组同时启用场景预取、最多四组并发、二进制传输、画面复用和处理器缓存。三次留出评测均为 4/8，计时不含服务启动和最终评测。[训练计时](docs/runtime-systems.md#training-and-idle-time)
+- **任务成功率**。移碗任务从演示中途开始。两个智能体各在 34 个未参与训练的初始场景上尝试一次。两次训练分别多成功了 10 例和 1 例，首轮的提升幅度没有在第二轮复现。[分智能体成绩和置信区间](docs/evidence/2026-12-15/libero.md#training-and-held-out-cases)
+- **接触任务**。另一项 [ManiSkill 实验](docs/rua-gpu.md#training-results)中，18 次更新后，测试成功数从 0/32 升到 16/32。机械臂已在桌面高度的 16 例全部成功，从悬空位置开始的 16 例全部失败。
+
+</details>
+
+## 核心能力
+
+| 机器人训练中的难点 | RoboAReaL 如何处理 |
+| --- | --- |
+| **状态复用** · 重复执行同一段接近、抓取动作 | [保存完整决策状态](docs/physical-state.md)，包括控制器、智能体历史、工具和随机数状态。从已验证的工具调用边界分支，训练时屏蔽共享前缀。 |
+| **并行调度**
+| **策略一致性** · 一局内多次请求模型，训练侧却在更新权重 | [每组固定一个策略版本](roboareal/rollout/pinned.py)，重试也使用同一版本。只对生成的回答计算损失，排除工具反馈，并拒绝过期样本组。 |
+| **故障恢复** · 进程崩溃或评测中断 | [恢复兼容的仿真状态](docs/simulator-workers.md)，从[训练检查点](docs/checkpoints.md)继续，评测时[复用已完成的案例](docs/evaluation.md#recover-an-interrupted-panel)。 |
+
+没有检查点接口的智能体也可以从头运行一局。要从中途分支，智能体、仿真器和所有有状态的工具都需要能恢复到同一个决策点。
+
+[原生复用审计](docs/native-areal-cluster.md)
+
+## 快速开始
+
+使用 Python 3.11 或更高版本。核心包没有第三方运行时依赖。示例、仿真配方和实验记录随源码提供。
+
+```bash
+git clone https://github.com/shutongliu-dev/RoboAReaL.git
+cd RoboAReaL
+python -m pip install -e .
+roboareal --help
+python -S docs/evidence/2026-12-18/verify.py
+```
+
+最后一条命令只用 Python 标准库即可核验归档数据，无需 GPU、仿真器或模型权重。查看输出中的 `recorded-60` 和 `recorded-62`，可以看到合并统计前两份日志各自的吞吐。
+
+<details>
+<summary><strong>在本机试一下状态复用</strong></summary>
+
+为同一个物理状态保存两份不同的智能体历史。固定其中一个分支后，清理操作会保留它和父状态，释放另一个分支。
+
+```python
+from tempfile import TemporaryDirectory
+from roboareal.states import StateStore
+
+with TemporaryDirectory() as root:
+    states = StateStore(root, dedup=True)
+    scene = dict(contract="demo-v1", physical={"qpos": [0.2]}, tools={}, rng={})
+    start = states.save(**scene, node="ready", context=[])
+    left = states.save(**scene, node="plan", context=["left"], parent=start)
+    right = states.save(**scene, node="plan", context=["right"], parent=start)
+    with states.pin(left):
+        states.collect(retain=[])
+        assert states.load(left)["parent"] == start
+        assert not states.path(right).exists()
+```
+
+</details>
+
+## 运行仿真
+
+[LIBERO 指南](docs/simulation-execution.md)介绍如何构建原生扩展并在同一套资产上对比原始控制器。也可以先在 Linux 上用 CPU 跑 ManiSkill。将 `MANISKILL_PYTHON` 指向已配置 ManiSkill、SAPIEN、PyTorch、Pillow 和任务资产的环境。
+
+```bash
+export MANISKILL_PYTHON=/path/to/maniskill/bin/python
+python -m recipes.rua.benchmark --cpu-workers 2 \
+  --maniskill-python "$MANISKILL_PYTHON" --warmup --seeds 2 --branches 4 \
+  --output runs/cpu-demo
+python -m recipes.rua.report runs/cpu-demo
+```
+
+示例用脚本策略比较状态恢复与完整回放的结果。每次运行使用新目录，在 `summary.json` 查看耗时，在 `certification.json` 查看一致性检查。[带视觉输入的 GPU 实验](docs/runtime-systems.md#reproduce)
+
+## 原生分布式训练
+
+已有智能体可以通过 [Python 或 YAML](docs/quickstart.md#use-an-existing-command) 提供启动命令、任务和奖励函数。每局获得独立工作目录和兼容 OpenAI 接口的模型地址。
+
+- **首次训练**可从 [ManiSkill 四步示例](docs/quickstart.md#run-a-real-training-job)开始。本地 `roboareal train` 使用 vLLM，支持 [LoRA 和全参数训练](docs/parameterization-and-weight-sync.md)。
+- **LIBERO 配对实验**使用原生 `roboareal cluster`、Qwen3.5-4B、FSDP LoRA 和 SGLang，评测使用 vLLM。
+
+先按[环境与智能体配置指南](docs/native-areal-cluster.md#一条命令完成配对实验)完成安装。指定分配给自己的 GPU 编号，程序会按数量选择 [2 卡](configs/cluster/libero-2gpu.yaml)、[4 卡](configs/cluster/libero-4gpu.yaml)或 [6 卡](configs/cluster/libero-6gpu.yaml) 配置。六卡时两张卡训练、四张卡采样。若评测环境独立，添加 `--eval-python /path/to/vllm/bin/python`。
+
+```bash
+# 只检查依赖、GPU 占用和实验配置
+python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5
+
+# 在同一组 GPU 上开始或继续实验
+python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5 --run
+
+# 离线复核实验结果
+python -m recipes.libero.native_study runs/pair-812 --report
+```
+
+程序在启动前检查 GPU 占用。先完成两次更新和小规模评测，再依次训练 Reference 和 Integrated。每组 **32 次更新，每次 24 局**，在第 **0、12、24、32 步**评测同样的 **68 个案例**。[实验报告](docs/native-areal-cluster.md#采样和训练报告)包含每小时更新数、每次更新消耗的 GPU 小时、策略滞后和达到同一成功率所需的时间。
+
+**验证范围**　AReaL 已解析 2、4、6 卡配置，六卡方案在 H100 服务器上通过软件环境预检。CPU 测试覆盖[双进程 FSDP 更新](tests/test_native_update.py)和[完整 Qwen3.5-4B 在合成样本上的 LoRA 更新](tests/test_native_checkpoint_cpu.py)。原生 GPU 端到端训练、多机扩展效率和 [128 卡资源方案](docs/native-areal-cluster.md#部署与运行)仍待实测。
+
+## 接入指南
+
+| 目标 | 入口 |
+| --- | --- |
+| 接入已有智能体 | [最小示例](examples/blackbox_agent/minimal_agent.py) · [Qwen Code 和 Uni-Robot-Agent](examples/blackbox_agent/README.md) · [REST 和 MCP](docs/integration-guide.md) |
+| 接入仿真器或学习型工具 | [环境协议](roboareal/interfaces.py) · [状态迁移](docs/physical-state.md) · [OpenPI π0.5](recipes/rua/pi05.py) |
+| 扩展采样后端 | [开发指南](docs/developer-guide.md) · [AReaL 工作流](roboareal/backends/areal.py) · [按组采样](recipes/rua/learning.py) |
+| 分析和恢复实验 | [性能分析](docs/profiling.md) · [检查点](docs/checkpoints.md) · [评测](docs/evaluation.md) |
+
+[训练环境](docs/standalone.md) · [实验记录](docs/evidence/2026-12-15/README.md) · [分布式训练](docs/pipeline-scaling.md)

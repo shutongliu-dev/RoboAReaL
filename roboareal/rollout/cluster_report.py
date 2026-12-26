@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from roboareal.metrics import percentiles
+from roboareal.metrics import percentiles, truncated_outcomes
 
 from .training_report import WORK_FIELDS, Trial, load_trial, summarize_trial
 
@@ -245,6 +245,7 @@ def _outcomes(samples: list[_Sample]) -> dict:
             "reported": len(graded), "successes": sum(graded), "rate": _ratio(sum(graded), len(graded)),
         },
         "truncated": sum(s.truncated for s in samples),
+        "truncated_outcomes": truncated_outcomes(s.success for s in samples if s.truncated),
         "duration_s": {
             f"p{p}": round(seconds[math.ceil(len(seconds) * p / 100) - 1], 6) if seconds else None
             for p in (50, 95)

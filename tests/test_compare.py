@@ -54,6 +54,22 @@ class CompareTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             compare([first, first])
 
+    def test_capped_cases_preserve_success_and_pairing(self):
+        a = self.write_panel("a", [0], [0, 1], sampling=schedule(0))
+        b = self.write_panel("b", [0], [0, 1], sampling=schedule(0))
+        rows = []
+        for index, path in enumerate(sorted((a / "step-0").glob("case-*.json"))):
+            row = json.loads(path.read_bytes())
+            row["truncated"] = index < 3
+            rows.append(row)
+            path.write_text(json.dumps(row))
+        (a / "evaluation.json").write_text(json.dumps([dict(step=0, digest="0", **summarize(rows))]))
+        step = compare([a], against=[b], draws=0)["steps"][0]
+        self.assertEqual((step["hits"], step["truncated"], step["against"]["equal_success"]), (3, 3, 4))
+        self.assertEqual(step["truncated_outcomes"], dict(success=2, unsuccessful=1, unknown=0))
+        self.assertEqual(step["agents"]["a"]["truncated_outcomes"], dict(success=1, unsuccessful=1, unknown=0))
+        self.assertNotIn("truncated_outcomes", step["against"])
+
     def test_audit_draws_matches_reordered_shards_and_rejects_overlap(self):
         a = self.write_panel("a", [0], [0, 1], sampling=schedule(0))
         b = self.write_panel("b", [0], [1, 0], source="independent", sampling=schedule(0))

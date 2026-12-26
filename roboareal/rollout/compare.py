@@ -9,6 +9,7 @@ from statistics import mean
 from roboareal.backends.journal import read_json
 from .evaluate import summarize
 from roboareal.inference.draws import validate as validate_draws
+from roboareal.metrics import truncated_outcomes
 
 
 def _canonical(value):
@@ -84,6 +85,13 @@ def _paired(rows, reference, draws):
     return result
 
 
+def _checkpoint(rows, reference, draws):
+    # Describes this checkpoint alone. Keep immutable cross-run results unchanged.
+    stats = _paired(rows, reference, draws)
+    stats["truncated_outcomes"] = truncated_outcomes(r["success"] for r in rows if r["truncated"])
+    return stats
+
+
 def _first_difference(row, ref):
     """Compare calls in admission order, without exposing any images or text."""
     a, b = row["sampling"]["draws"], ref["sampling"]["draws"]
@@ -151,9 +159,9 @@ def compare(paths, baseline=0, draws=5000, *, against=None, step_pairs=()):
         if panel.keys() != panels[baseline].keys() or any(panel[k]["agent"] != panels[baseline][k]["agent"] for k in keys):
             raise ValueError("Require the same cases and agents at every step")
         samples = [panel[k] for k in keys]
-        per_agent = {a: _paired([r for r in samples if r["agent"] == a],
-                                [r for r in reference if r["agent"] == a], draws) for a in agents}
-        stats = dict(step=step, digest=versions[step], agents=per_agent, **_paired(samples, reference, draws))
+        per_agent = {a: _checkpoint([r for r in samples if r["agent"] == a],
+                                    [r for r in reference if r["agent"] == a], draws) for a in agents}
+        stats = dict(step=step, digest=versions[step], agents=per_agent, **_checkpoint(samples, reference, draws))
         if sampling:
             stats["paired_inputs"] = _agreement(samples, reference)
         if against:

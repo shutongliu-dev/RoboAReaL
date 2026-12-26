@@ -89,7 +89,7 @@ roboareal cluster --config "$cfg" --dry-run trial_name=scale128 \
 
 #### 一条命令完成配对实验
 
-`recipes.libero.native_study` 依次执行三步冒烟、冒烟评测、参考组训练、集成组训练和两组留出评测，最后输出配对报告。每个阶段都调用下文的手动命令，在前台同步运行。**完整 CUDA 训练与配对收益仍待实测。**
+`recipes.libero.native_study` 默认依次执行三步冒烟、冒烟评测、参考组训练、集成组训练和两组留出评测，最后输出配对报告。每个阶段都调用下文的手动命令，在前台同步运行。[每次更新 24 局的单卡冒烟](evidence/2026-12-26/native-smoke.md#eight-groups-per-update)已通过，正式配对收益仍待验证。
 
 先在训练环境中设置 `MODEL`、`LIBERO_DATA`、`LIBERO_PYTHON` 和两个 Agent 的变量，并编译原生扩展。`AREAL_ROOT` 由命令设为实验目录下的 `areal/`。下例的 vLLM 位于另一个环境，该环境还需安装 `torch`、`transformers`、`safetensors`、`h5py` 和 `msgpack`。
 
@@ -274,6 +274,7 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | `by_agent.<agent>.tool_calls` | 统计每局记录的工具调用数，含总数、p50、p95、p99 和最大值。只统计有明细的 `reported_episodes` 局，空列表计为零。对照各 Agent 的时长分布可定位长尾。工具调用次数和送入训练的模型请求数可能不同。 |
 | `training_mix.by_agent` | 按实际启动的 Agent 统计已发布更新使用的组数与局数。对照 `by_agent` 查看采样后有多少局进入训练。全等分数组、过期样本和已回滚更新不计入。若某个训练组的局记录不完整、Agent 不一致或策略摘要不符，计入 `training_mix.unattributed_groups`。训练账本缺失或不可信时 `training_mix` 为 `null`。 |
 | `overall.terminal_tail`、`by_agent.<agent>.terminal_tail` | 从终止动作到 Agent 进程退出的累计秒数及其占有终止时间记录的局总时长的比例。并发进程的时间可重叠，不能直接换算为节省的墙钟时间。|
+| `overall.truncated_outcomes`、`by_agent.<agent>.truncated_outcomes` | 将达到轮数上限的 `truncated` 局按仿真结果分成成功、未成功和结果未知三类。Qwen Code 可能在机械臂完成动作后继续对话直至触顶。成功局照常计入成功率，未知结果不按奖励值推算。运行异常另计。留出评测可用 `roboareal compare <面板目录>` 查看各检查点和各 Agent 的同一统计。|
 | `by_agent.<agent>.ura_stops` | 分别统计仿真终止、Agent 主动结束和达到回合上限。只有记录了停止原因的 URA 局会计入。|
 | `workers` | 查看本机渲染卡编号、p50 和 p95、槽位与图像复用、动作缓存命中。不同主机可以有相同卡号。|
 | `imbalance` | 各 worker 局数和忙碌时长的最大值与均值之比。值为 1 表示均衡。|
@@ -339,6 +340,8 @@ ROBOAREAL_TEST_PROCESSOR="$MODEL" ROBOAREAL_TEST_NATIVE=1 \
 ## 在一张空闲 GPU 上验证 LoRA 和显存恢复
 
 [单张 H100 实测](evidence/2026-12-26/native-smoke.md)使用每步 2 组、每组 3 局的小批次配置，连续发布 3 次更新。两种 Agent 共采样 30 局，其中 18 局进入训练。其余 12 局来自组内奖励完全相同的 4 个组。
+
+后续[每步 8 组的实测](evidence/2026-12-26/native-smoke.md#eight-groups-per-update)采用正式配对实验的批次大小。三次更新合计 476 个模型请求，输入共 1,684,103 个令牌，其中 23,805 个响应令牌参与损失计算。训练记录和策略摘要能核对全部 72 局。
 
 指定一个已完成至少一次更新的原生 LIBERO 试验目录。保留训练时的 `MODEL` 和依赖环境，显式选择一张分配给自己的空卡。这个[硬件测试](../tests/test_native_sglang_gpu.py)会校验基座和两份适配器的摘要，获取设备锁，在本地启动 SGLang。默认测试跳过这一步。
 

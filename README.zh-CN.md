@@ -145,7 +145,9 @@ python -m recipes.libero.native_study runs/pair-812 --report
 
 程序在启动前检查 GPU 占用。先跑三次更新，确认训练用到了新策略采集的样本。通过小规模评测后，再依次训练 Reference 和 Integrated。每组 **32 次更新，每次 24 局**，在第 **0、12、24、32 步**评测同样的 **68 个案例**。[实验报告](docs/native-areal-cluster.md#采样和训练报告)包含每小时更新数、每次更新消耗的 GPU 小时、策略滞后和达到同一成功率所需的时间。
 
-**单卡实测**　在[一张 H100 上](docs/evidence/2026-12-26/native-smoke.md)，原生 AReaL 采样 30 局 LIBERO，筛出 18 局用于训练，连续完成 3 次 Qwen3.5-4B LoRA 更新并发布权重。每次更新都使用最新策略采集的样本。这次小批次验证每步使用 2 组。[推理回归测试](tests/test_native_sglang_gpu.py)还确认了显存释放再恢复后模型输出概率保持一致。
+**单卡实测**　在[一张 H100 上，每次更新训练 24 局](docs/evidence/2026-12-26/native-smoke.md#eight-groups-per-update)。原生 AReaL 采样 147 局 LIBERO，筛出组内奖励有差异的 72 局用于训练，其中 Qwen Code 贡献 33 局，Uni-Robot-Agent 贡献 39 局。连续 3 次 LoRA 更新都使用了最新策略。Integrated 仿真器复用了 9,784 个已记录控制步中的 6,382 个。独立的[推理回归测试](tests/test_native_sglang_gpu.py)还确认了显存释放再恢复后模型输出概率保持一致。
+
+想知道相同 GPU 预算下哪一组效果更好，可以用[固定预算对照](docs/native-areal-cluster.md#同一训练预算能拿到什么策略)，比较各组在预算内最后发布且有评测结果的检查点。
 
 六卡方案已通过软件预检。CPU 测试覆盖[双进程更新](tests/test_native_update.py)。多卡训练效率和 [128 卡资源方案](docs/native-areal-cluster.md#部署与运行)仍待实测。
 

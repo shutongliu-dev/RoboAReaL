@@ -86,6 +86,19 @@ class ClusterReportTests(unittest.TestCase):
                          dict(reported_episodes=0, total=0, maximum=None, p50=None, p95=None, p99=None))
         self.assertNotIn("private-tool", json.dumps(report))
 
+    def test_capped_process_can_still_succeed_and_unknown_scores_stay_unknown(self):
+        for index, success in enumerate([True, False, None, "false"]):
+            self.write(A, index, receipt(metrics=dict(success=success, truncated=True)))
+        self.write(B, 5, receipt(agent="other", metrics=dict(success=True, truncated=False)))
+        report = self.report()
+        expected = dict(success=1, unsuccessful=1, unknown=2)
+        self.assertEqual(report["overall"]["truncated"], sum(expected.values()))
+        self.assertEqual(report["overall"]["truncated_outcomes"], expected)
+        self.assertEqual(report["by_agent"]["planner"]["truncated_outcomes"], expected)
+        self.assertEqual(report["by_agent"]["other"]["truncated_outcomes"],
+                         dict(success=0, unsuccessful=0, unknown=0))
+        self.assertEqual(report["overall"]["simulator_success"]["successes"], 2)
+
     def test_ura_turn_limits_are_recorded_separately_from_voluntary_stops(self):
         for i, reason in enumerate(["max_turns", "agent_finished", "private"]):
             self.write(A, i, receipt(metrics=dict(ura_stop=reason, truncated=reason == "max_turns")))

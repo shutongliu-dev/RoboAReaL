@@ -66,6 +66,15 @@ def utilization(file, begin, end):
                    peak_mib=max(r[1] for r in rows), readings=len(rows)) for k,rows in readings.items()}
 
 
+def truncated_outcomes(success_flags):
+    """Count outcomes of capped episodes without inferring success from reward."""
+    counts = dict(success=0, unsuccessful=0, unknown=0)
+    for flag in success_flags:
+        key = "success" if flag is True else "unsuccessful" if flag is False else "unknown"
+        counts[key] += 1
+    return counts
+
+
 def percentiles(values):
     data = sorted(values)
     return {f"p{p}": round(data[math.ceil(len(data) * p / 100)-1], 5) if data else None

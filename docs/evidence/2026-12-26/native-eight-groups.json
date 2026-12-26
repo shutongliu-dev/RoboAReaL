@@ -1,0 +1,495 @@
+{
+  "scope": "Three-update Integrated smoke test, eight accepted groups per update, single H100",
+  "commit": "f975264f73a832f670c2cb5e043abe926a69337f",
+  "training": {
+    "training_seed": 812,
+    "sampling": {
+      "scheme": "task-draw-v1",
+      "seed": 731
+    },
+    "config": "configs/cluster/libero-1gpu.yaml",
+    "source_sha256": "d0d07cf1e036c35de2f845b65a93b4724d9d1da6190413eac1d4b87a21176eb1",
+    "packages": {
+      "training": {
+        "areal": "source:5b31df62abd4d41e68cb82f842419e641ccc447821bffe67ed0a37078b194b21",
+        "sglang": "0.5.10.post1",
+        "sgl_kernel": "0.4.2+cu129",
+        "torch": "2.11.0+cu129",
+        "transformers": "5.8.1",
+        "peft": "0.19.1",
+        "apache-tvm-ffi": "0.1.11",
+        "nvidia-cutlass-dsl": "4.9.0",
+        "tilelang": "0.1.9",
+        "flash-linear-attention": "0.5.2",
+        "triton": "3.6.0",
+        "torch-memory-saver": "0.0.9",
+        "python": "3.11.18"
+      },
+      "evaluation": {
+        "vllm": "0.20.2+cu129",
+        "torch": "2.11.0+cu129",
+        "transformers": "5.8.1",
+        "safetensors": "0.8.0",
+        "h5py": "3.16.0",
+        "msgpack": "1.2.4",
+        "python": "3.11.18"
+      }
+    },
+    "gpus": [
+      "NVIDIA H100 80GB HBM3"
+    ],
+    "core_config": {
+      "configs/cluster/libero-1gpu.yaml": "1d8e0bb9e75999811e0ea3b0ebbe0aac445a469926a1ed5fcba781cd99f4b72f",
+      "configs/cluster/libero.yaml": "2545ef3ea1662c5513d2780d2b670133acac11f57ff52ee4b3a194ba29be2318",
+      "configs/cluster/libero-robot.json": "20725ec229321378ca5cfe94f6f6aced7ed6dc1a8536d11204804520ce74e586",
+      "configs/cluster/libero-reference.json": "85d78603f294a9a738fe7b9d73658817ff51184bfb7dfcde9233e99d616e72c8",
+      "configs/libero-transfer.json": "7bc451dc43c5f5bad1019a6c8dc1a7669d2d3813a45042f3b29823e1ce64b475",
+      "configs/libero-execution.json": "c42201106deee6b79ff5f7a70818da8dcc0017128ac19db3c5cc908edf1a9d60",
+      "configs/cluster/libero-2gpu.yaml": "a24b4e0e81aaf2a53250df61484afec6a38ef62e8e6e42b1ae3698ab4c25418c"
+    },
+    "agent_generation": "SGLang",
+    "optimizer": "AReaL FSDP GRPO LoRA",
+    "group_size": 3,
+    "groups_per_update": 8,
+    "prox_logp_method": "recompute",
+    "frozen_inputs": false
+  },
+  "trial": {
+    "name": "smoke-1",
+    "state": "complete",
+    "arm": "integrated",
+    "model_sha256": "0c3129c0a669beca441f07bfa7bb9e11c7d9ee626419e40195a95de7461feee7",
+    "experiment_sha256": "e2a9e3645cb1984684671b129d8894d4a46cb6285c3a9e424643d8a7e9f39f27",
+    "source_sha256": "d0d07cf1e036c35de2f845b65a93b4724d9d1da6190413eac1d4b87a21176eb1",
+    "policies_verified": 4,
+    "training": {
+      "launches": [
+        {
+          "status": "completed",
+          "error": null,
+          "seconds": 1124.257881675,
+          "allocated_gpus": 1,
+          "queue": {
+            "accepted": 24,
+            "rejected": 25,
+            "running": 0
+          }
+        }
+      ],
+      "accounting": true,
+      "verified": true,
+      "problems": {},
+      "controller_hours": 0.312294,
+      "allocated_gpu_hours": 0.312294,
+      "settled_groups": {
+        "total": 49,
+        "informative": 24,
+        "equal_reward": 25,
+        "stale": 0,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "failure_types": {},
+      "updates": 3,
+      "revision": 3,
+      "superseded_updates": 0,
+      "unpublished_steps": 0,
+      "initial_sha256": "2ebb10f00e24cf333940c2831dc645428801161e762b10401aa91b332127091f",
+      "final_sha256": "1eabe1f73604dc9212426e5cd56195fd26215cb81a226db20b24497275e39832",
+      "trained_groups": 24,
+      "expired_in_queue": 0,
+      "trained_episodes": 72,
+      "trained_tokens": 23805,
+      "informative_untrained": 0,
+      "policy_lag": {
+        "0": 24
+      },
+      "updates_per_hour": 9.606337,
+      "gpu_hours_per_update": 0.104098,
+      "phases": {
+        "rollout_wait_s": {
+          "n": 3,
+          "total": 405.489127,
+          "p50": 146.2216,
+          "p95": 156.26559,
+          "p99": 156.26559
+        },
+        "train_s": {
+          "n": 3,
+          "total": 600.593073,
+          "p50": 174.71564,
+          "p95": 281.8375,
+          "p99": 281.8375
+        },
+        "publish_s": {
+          "n": 3,
+          "total": 3.523715,
+          "p50": 1.1536,
+          "p95": 1.22375,
+          "p99": 1.22375
+        },
+        "group_queue_s": {
+          "n": 24,
+          "total": 1447.257683,
+          "p50": 60.43006,
+          "p95": 112.01665,
+          "p99": 139.47346
+        }
+      },
+      "loop_share": {
+        "rollout_wait": 0.401631,
+        "train": 0.594879,
+        "publish": 0.00349
+      }
+    },
+    "updates": [
+      {
+        "step": 1,
+        "weight_sha256": "c6f928eedfbfe9bec61fd17f1f597638e1037c8362950982badb956722b51c0e",
+        "trained_episodes": 24,
+        "trained_response_tokens": 5936,
+        "grad_norm": 0.039306640625,
+        "active_s": 380.18967,
+        "rollout_wait_s": 146.2216,
+        "train_s": 144.03994,
+        "publish_s": 1.14637,
+        "by_agent": {
+          "qwen-code": 12,
+          "ura-codex": 12
+        }
+      },
+      {
+        "step": 2,
+        "weight_sha256": "c91a57b95e73fedbea53b64b366ae3f247f2b7276cc0995a61c42f45bc7790b6",
+        "trained_episodes": 24,
+        "trained_response_tokens": 8317,
+        "grad_norm": 0.034423828125,
+        "active_s": 822.723949,
+        "rollout_wait_s": 156.26559,
+        "train_s": 281.837497,
+        "publish_s": 1.223746,
+        "by_agent": {
+          "qwen-code": 12,
+          "ura-codex": 12
+        }
+      },
+      {
+        "step": 3,
+        "weight_sha256": "1eabe1f73604dc9212426e5cd56195fd26215cb81a226db20b24497275e39832",
+        "trained_episodes": 24,
+        "trained_response_tokens": 9552,
+        "grad_norm": 0.03662109375,
+        "active_s": 1106.436768,
+        "rollout_wait_s": 103.001938,
+        "train_s": 174.715636,
+        "publish_s": 1.153599,
+        "by_agent": {
+          "qwen-code": 9,
+          "ura-codex": 15
+        }
+      }
+    ],
+    "sampled_groups": {
+      "complete": 49,
+      "equal_reward": 25,
+      "incomplete": 0,
+      "inconsistent": 0,
+      "ungrouped_episodes": 0
+    },
+    "training_mix": {
+      "by_agent": {
+        "qwen-code": {
+          "groups": 11,
+          "episodes": 33
+        },
+        "ura-codex": {
+          "groups": 13,
+          "episodes": 39
+        }
+      },
+      "unattributed_groups": 0
+    },
+    "sampling": {
+      "sampled_episodes": 147,
+      "terminal_tail": {
+        "episodes": 147,
+        "total_s": 154.418455,
+        "duration_fraction": 0.111515
+      },
+      "tool_calls": {
+        "reported_episodes": 147,
+        "total": 908,
+        "maximum": 55,
+        "p50": 6,
+        "p95": 11,
+        "p99": 21
+      },
+      "ura_stops": {
+        "environment_terminal": 48,
+        "max_turns": 7,
+        "agent_finished": 15
+      },
+      "ura_transport_closed": 15,
+      "ura_rejected_tool_calls": {
+        "reported_episodes": 72,
+        "affected_episodes": 0,
+        "calls": 0
+      },
+      "mean_reward": 0.707483,
+      "simulator_success": {
+        "reported": 147,
+        "successes": 104,
+        "rate": 0.707483
+      },
+      "truncated": 68,
+      "truncated_outcomes": {
+        "success": 48,
+        "unsuccessful": 20,
+        "unknown": 0
+      },
+      "duration_s": {
+        "p50": 8.197404,
+        "p95": 23.327181
+      },
+      "unfinished_episodes": 0,
+      "malformed_receipts": 0,
+      "timed_episodes": 147,
+      "wall_s": 829.165686,
+      "sampled_episodes_per_s": 0.177287,
+      "mean_concurrency": 1.670038,
+      "slot_reuse": {
+        "reported": 147,
+        "reused": 141,
+        "rate": 0.959184
+      },
+      "cache": {
+        "resets": 147,
+        "reset_camera_sets_reused": 145,
+        "transition_chunks": 533,
+        "transition_chunks_reused": 338,
+        "controls": 9784,
+        "controls_reused": 6382
+      }
+    },
+    "sampled_by_agent": {
+      "qwen-code": {
+        "sampled_episodes": 75,
+        "terminal_tail": {
+          "episodes": 75,
+          "total_s": 115.717679,
+          "duration_fraction": 0.193179
+        },
+        "tool_calls": {
+          "reported_episodes": 75,
+          "total": 432,
+          "maximum": 11,
+          "p50": 6,
+          "p95": 6,
+          "p99": 11
+        },
+        "ura_stops": {},
+        "ura_transport_closed": 0,
+        "ura_rejected_tool_calls": {
+          "reported_episodes": 0,
+          "affected_episodes": 0,
+          "calls": 0
+        },
+        "mean_reward": 0.746667,
+        "simulator_success": {
+          "reported": 75,
+          "successes": 56,
+          "rate": 0.746667
+        },
+        "truncated": 61,
+        "truncated_outcomes": {
+          "success": 48,
+          "unsuccessful": 13,
+          "unknown": 0
+        },
+        "duration_s": {
+          "p50": 8.094193,
+          "p95": 11.638589
+        },
+        "physics_steps": 4687
+      },
+      "ura-codex": {
+        "sampled_episodes": 72,
+        "terminal_tail": {
+          "episodes": 72,
+          "total_s": 38.700776,
+          "duration_fraction": 0.049255
+        },
+        "tool_calls": {
+          "reported_episodes": 72,
+          "total": 476,
+          "maximum": 55,
+          "p50": 5,
+          "p95": 14,
+          "p99": 55
+        },
+        "ura_stops": {
+          "environment_terminal": 48,
+          "max_turns": 7,
+          "agent_finished": 15
+        },
+        "ura_transport_closed": 15,
+        "ura_rejected_tool_calls": {
+          "reported_episodes": 72,
+          "affected_episodes": 0,
+          "calls": 0
+        },
+        "mean_reward": 0.666667,
+        "simulator_success": {
+          "reported": 72,
+          "successes": 48,
+          "rate": 0.666667
+        },
+        "truncated": 7,
+        "truncated_outcomes": {
+          "success": 0,
+          "unsuccessful": 7,
+          "unknown": 0
+        },
+        "duration_s": {
+          "p50": 8.607949,
+          "p95": 26.063619
+        },
+        "physics_steps": 5097
+      }
+    }
+  },
+  "learner_log": {
+    "steps": [
+      {
+        "step": 1,
+        "calls": 134,
+        "input_tokens": 389275,
+        "longest_call_tokens": 6671,
+        "timing_s": {
+          "rollout": 146.22,
+          "recompute_logp": 33.99,
+          "train_step": 107.61,
+          "update_weights": 1.1475,
+          "checkpoint_for_recover": 0.0001845
+        }
+      },
+      {
+        "step": 2,
+        "calls": 190,
+        "input_tokens": 764777,
+        "longest_call_tokens": 10336,
+        "timing_s": {
+          "rollout": 156.27,
+          "recompute_logp": 83.22,
+          "train_step": 192.64,
+          "update_weights": 1.2246,
+          "checkpoint_for_recover": 0.00025315
+        }
+      },
+      {
+        "step": 3,
+        "calls": 152,
+        "input_tokens": 530051,
+        "longest_call_tokens": 8834,
+        "timing_s": {
+          "rollout": 103,
+          "recompute_logp": 50.725,
+          "train_step": 119.97,
+          "update_weights": 1.1547,
+          "checkpoint_for_recover": 0.000076376
+        }
+      }
+    ],
+    "unpaired_entries": 0
+  },
+  "evaluation": {
+    "bootstrap_draws": 5000,
+    "panel_sha256": "00ae675815ed8389d31cf75c3df8fd4883d4fa6579442fbdb7de18a36f3aedb8",
+    "case_order": [
+      [
+        16,
+        "ura-codex"
+      ],
+      [
+        16,
+        "qwen-code"
+      ]
+    ],
+    "steps": [
+      {
+        "step": 0,
+        "weight_sha256": "2ebb10f00e24cf333940c2831dc645428801161e762b10401aa91b332127091f",
+        "valid_cases": 2,
+        "hits": 0,
+        "success_by_case_index": "00",
+        "truncated": 1,
+        "truncated_outcomes": {
+          "success": 0,
+          "unsuccessful": 1,
+          "unknown": 0
+        },
+        "model_calls": 10,
+        "recovered_indices": [],
+        "by_agent": {
+          "qwen-code": {
+            "hits": 0,
+            "n": 1,
+            "truncated": 1,
+            "truncated_outcomes": {
+              "success": 0,
+              "unsuccessful": 1,
+              "unknown": 0
+            }
+          },
+          "ura-codex": {
+            "hits": 0,
+            "n": 1,
+            "truncated": 0,
+            "truncated_outcomes": {
+              "success": 0,
+              "unsuccessful": 0,
+              "unknown": 0
+            }
+          }
+        }
+      },
+      {
+        "step": 3,
+        "weight_sha256": "1eabe1f73604dc9212426e5cd56195fd26215cb81a226db20b24497275e39832",
+        "valid_cases": 2,
+        "hits": 1,
+        "success_by_case_index": "10",
+        "truncated": 1,
+        "truncated_outcomes": {
+          "success": 0,
+          "unsuccessful": 1,
+          "unknown": 0
+        },
+        "model_calls": 10,
+        "recovered_indices": [],
+        "by_agent": {
+          "qwen-code": {
+            "hits": 0,
+            "n": 1,
+            "truncated": 1,
+            "truncated_outcomes": {
+              "success": 0,
+              "unsuccessful": 1,
+              "unknown": 0
+            }
+          },
+          "ura-codex": {
+            "hits": 1,
+            "n": 1,
+            "truncated": 0,
+            "truncated_outcomes": {
+              "success": 0,
+              "unsuccessful": 0,
+              "unknown": 0
+            }
+          }
+        }
+      }
+    ]
+  }
+}

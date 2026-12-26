@@ -37,7 +37,38 @@ vLLM served the archived v0 and v3 adapters on the same base model. We used the 
 
 We chose these cases to exercise startup and a previously troublesome part of the panel. Three outcomes improved and one regressed. This selection is too small and targeted to estimate a learning gain.
 
-## Run the check
+## Eight groups per update
+
+The Integrated simulator completed the paired study's three-update preflight on **one H100 at the full batch size of 24 training episodes**. This was a separate run at [f975264](https://github.com/shutongliu-dev/RoboAReaL/commit/f975264f73a832f670c2cb5e043abe926a69337f), after restricting URA to the episode's robot tools. [Download the aggregate measurements](native-eight-groups.json).
+
+The sampler returned 49 groups of three episodes. Rewards varied within 24 groups. The learner trained on all 72 episodes in those groups and skipped 25 groups in which every reward was equal. All 24 groups used the latest policy. No group failed, expired or was cancelled. We matched the 72 episode receipts to published steps and recomputed the weight digest of each archived adapter, including v0.
+
+| Update | Qwen Code episodes | URA episodes | Model calls used | Input tokens including responses | Response tokens in loss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 12 | 12 | 134 | 389,275 | 5,936 |
+| 2 | 12 | 12 | 190 | 764,777 | 8,317 |
+| 3 | 9 | 15 | 152 | 530,051 | 9,552 |
+| **Total** | **33** | **39** | **476** | **1,684,103** | **23,805** |
+
+Two measurements show where the work went.
+
+- **Simulation.** The worker reused camera images on 145 of 147 resets. It reused 6,382 of 9,784 recorded control steps across 533 action chunks. These are counts over sampled episodes, including filtered groups. Cache hits do not quantify time saved.
+- **Learning.** The AReaL actor processed one model call per microbatch. The unpadded lengths matched between the probability pass and the training pass. The table counts each call once. Recomputing probabilities accounted for 167.94 of 1,124.26 controller seconds. That interval is included in the training phase. Any time saved by reusing the training forward needs a separate measurement.
+
+The robot can finish the task while its client is still talking. Of the 61 sampled Qwen Code episodes that reached the conversation limit, 48 had already succeeded and 13 had not. All seven URA episodes that reached the limit were unsuccessful. `cluster-report` now shows these counts in `truncated_outcomes`. The simulator determines the binary reward in each case.
+
+The short evaluation ran both clients on demonstration 16 with the Reference simulator. It recorded 0/2 successes at v0 and 1/2 at v3. These four cases check the evaluation path only. They do not enter either arm of the 68-case comparison.
+
+To reproduce the training configuration, use the command below in the original checkout and [configured environment](../../native-areal-cluster.md#一条命令完成配对实验). Use a fresh trial name and the index of your assigned GPU.
+
+```bash
+export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1
+python -m roboareal.cli cluster --config configs/cluster/libero-1gpu.yaml \
+  trial_name=smoke-1 seed=812 +total_train_steps=3 train_dataset.path=libero-robot.json
+python -m roboareal.cli cluster-report "$AREAL_ROOT/robot/robo_libero/smoke-1" --require-updates 3
+```
+
+## Run the two-group check
 
 Follow the [environment setup](../../native-areal-cluster.md#一条命令完成配对实验), set `AREAL_ROOT` to a writable absolute path, and select an assigned idle GPU. The example uses GPU 1. Give each new run a fresh trial name.
 

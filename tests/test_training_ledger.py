@@ -344,7 +344,43 @@ class TrainingReportTests(unittest.TestCase):
                allocated_gpus=2, groups_per_batch=2, samples_per_group=3, max_lag=1).close()
         report = cluster_report(self.root)
         self.assertIsNone(report["updates"])
+        self.assertIsNone(report["training_mix"])
         self.assertFalse(report["training"]["verified"])
+
+    def test_training_mix_links_published_groups_to_matching_receipts(self):
+        t = self.trial
+        t.launch()
+        t.update(0)
+        t.settle(1, rewards=(1, 1, 1))  # sampled, never trained
+        t.finish()
+
+        def write(group_id, sample, agent, revision=0, digest="0"):
+            path = t.worker.path.parent / token(group_id * 3 + sample)
+            path.mkdir(exist_ok=True)
+            (path / "episode.json").write_text(json.dumps(dict(
+                agent=agent, reward=int(group_id == 3 or sample > 0),
+                dispatch=dict(id=token(group_id), sample=sample, size=3),
+                policy=dict(revision=revision, weight_sha256=digest * 64))))
+
+        for i in range(3):
+            write(1, i, "qwen-code")
+            write(3, i, "ura-codex", revision=1, digest="1")
+        # Missing, ambiguous and stale receipts leave the trained group unassigned.
+        for i in range(2):
+            write(2, i, "qwen-code")
+        for change in (None, dict(agent="ura-codex"), dict(agent="qwen-code", digest="a")):
+            if change:
+                write(2, 2, **change)
+            report = cluster_report(self.root)
+            self.assertEqual(report["accepted_groups"], 2)
+            self.assertEqual(report["training_mix"], dict(unattributed_groups=1, by_agent={
+                "qwen-code": dict(groups=1, episodes=3), "ura-codex": dict(groups=0, episodes=0)}))
+
+        write(2, 2, "qwen-code")
+        mix = cluster_report(self.root)["training_mix"]
+        self.assertEqual(mix["unattributed_groups"], 0)
+        self.assertEqual(mix["by_agent"]["qwen-code"], dict(groups=2, episodes=6))
+        self.assertNotIn(token(1), json.dumps(mix))
 
     def test_cluster_report_command(self):
         self.trial.launch()

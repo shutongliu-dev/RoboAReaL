@@ -253,6 +253,14 @@ class PairedStudyTests(StudyCase):
             self.assertIn(reason, self.error)
             self.assertEqual(len(self.names()), 1)
 
+    def test_colocated_study_uses_the_assigned_gpu_and_real_launch_names(self):
+        result = self.main("--run", gpus=["1"])
+        self.assertEqual(len(result["study"]["gpus"]), 1)
+        self.assertEqual([row[2] for row in self.calls()], ["1"] * 6)
+        self.assertEqual(result["reference"]["launches"][0]["deployment"]["allocated_gpus"], 1)
+        self.assertEqual(result["withheld"], [])
+        self.assertEqual(self.main("--report", gpus=None), result)
+
     def test_stop_request_reaches_the_controller_once_and_waits(self):
         self.script(cluster__reference_1="hang")
         process, _ = self.background()

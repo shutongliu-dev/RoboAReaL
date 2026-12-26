@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .training_report import training_report
+from .training_report import Trial, load_trial, summarize_trial
 
 _NATIVE_ID = re.compile(r"[0-9a-f]{32}")
 _AGENT_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,23}")
@@ -160,16 +160,17 @@ def _durations(samples: list[_Sample]) -> list[float]:
     return [(s.span[1] - s.span[0]) / 1e9 for s in samples if s.span]
 
 
-def _groups(samples: list[_Sample]) -> dict:
-    """Classify observed dispatches before any learner-side staleness filtering."""
+def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | None]:
+    """Classify samples, then link intact receipts to published learner steps."""
     groups = defaultdict(list)
     counts = dict(complete=0, equal_reward=0, incomplete=0, inconsistent=0, ungrouped_episodes=0)
+    complete = {}
     for sample in samples:
         if sample.dispatch is None:
             counts["ungrouped_episodes"] += 1
         else:
             groups[sample.dispatch[0]].append(sample)
-    for rows in groups.values():
+    for token, rows in groups.items():
         sizes = {s.dispatch[1] for s in rows}
         indices = {s.dispatch[2] for s in rows}
         policies = {(s.revision, s.digest) for s in rows}
@@ -181,7 +182,27 @@ def _groups(samples: list[_Sample]) -> dict:
         else:
             counts["complete"] += 1
             counts["equal_reward"] += len({s.reward for s in rows}) == 1
-    return counts
+            complete[token] = rows
+    if trial is None or not trial.accounting or trial.problems:
+        return counts, None
+
+    # A sampled group can be filtered, queued, expired or superseded during
+    # recovery. Start from the updates that survived, never from sample counts.
+    agents = {name: dict(groups=0, episodes=0) for name in sorted({s.agent for s in samples})}
+    missing = 0
+    for update in trial.updates:
+        for token in update.dispatches:
+            rows = complete.get(token)
+            event = trial.settled[token]
+            if (not rows or len(rows) != event.get("size") or len(rows) * len(update.dispatches) != update.episodes
+                    or len({s.agent for s in rows}) != 1 or len({s.reward for s in rows}) == 1
+                    or (rows[0].revision, rows[0].digest) != (event["revision"], event["weight_sha256"])):
+                missing += 1
+                continue
+            owner = agents[rows[0].agent]
+            owner["groups"] += 1
+            owner["episodes"] += len(rows)
+    return counts, dict(by_agent=agents, unattributed_groups=missing)
 
 
 def _outcomes(samples: list[_Sample]) -> dict:
@@ -244,6 +265,9 @@ def cluster_report(root: Path) -> dict:
     * Counts and rewards cover sampled episodes. ``accepted_groups`` and ``updates``
       count groups in published updates, from the trial's ledgers under ``training``.
       They are None for runs without ledgers and are never inferred from receipts.
+    * ``training_mix`` attributes only published groups with matching episode receipts.
+      It is None if the trial lacks reliable accounting. Missing or conflicting
+      receipts cannot change the total number of trained groups.
     * Durations cover the agent process, excluding setup and slot waits. Wall time
       runs from the first start to the last end, including idle gaps, so overlapping
       workers are not summed. Clock skew between hosts affects the overall value.
@@ -279,14 +303,17 @@ def cluster_report(root: Path) -> dict:
     for sample in samples:
         agents[sample.agent].append(sample)
     slots = Counter((s.worker, s.slot) for s in samples if s.slot is not None)
-    training = training_report(root)
+    trial = load_trial(root)
+    training = summarize_trial(trial)
+    sampled_groups, training_mix = _groups(samples, trial)
     return {
         "scope": "sampled_episodes",
         "accepted_groups": training.get("trained_groups") if training else None,
         "updates": training.get("updates") if training else None,
         "training": training,
         "overall": _summary(samples, issues),
-        "sampled_groups": _groups(samples),
+        "sampled_groups": sampled_groups,
+        "training_mix": training_mix,
         "workers": workers,
         "by_agent": {name: _outcomes(rows) for name, rows in sorted(agents.items())},
         "imbalance": {

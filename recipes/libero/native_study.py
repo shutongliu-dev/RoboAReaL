@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from examples.blackbox_agent.clients import LAUNCH_NAMES
 from examples.blackbox_agent.libero_transfer import BowlTransfer
 from roboareal.backends.journal import RunJournal, read_json
 from roboareal.backends.publication import store_json
@@ -172,7 +173,7 @@ def _gate(path, kind, plan, trial, training):
         reasons.append("unpublished steps, or malformed or inconsistent episode receipts")
     if not any(update.revision - 1 - lag > 0 for update in trial.updates for lag in update.lags):
         reasons.append("no optimizer step consumed rollouts from an updated policy")
-    if silent := sorted(set(_adapter().agents) - report["by_agent"].keys()):
+    if silent := sorted(agent for agent in _adapter().agents if LAUNCH_NAMES[agent] not in report["by_agent"]):
         reasons.append(f"no scored episodes from {', '.join(silent)}")
     rendered = {gpu for worker in report["workers"].values() for gpu in worker["render_gpus"]}
     selected = {gpu["index"] for gpu in plan["gpus"]}

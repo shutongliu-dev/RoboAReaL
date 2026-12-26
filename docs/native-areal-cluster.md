@@ -192,7 +192,7 @@ roboareal cluster-compare "$trials/ref_$id" "$trials/opt_$id" --target-hits 42 \
 
 机器人记录位于 `$AREAL_ROOT/robot/<experiment_name>/<trial_name>/<worker-id>/<episode-id>/`，其中 `episode.json` 保存归一化前的奖励、场景槽、工具名和指标。试验目录中的 `run.json` 保存实验、仿真组别和部署信息，`ledger/` 保存更新记录，`policies/` 保存每个已发布的 LoRA。AReaL 单独写训练日志、模型和恢复数据。
 
-两组留出评测都使用 Reference 的物理仿真，URA 在终止动作后退出。评测计划记录 `native_panel`，缺少该记录的旧面板需重新评测。报告的 `held_out.paired` 逐步列出策略摘要是否相同、首次分歧位置及各 Agent 的一致性。若第 0 步相同策略在配对案例上的成功结果不同，报告保留曲线和训练吞吐，省略达标时间比，并在 `held_out.withheld` 中说明原因。
+两组留出评测都使用 Reference 的物理仿真，URA 在终止动作后退出。两组的 vLLM 都用 `--gdn-prefill-backend triton`，避免 H100 上首次启动时编译大量 FlashInfer GDN 内核。请使用支持该选项的评测环境（本次使用 vLLM 0.20.2）。评测计划在 `native_panel` 中记录这些条件。缺少相同条件记录的旧面板需重新评测。报告的 `held_out.paired` 逐步列出策略摘要是否相同、首次分歧位置及各 Agent 的一致性。若第 0 步相同策略在配对案例上的成功结果不同，报告保留曲线和训练吞吐，省略达标时间比，并在 `held_out.withheld` 中说明原因。
 
 原生 LIBERO 训练和评测共用 `gconfig.max_new_tokens` 和 `rollout.agent.engine_max_tokens`，分别限制每次生成的 token 数和上下文总长度。代理保留客户端或剩余上下文给出的更短上限。Qwen Code 只接收任务工具，关闭会触发额外请求的自动记忆功能。URA 通过启动参数接收生成上限。评测计划中的 `native_panel.agent_generation=training_limits_v1` 标识这套规则，旧面板需要换目录重跑。
 
@@ -213,6 +213,7 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | 字段 | 如何解读 |
 |---|---|
 | `sampled_groups` | 每次派发使用独立标识。检查组大小、样本序号、策略版本与权重摘要。全等分数组计入完整组。只有部分记录到达时，组暂列为不完整。|
+| `training_mix.by_agent` | 按实际启动的 Agent 统计已发布更新使用的组数与局数。对照 `by_agent` 查看采样后有多少局进入训练。全等分数组、过期样本和已回滚更新不计入。若某个训练组的局记录不完整、Agent 不一致或策略摘要不符，计入 `training_mix.unattributed_groups`。训练账本缺失或不可信时 `training_mix` 为 `null`。 |
 | `overall.terminal_tail` | 从终止动作到 Agent 进程退出的累计秒数和占比。并发进程的时间可重叠，不能直接换算为节省的墙钟时间。|
 | `workers` | 查看本机渲染卡编号、p50 和 p95、槽位与图像复用、动作缓存命中。不同主机可以有相同卡号。|
 | `imbalance` | 各 worker 局数和忙碌时长的最大值与均值之比。值为 1 表示均衡。|
@@ -267,6 +268,8 @@ ROBOAREAL_TEST_PROCESSOR="$MODEL" ROBOAREAL_TEST_NATIVE=1 \
 3. **再扩至 128 卡**。上面的大小批次示例用于部署检查。评估扩展效率时需固定全局批次、任务与模型口径，增加训练轮数或任务数，并报告有效更新每小时、有效局数每 GPU 小时、尾部时延、丢组比例与策略滞后。验证学习收益另需独立留出集和同成功率耗时。旧版回放加速、单机结果和上游大规模论文都不能作为这个入口的实测结果。
 
 ## 在一张空闲 GPU 上验证 LoRA 和显存恢复
+
+[单张 H100 实测](evidence/2026-12-26/native-smoke.md)使用每步 2 组、每组 3 局的小批次配置，连续发布 3 次更新。两种 Agent 共采样 30 局，其中 18 局进入训练。其余 12 局来自组内奖励完全相同的 4 个组。
 
 指定一个已完成至少一次更新的原生 LIBERO 试验目录。保留训练时的 `MODEL` 和依赖环境，显式选择一张分配给自己的空卡。这个[硬件测试](../tests/test_native_sglang_gpu.py)会校验基座和两份适配器的摘要，获取设备锁，在本地启动 SGLang。默认测试跳过这一步。
 

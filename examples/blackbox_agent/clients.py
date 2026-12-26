@@ -10,6 +10,8 @@ from roboareal.blackbox import AgentLaunchSpec
 ROOT = Path(__file__).resolve().parents[2]
 QWEN = os.environ.get("QWEN_CLI", "qwen")
 NODE = os.environ.get("NODE_BIN", "node")
+# Tasks select a client. Episode receipts carry the name of the launched program.
+LAUNCH_NAMES = {"qwen-code": "qwen-code", "ura": "ura-codex", "minimal": "minimal-agent"}
 
 # Qwen Code enables these outside tools.core. A robot episode only needs the
 # tools exposed by the scoped MCP server.
@@ -64,7 +66,6 @@ def launch_spec(args, out, gateway_url, token, client_key, session_id, system, t
                "ROBOAREAL_QWEN_KEY": client_key, "OPENAI_API_KEY": client_key,
                "OPENAI_BASE_URL": args.policy_url, "OPENAI_MODEL": args.model_name,
                "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
-        agent_name = "qwen-code"
     elif args.agent == "ura":
         command = [args.ura_python, str(ROOT / "examples/blackbox_agent/ura_codex_agent.py"),
                    "--gateway-url", gateway_url, "--session-id", session_id,
@@ -79,14 +80,12 @@ def launch_spec(args, out, gateway_url, token, client_key, session_id, system, t
                "OPENAI_API_KEY": client_key,
                "UNI_ROBOT_AGENT_API_KEY": client_key,
                "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
-        agent_name = "ura-codex"
     elif args.agent == "minimal":
         command = [sys.executable, str(ROOT / "examples/blackbox_agent/minimal_agent.py")]
         env = {"ROBOAREAL_GATEWAY_TOKEN": token}
-        agent_name = "minimal-agent"
     else:
         raise ValueError(f"Unsupported agent {args.agent}")
-    return AgentLaunchSpec(agent_name, command, cwd=str(out / "scratch"), timeout_s=args.timeout_s, env=env)
+    return AgentLaunchSpec(LAUNCH_NAMES[args.agent], command, cwd=str(out / "scratch"), timeout_s=args.timeout_s, env=env)
 
 
 def launch_tool_agent(settings, episode, endpoints, system, task_text):

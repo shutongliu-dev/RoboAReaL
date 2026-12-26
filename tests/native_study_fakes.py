@@ -32,7 +32,8 @@ from roboareal.rollout.trial import _digest, check_trial, claim_trial, source_di
 
 from test_training_ledger import SimulatedTrial  # noqa: E402
 
-PROFILE = {2: ("fsdp:d1", "sglang:d1", 1), 4: ("fsdp:d1", "sglang:d3", 3), 6: ("fsdp:d2", "sglang:d4", 4)}
+PROFILE = {1: ("fsdp:d1", "sglang:d1", 1), 2: ("fsdp:d1", "sglang:d1", 1),
+           4: ("fsdp:d1", "sglang:d3", 3), 6: ("fsdp:d2", "sglang:d4", 4)}
 
 
 def injected(command, name):
@@ -123,7 +124,7 @@ def cluster(argv):
                     fail(action, trial)
                 trial.update(version, salt=trial.salt)
                 trial.archive(version + 1)
-            episodes(root, trial, devices[-replicas:], "ura" if action == "silent" else None)
+            episodes(root, trial, devices[-replicas:], action)
         except BaseException as error:
             time.sleep(.6)  # Longer than subprocess.run would wait after Ctrl-C.
             trial.finish("failed", error=type(error).__name__)
@@ -143,12 +144,14 @@ def fail(action, trial):
         raise RuntimeError("private detail")
 
 
-def episodes(root, trial, devices, only):
+def episodes(root, trial, devices, action):
     for worker, gpu in enumerate(devices):
-        for index, agent in enumerate(("ura", only or "qwen-code")):
+        agents = ("ura", "qwen-code") if action != "silent" else ("ura", "ura")
+        for index, agent in enumerate(agents):
             for sample in range(3):
                 write(root / f"{worker + 1:032x}" / f"{index * 3 + sample + 1:032x}" / "episode.json", dict(
-                    agent=agent, reward=float(sample == 0), metrics=dict(success=sample == 0), slot=sample,
+                    task=dict(agent=agent), agent="ura-codex" if agent == "ura" else agent,
+                    reward=float(sample == 0), metrics=dict(success=sample == 0), slot=sample,
                     render_gpu=int(gpu), policy=dict(revision=0, weight_sha256=trial.weights[0]),
                     dispatch=dict(id=f"{worker * 2 + index + 1:032x}", size=3, sample=sample)))
 

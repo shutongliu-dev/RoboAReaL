@@ -68,7 +68,7 @@ roboareal cluster --config "$cfg" --dry-run trial_name=scale128 \
 | 方案 | 每批组数 | 每组采样 | 名义每批局数 | 每轮名义批次 |
 |---|---:|---:|---:|---:|
 | 本机 2 卡冒烟 | 2 | 3 | 6 | 128，示例限 3 步 |
-| 本机 2、4、6 卡 | 8 | 3 | 24 | 32 |
+| 本机 1、2、4、6 卡 | 8 | 3 | 24 | 32 |
 | Ray 16 卡 | 8 | 3 | 24 | 32 |
 | Ray 128 卡 | 64 | 3 | 192 | 4 |
 
@@ -76,13 +76,16 @@ roboareal cluster --config "$cfg" --dry-run trial_name=scale128 \
 
 ### 单机配对实验
 
-三份单机配置继承同一份 LIBERO 配置，使用 AReaL LocalScheduler，无需启动 Ray。它们的任务、批次、种子和优化设置相同，只有卡数和并发不同。训练与采样的最优配比尚未实测。
+四份单机配置使用 AReaL LocalScheduler，无需启动 Ray。任务、批次、种子和优化器设置相同。单卡使用分时调度，多卡将训练和采样放在独立设备上。训练与采样的最优配比尚未实测。
 
 | 配置 | FSDP 训练卡 | SGLang 与仿真卡 | 最大并发组数 |
 |---|---:|---:|---:|
+| [1 卡](../configs/cluster/libero-1gpu.yaml) | 1 | 与训练共用 | 2 |
 | [2 卡](../configs/cluster/libero-2gpu.yaml) | 1 | 1 | 2 |
 | [4 卡](../configs/cluster/libero-4gpu.yaml) | 1 | 3 | 6 |
 | [6 卡](../configs/cluster/libero-6gpu.yaml) | 2 | 4 | 8 |
+
+单卡使用 AReaL 的 `colocation`、独立采样进程和 `torch_memory_saver`。训练和推理轮流使用显存。策略滞后为 0，每批只消费同一版策略的样本，作业只计一张卡的 GPU 小时。LoRA 发布只传输增量，因此采样进程还通过 `--enable-weights-cpu-backup` 在主存中保留基座权重。多卡配置允许滞后一次更新，并发采样和训练。比较吞吐或成功率时，应在同一种调度模式内配对。用单卡与多卡的耗时直接计算扩展效率会混入调度差异。
 
 #### 一条命令完成配对实验
 
@@ -103,7 +106,7 @@ $study --run    # 开始实验，中断后用同一条命令继续
 python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report   # 离线复核
 ```
 
-`--gpus` 接受 2、4 或 6 个 `nvidia-smi` 编号，并据此选择上表的配置。作业已有 `CUDA_VISIBLE_DEVICES` 时只能从中选取。计划列出预算、六条实际命令和阻碍启动的问题。有问题时返回非零状态。
+`--gpus` 接受 1、2、4 或 6 个 `nvidia-smi` 编号，并据此选择上表的配置。例如分配到一张卡且编号为 1 时用 `--gpus 1`。作业已有 `CUDA_VISIBLE_DEVICES` 时只能从中选取。计划列出预算、六条实际命令和阻碍启动的问题。有问题时返回非零状态。
 
 [推理环境检查](../recipes/libero/native_runtime.py) 在隐藏 GPU 的子进程中解析 AReaL 生成的 SGLang 参数，加载内核、HTTP 服务、Qwen3.5 和 OpenAI 代理，核对调度器与 CUTLASS 的延迟调用，并用 `nvcc` 编译一个 C++20 对象文件。通过预检后仍需在 GPU 上验证加载、生成、训练和评测。直接从源码导入且没有安装元数据的 AReaL 使用 Python 源码摘要。
 
@@ -112,7 +115,8 @@ Qwen3.5 的注意力门控和查询共用一个投影。SGLang 0.5.10.post1 默�
 | 失败位置 | 检查项 |
 | --- | --- |
 | 采样子进程导入失败 | AReaL 2.1.1 调用七参数 `configure_scheduler`。SGLang 0.5.11 已改接口，可用上游锁定的 0.5.10.post1，并核对内核与 PyTorch、CUDA 的链接。 |
-| CUTLASS 构建失败 | CUTLASS DSL 4.9 需要支持 `map_dataclass_to_tuple` 的 TVM-FFI。已验证 0.1.16 提供该接口。 |
+| CUTLASS 构建或 FLA 反向传播失败 | CUTLASS DSL 4.9 需要 TVM-FFI 支持 `map_dataclass_to_tuple`。在 H100、Triton ≥ 3.4、TileLang 0.1.9 环境中，`apache-tvm-ffi==0.1.11` 已通过图文推理和反向传播实测。0.1.16 能启动 SGLang，但这版 TileLang 导入时会报 `ffi.Tensor` 冲突。配对实验按硬件和 FLA 环境检查这个延迟导入。 |
+| 单卡 worker 启动时报 `libcudart.so.12` 缺失 | 训练进程在导入 PyTorch 前就要预加载 `torch_memory_saver`。将与训练环境匹配的 CUDA 运行库目录加入 `LD_LIBRARY_PATH`，例如该虚拟环境下的 `lib/python3.11/site-packages/nvidia/cuda_runtime/lib`。原生入口让 AReaL 在启动 SGLang 时去掉训练侧的预加载设置。 |
 | 首次生成报缺少 `<concepts>` | 检查 worker 的 `CUDA_HOME`、`NVCC_CCBIN`、`CXX` 和 `PATH`。CUDA 12.8 配 G++ 10.5 能编译 H100 的 SGLang `resolve_future_token_ids` 内核。 |
 | 已注册适配器，生成时报 `LoRA buffer shape` | Qwen3.5-4B 的 QKV 输出是 10,240 行，O 投影输入是 4,096 列。若 QKV 缓冲区只有 6,144 行，检查 rollout worker 的 `PYTHONPATH` 是否能导入本仓库，以及上述模型注册变量是否在服务启动前生效。 |
 | 训练已更新，但不同版本输出概率相同 | SGLang 0.5.10.post1 的 Qwen3.5 模块名为 `model.layers.<n>.qkv_proj` 和 `model.layers.<n>.o_proj`，权重前缀里的 `self_attn` 不出现在这两个模块名中。预检会验证两者都能通过 LoRA 层筛选。实测可对同一图像按 v0 → v1 → v0 的顺序比较首个生成位置的候选对数概率，使用一次真实更新前后的权重。仅核对注册名、路径或最终生成的字符串无法检出这个问题。 |
@@ -261,6 +265,18 @@ ROBOAREAL_TEST_PROCESSOR="$MODEL" ROBOAREAL_TEST_NATIVE=1 \
 1. **两卡闭环**。用独立资源跑三步，核对首个有效梯度、LoRA v0 到 v1 加载和后续采样版本。记录实际 URA、Qwen Code 工具调用、图像及终止位置，排查全等分组和空响应。
 2. **跨机 16 卡**。核对每个 rank 的主机和设备、每副本版本、共享盘发布耗时、队列等待和仿真槽利用率。单独做一次失败和恢复演练，检查数据游标、优化器及版本连续性。
 3. **再扩至 128 卡**。上面的大小批次示例用于部署检查。评估扩展效率时需固定全局批次、任务与模型口径，增加训练轮数或任务数，并报告有效更新每小时、有效局数每 GPU 小时、尾部时延、丢组比例与策略滞后。验证学习收益另需独立留出集和同成功率耗时。旧版回放加速、单机结果和上游大规模论文都不能作为这个入口的实测结果。
+
+## 在一张空闲 GPU 上验证 LoRA 和显存恢复
+
+指定一个已完成至少一次更新的原生 LIBERO 试验目录。保留训练时的 `MODEL` 和依赖环境，显式选择一张分配给自己的空卡。这个[硬件测试](../tests/test_native_sglang_gpu.py)会校验基座和两份适配器的摘要，获取设备锁，在本地启动 SGLang。默认测试跳过这一步。
+
+```bash
+CUDA_VISIBLE_DEVICES=1 \
+ROBOAREAL_TEST_SGLANG_TRIAL=/shared/robo-experiments/pair-812/areal/robot/robo_libero/smoke-1 \
+python -m unittest discover -s tests -p test_native_sglang_gpu.py -v
+```
+
+测试对同一张红色图片运行初始版、第一版更新和初始版回切。两版各自释放并恢复显存后，答案和首个词元的前 12 个候选对数概率必须复现，回切后也要复现。两版间应有可检测的概率变化。若这一个提示没有区分度，需进一步检查其他输入和更新幅度。此项检查不能衡量任务成功率。
 
 ## 用 CPU 验证数值和策略发布
 

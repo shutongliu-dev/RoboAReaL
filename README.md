@@ -129,7 +129,9 @@ Keep your existing command, prompts, tools and stopping rules. Supply the comman
 
 ### Compare Reference and Integrated on one host
 
-Follow the [environment and agent setup](docs/native-areal-cluster.md#一条命令完成配对实验) first. Choose assigned GPU IDs from `nvidia-smi`. The number of IDs selects the [2-GPU](configs/cluster/libero-2gpu.yaml), [4-GPU](configs/cluster/libero-4gpu.yaml) or [6-GPU](configs/cluster/libero-6gpu.yaml) preset. Six GPUs split into two training ranks and four rollout replicas. Add `--eval-python /path/to/vllm/bin/python` if evaluation uses a separate interpreter.
+Follow the [environment and agent setup](docs/native-areal-cluster.md#一条命令完成配对实验) first. Pass the IDs of your assigned GPUs from `nvidia-smi`. With [one GPU](configs/cluster/libero-1gpu.yaml), AReaL alternates between FSDP training and SGLang rollouts on the same device. With [two](configs/cluster/libero-2gpu.yaml), [four](configs/cluster/libero-4gpu.yaml) or [six](configs/cluster/libero-6gpu.yaml), the two roles have dedicated GPUs. Six GPUs give you two training ranks and four rollout replicas.
+
+For a single device, replace `--gpus 0 1 2 3 4 5` with its ID, such as `--gpus 1`, in both commands. Use a fresh directory for each placement. Add `--eval-python /path/to/vllm/bin/python` if evaluation uses a separate interpreter.
 
 ```bash
 # Preview only. Checks dependencies, GPU availability and the experiment settings.

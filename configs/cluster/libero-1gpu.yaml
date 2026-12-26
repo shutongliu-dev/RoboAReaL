@@ -1,0 +1,18 @@
+# One device, two AReaL workers. Swap the actor and serving allocations
+# between phases. No outstanding rollout may cross a weight update.
+defaults:
+  - libero-2gpu
+  - _self_
+
+trial_name: local1
+cluster:
+  n_gpus_per_node: 1
+enable_offload: true
+rollout:
+  max_head_offpolicyness: 0
+  scheduling_strategy:
+    type: colocation
+    target: actor
+    fork: true
+sglang:
+  enable_memory_saver: true

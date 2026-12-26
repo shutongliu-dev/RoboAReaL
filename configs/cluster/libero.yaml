@@ -48,6 +48,10 @@ rollout:
     mode: inline
     export_style: individual
     turn_discount: 1.0
+    # The robot actor uses one terminal reward per episode. Even with no
+    # scorers, enabled PRM makes PPOTrainer send process-shaping arguments.
+    prm:
+      enabled: false
     tool_call_parser: qwen3_coder
     reasoning_parser: qwen3
     chat_template_type: hf

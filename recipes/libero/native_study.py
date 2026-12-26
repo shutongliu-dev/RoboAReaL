@@ -40,7 +40,7 @@ from .execution_study import job_templates
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ("-m", "roboareal.cli")
 SCHEMA = 1
-PROFILES = (2, 4, 6)
+PROFILES = (1, 2, 4, 6)
 TRIALS = Path("areal/robot/robo_libero")
 # Give the driver time to reclaim the previous stage's memory before the one check.
 SETTLE_S = 15
@@ -67,8 +67,12 @@ def installed(name):
                 fingerprint.update(hashlib.sha256(module.read_bytes()).digest())
             return "source:" + fingerprint.hexdigest()
         return None
+versions = {n: installed(n) for n in sys.argv[1:]}
+if "sglang" in versions:
+    for name in ("apache-tvm-ffi", "nvidia-cutlass-dsl", "tilelang", "flash-linear-attention", "triton", "torch-memory-saver"):
+        versions[name] = installed(name)
 print(json.dumps(dict(prefix=sys.prefix, source=roboareal.__file__, missing=[n for n in sys.argv[1:] if not find_spec(n)],
-                      versions=dict({n: installed(n) for n in sys.argv[1:]}, python=platform.python_version()))))
+                      versions=dict(versions, python=platform.python_version()))))
 """
 
 
@@ -348,7 +352,7 @@ class Study:
         self.root = Path(root).resolve()
         self.indices = devices.select(gpus, os.environ.get("CUDA_VISIBLE_DEVICES"))
         if len(gpus) not in PROFILES:
-            raise StudyError(f"Select 2, 4 or 6 GPUs for the single-host profiles, not {len(gpus)}")
+            raise StudyError(f"Select 1, 2, 4 or 6 GPUs for the single-host profiles, received {len(gpus)}")
         cases = len(STAGES["reference"].seeds) * len(_adapter().agents)
         if not 1 <= target_hits <= cases:
             raise StudyError(f"Use a target from 1 to {cases} successes")
@@ -407,14 +411,17 @@ class Study:
             problems.append("python3 on PATH is not the interpreter running this study")
         return found["versions"], problems
 
-    def _server_problems(self):
+    def _server_problems(self, gpus=()):
         # Run once per invocation, including resumes. Recheck package versions
         # at every stage without re-importing the entire stack each time.
         if self.runtime_checked or "sglang" not in _TRAINING:
             return []
+        command = ["python3", "-m", "recipes.libero.native_runtime", str(ROOT / self.config)]
+        if any(set(gpu.name.split()) & {"H100", "H200", "H800", "GH200", "H20"} for gpu in gpus):
+            command.append("--hopper")
         try:
             result = subprocess.run(
-                ["python3", "-m", "recipes.libero.native_runtime", str(ROOT / self.config)],
+                command,
                 env=self.environment([]), stdout=subprocess.DEVNULL, timeout=300,
             )
         except subprocess.TimeoutExpired:
@@ -450,10 +457,12 @@ class Study:
         files = [self.config, *(f"configs/cluster/{name}" for name in (
             "libero.yaml", "libero-robot.json", "libero-reference.json")),
             "configs/libero-transfer.json", "configs/libero-execution.json"]
+        if len(self.indices) == 1:
+            files.append("configs/cluster/libero-2gpu.yaml")  # parent of the colocated profile
         files += [str(p.relative_to(ROOT)) for p in sorted((ROOT / "recipes/libero/native").glob("_chunk*.so"))]
         stages = {}
         if not blockers:
-            problems += self._server_problems()
+            problems += self._server_problems(gpus)
             for kind in kinds:
                 stages[kind], found = self._resolve(kind)
                 problems += [problem for problem in found if problem not in problems]
@@ -593,7 +602,7 @@ class Study:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("output", type=Path, help="Study directory, on storage that keeps the checkpoints")
-    parser.add_argument("--gpus", type=int, nargs="+", help="Two, four or six nvidia-smi indices assigned to you")
+    parser.add_argument("--gpus", type=int, nargs="+", help="One, two, four or six nvidia-smi indices assigned to you")
     parser.add_argument("--eval-python", help="Interpreter with vLLM, if this environment has none")
     parser.add_argument("--eval-port", type=int, default=29992)
     parser.add_argument("--training-seed", type=int, default=812)

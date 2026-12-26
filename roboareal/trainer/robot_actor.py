@@ -181,6 +181,22 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
     response_logits = True
     ledger = receipt = trial = None
 
+    @property
+    def cpu_model_parallel_group(self):
+        # AReaL's resolve_broadcast_target uses this mirror while the actor is
+        # offloaded. A CUDA broadcast would access the suspended allocator,
+        # even for control RPCs such as connect_engine. Only on one rank is
+        # the existing world Gloo group necessarily the right MP group.
+        return self.cpu_group if getattr(self, "world_size", None) == 1 else None
+
+    def offload(self):
+        # PPOTrainer 2.1.1 offloads the actor before launching SGLang and
+        # again when applying its initial policy. TMS aborts the process on
+        # a second pause. On one rank there is no collective left to join.
+        if self.world_size == 1 and self.is_offload:
+            return
+        return super().offload()
+
     def _apply_peft_wrapper(self):
         names = [name for name, module in self.model.named_modules() if isinstance(module, torch.nn.Linear)]
         for target in self.config.target_modules:

@@ -3,6 +3,7 @@
 import argparse
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
+from importlib.util import find_spec
 import inspect
 import os
 from pathlib import Path
@@ -43,7 +44,43 @@ def check_cutlass():
     except (ImportError, AttributeError, TypeError, ValueError) as error:
         raise RuntimeError(
             f"CUTLASS DSL {release} needs apache-tvm-ffi with map_dataclass_to_tuple support "
-            "(tested with 0.1.16). Check the training interpreter's package paths."
+            "(tested with 0.1.11). Check the training interpreter's package paths."
+        ) from error
+
+
+def check_offload():
+    """The actor preload library must link before PyTorch can load the CUDA runtime."""
+    from areal.utils.offload import get_tms_env_vars
+
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", **get_tms_env_vars())
+    try:
+        subprocess.run([sys.executable, "-c", "import torch_memory_saver"], env=env,
+                       capture_output=True, text=True, check=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        detail = getattr(error, "stderr", None) or str(error)
+        raise RuntimeError(
+            f"Cannot preload torch_memory_saver. Check LD_LIBRARY_PATH for libcudart: {detail}"
+        ) from error
+
+
+def check_tilelang(hopper):
+    """FLA selects TileLang lazily in the gated delta rule backward pass."""
+    enabled = os.environ.get("FLA_TILELANG")
+    if enabled == "0" or (enabled is None and not hopper):
+        return
+    if find_spec("fla") is None or find_spec("tilelang") is None:
+        return
+    if enabled is None:
+        from packaging.version import Version
+
+        if Version(version("triton")) < Version("3.4"):
+            return
+    try:
+        import_module("tilelang")
+    except Exception as error:
+        raise RuntimeError(
+            "Qwen3.5 FLA backward cannot import TileLang. Check apache-tvm-ffi compatibility "
+            "with both TileLang and CUTLASS (tested TileLang 0.1.9 with apache-tvm-ffi 0.1.11)."
         ) from error
 
 
@@ -104,7 +141,7 @@ def check_qwen_lora(path):
     check_lora_shapes(attention, lambda name: get_hidden_dim(name, model.config, model, layer))
 
 
-def check(profile):
+def check(profile, *, hopper=False):
     if os.environ.get("CUDA_VISIBLE_DEVICES") != "":
         raise RuntimeError("Run this check in a fresh process with CUDA_VISIBLE_DEVICES=''")
     from areal.api.cli_args import GRPOConfig, SGLangConfig, parse_cli_args, to_structured_cfg
@@ -137,7 +174,12 @@ def check(profile):
         import_module(module)
     if extra:
         check_qwen_lora(config.sglang.model_path)
+        check_tilelang(hopper)
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("profile")
+    parser.add_argument("--hopper", action="store_true")
+    args = parser.parse_args()
+    check(args.profile, hopper=args.hopper)

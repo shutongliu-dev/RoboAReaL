@@ -103,8 +103,8 @@ def plan(config, robot):
         raise ValueError("Require a nonnegative policy lag and complete rollout groups")
     if rollout.agent.export_style != "individual" or rollout.agent.turn_discount != 1:
         raise ValueError("Use individual interaction export and turn_discount=1 for terminal robot rewards")
-    if any(role.scheduling_strategy.type != "separation" for role in (actor, rollout)):
-        raise ValueError("This capacity check requires separate training and rollout allocations")
+    if rollout.agent.prm is not None and rollout.agent.prm.enabled:
+        raise ValueError("Robot GRPO uses terminal rewards only. Set rollout.agent.prm.enabled=false")
     train = ModelAllocation.from_str(actor.backend, name="actor")
     serve = ModelAllocation.from_str(rollout.backend, name="rollout")
     if train.backend not in ("fsdp", "megatron"):
@@ -117,6 +117,16 @@ def plan(config, robot):
     if config.sglang.model_path != actor.path:
         raise ValueError("Use the same base model on the actor and SGLang workers")
     used = train.parallel.world_size + serve.parallel.world_size
+    placement = rollout.scheduling_strategy
+    if actor.scheduling_strategy.type != "separation" or placement.type != "separation":
+        if not (scheduler == "local" and nodes == width == 1 and used == 2
+                and "libero_arm" in robot and train.backend == "fsdp"
+                and actor.scheduling_strategy.type == "separation"
+                and placement.type == "colocation" and placement.target == "actor" and placement.fork):
+            raise ValueError("Use separate allocations or the one-GPU LIBERO profile with a forked rollout worker")
+        if not (config.enable_offload and config.sglang.enable_memory_saver and rollout.max_head_offpolicyness == 0):
+            raise ValueError("One-GPU LIBERO requires actor offload, SGLang memory saver and zero policy lag")
+        used = 1
     if used > nodes * width:
         raise ValueError(f"Requested {used} GPUs but cluster capacity is {nodes * width}")
     batch, group = config.train_dataset.batch_size, config.gconfig.n_samples
@@ -178,7 +188,15 @@ def preflight(config, robot):
         return []
     from recipes.libero.preflight import inspect_host
 
-    return inspect_host(robot["options"]["adapter_options"])
+    problems = inspect_host(robot["options"]["adapter_options"])
+    if config.enable_offload:
+        from recipes.libero.native_runtime import check_offload
+
+        try:
+            check_offload()
+        except (ImportError, RuntimeError) as exc:
+            problems.append(f"Training offload needs torch_memory_saver and its preload library: {exc}")
+    return problems
 
 
 def train(config, robot):

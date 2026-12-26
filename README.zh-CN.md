@@ -124,7 +124,9 @@ python -m recipes.rua.report runs/cpu-demo
 - **首次训练**可从 [ManiSkill 四步示例](docs/quickstart.md#run-a-real-training-job)开始。本地 `roboareal train` 使用 vLLM，支持 [LoRA 和全参数训练](docs/parameterization-and-weight-sync.md)。
 - **LIBERO 配对实验**使用原生 `roboareal cluster`、Qwen3.5-4B、FSDP LoRA 和 SGLang，评测使用 vLLM。
 
-先按[环境与智能体配置指南](docs/native-areal-cluster.md#一条命令完成配对实验)完成安装。指定分配给自己的 GPU 编号，程序会按数量选择 [2 卡](configs/cluster/libero-2gpu.yaml)、[4 卡](configs/cluster/libero-4gpu.yaml)或 [6 卡](configs/cluster/libero-6gpu.yaml) 配置。六卡时两张卡训练、四张卡采样。若评测环境独立，添加 `--eval-python /path/to/vllm/bin/python`。
+先按[环境与智能体配置指南](docs/native-areal-cluster.md#一条命令完成配对实验)完成安装，用 `nvidia-smi` 查看分配给自己的 GPU 编号。[单卡](configs/cluster/libero-1gpu.yaml)时，AReaL 让 FSDP 训练和 SGLang 采样轮流使用同一张卡。[2 卡](configs/cluster/libero-2gpu.yaml)、[4 卡](configs/cluster/libero-4gpu.yaml)和 [6 卡](configs/cluster/libero-6gpu.yaml)配置分别为训练和采样分配独立 GPU。六卡时两张卡训练、四张卡采样。
+
+若只分到了 1 号卡，把下面两条命令中的 `--gpus 0 1 2 3 4 5` 都改为 `--gpus 1`。更换 GPU 配置时使用新的实验目录。若评测环境独立，添加 `--eval-python /path/to/vllm/bin/python`。
 
 ```bash
 # 只检查依赖、GPU 占用和实验配置

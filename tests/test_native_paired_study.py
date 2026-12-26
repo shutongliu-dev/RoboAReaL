@@ -105,7 +105,8 @@ class PairedStudyTests(StudyCase):
         ]) as run:
             self.assertIn("kernel", study._server_problems()[0])
             self.assertIn("timed out", study._server_problems()[0])
-            self.assertEqual(study._server_problems(), [])
+            self.assertEqual(study._server_problems([devices.Gpu(0, "gpu", "NVIDIA H100 80GB HBM3", "v", 0, ())]), [])
+            self.assertIn("--hopper", run.call_args.args[0])
             self.assertEqual(study._server_problems(), [])
             self.assertEqual(run.call_count, 3)
             self.assertEqual(run.call_args.kwargs["env"]["CUDA_VISIBLE_DEVICES"], "")

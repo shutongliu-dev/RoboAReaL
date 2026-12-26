@@ -14,9 +14,10 @@ from roboareal.inference.launch import sglang_lora_env, sglang_text_dimensions
 
 @dataclass
 class _ServerConfig(SGLangConfig):
-    # SGLang accepts this flag. AReaL 2.1.1 forwards dataclass fields but
-    # does not declare this one in the base schema.
+    # AReaL 2.1.1 forwards dataclass fields but does not declare these
+    # SGLang arguments in the base schema.
     json_model_override_args: str = ""
+    enable_weights_cpu_backup: bool = False
 
 
 def server_config(config):
@@ -27,7 +28,10 @@ def server_config(config):
     if model.get("model_type") != "qwen3_5":
         return config
     dims = sglang_text_dimensions(model)
-    return _ServerConfig(**asdict(config), json_model_override_args=json.dumps(dims, separators=(",", ":")))
+    # LoRA publication only restores deltas. Without a CPU backup the serving
+    # runtime resumes with uninitialized base weights after releasing memory.
+    return _ServerConfig(**asdict(config), json_model_override_args=json.dumps(dims, separators=(",", ":")),
+                         enable_weights_cpu_backup=config.enable_memory_saver)
 
 
 def configure_server(config):
@@ -39,6 +43,10 @@ def configure_server(config):
     # inherit this from the actor, so avoid modifying either shared object.
     worker, *others = config.rollout.scheduling_spec
     extra = sglang_lora_env(worker.env_vars)
+    if getattr(config, "enable_offload", False):
+        # The forked worker inherits the actor's process-wide TMS preload.
+        # SGLang must enter its own memory regions, even on the same GPU.
+        extra["AREAL_SGLANG_DROP_LD_PRELOAD"] = "1"
     config.rollout.scheduling_spec = (replace(worker, env_vars={**worker.env_vars, **extra}), *others)
     return extra
 

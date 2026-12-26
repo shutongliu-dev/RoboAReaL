@@ -88,6 +88,48 @@ assert os.environ["ROBOAREAL_GATEWAY_TOKEN"] != os.environ["OPENAI_API_KEY"]
 
 @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_PROCESSOR"), "requires AReaL 2.1.1 and local processor")
 class NativeTests(unittest.TestCase):
+    def test_local_one_gpu_counts_a_shared_device_once_and_checks_offload(self):
+        from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
+        from omegaconf import OmegaConf
+
+        config = Path(__file__).resolve().parents[1] / "configs/cluster/libero-1gpu.yaml"
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            os.environ, AREAL_ROOT=root, MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"],
+            LIBERO_DATA=root, LIBERO_PYTHON=sys.executable,
+        ):
+            raw, _ = parse_cli_args(["--config", str(config)])
+            cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
+            robot = driver.load_robot(config.parent / cfg.train_dataset.path)
+            plan = driver.plan(cfg, robot)
+            self.assertEqual((plan["allocated_gpus"], plan["actor_gpus"], plan["rollout_gpus"]), (1, 1, 1))
+            self.assertEqual((plan["max_lag"], plan["samples_per_batch"]), (0, 24))
+            from roboareal.trainer.sglang import configure_server
+
+            configure_server(cfg)
+            key = "AREAL_SGLANG_DROP_LD_PRELOAD"
+            self.assertEqual(cfg.rollout.scheduling_spec[0].env_vars[key], "1")
+            self.assertNotIn(key, cfg.actor.scheduling_spec[0].env_vars)
+            from areal.api.cli_args import SGLangConfig, conf_as_dict
+
+            cmd = SGLangConfig.build_cmd_from_args(conf_as_dict(cfg.sglang))
+            self.assertIn("--enable-memory-saver", cmd)
+            self.assertIn("--enable-weights-cpu-backup", cmd)
+            strategy = cfg.rollout.scheduling_strategy
+            for obj, key, value in ((cfg, "enable_offload", False), (cfg.sglang, "enable_memory_saver", False),
+                                    (cfg.rollout, "max_head_offpolicyness", 1), (strategy, "target", "other"),
+                                    (strategy, "fork", False), (cfg.scheduler, "type", "ray"),
+                                    (cfg.actor, "backend", "fsdp:d2"), (strategy, "type", "separation")):
+                with self.subTest(key=key), patch.object(obj, key, value), self.assertRaises(ValueError):
+                    driver.plan(cfg, robot)
+            with patch("areal.utils.offload.get_tms_env_vars", side_effect=RuntimeError("missing library")):
+                self.assertTrue(any("missing library" in p for p in driver.preflight(cfg, robot)))
+            with (patch("areal.utils.offload.get_tms_env_vars", return_value={"LD_PRELOAD": "hook.so"}),
+                  patch("recipes.libero.native_runtime.subprocess.run",
+                        side_effect=FileNotFoundError("libcudart.so.12")) as launch):
+                self.assertTrue(any("libcudart.so.12" in p for p in driver.preflight(cfg, robot)))
+                self.assertEqual(launch.call_args.kwargs["env"]["CUDA_VISIBLE_DEVICES"], "")
+                self.assertEqual(launch.call_args.kwargs["env"]["LD_PRELOAD"], "hook.so")
+
     def test_local_six_gpu_pair(self):
         from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
         from omegaconf import OmegaConf
@@ -244,6 +286,7 @@ class NativeTests(unittest.TestCase):
             cfg = server_config(SGLangConfig(model_path=root, enable_lora=True))
             self.assertIs(server_config(cfg), cfg)
             cmd = SGLangConfig.build_cmd_from_args(conf_as_dict(cfg))
+            self.assertNotIn("--enable-weights-cpu-backup", cmd)
             self.assertEqual(json.loads(cmd[cmd.index("--json-model-override-args") + 1]), {"head_dim": 8})
             self.assertEqual(json.loads(path.read_text()), model)
             actor = SchedulingSpec(env_vars={"WORKER": "kept"})
@@ -304,6 +347,10 @@ class NativeTests(unittest.TestCase):
                                      "train_dataset.batch_size=64", "rollout.max_concurrent_rollouts=128"])
             cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
             self.assertEqual(driver.plan(cfg, robot)["allocated_gpus"], 128)
+            self.assertFalse(cfg.rollout.agent.prm.enabled)
+            with patch.object(cfg.rollout.agent.prm, "enabled", True):
+                with self.assertRaisesRegex(ValueError, "prm.enabled=false"):
+                    driver.plan(cfg, robot)
             with patch.object(cfg.actor, "backend", "fsdp:d65"), patch.object(cfg.rollout, "backend", "sglang:d63"):
                 with self.assertRaisesRegex(ValueError, "one group"):
                     driver.plan(cfg, robot)

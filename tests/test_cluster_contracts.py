@@ -19,6 +19,28 @@ def names(function):
 
 
 class RuntimeTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("packaging"), "requires version comparison")
+    def test_gated_delta_backward_check_follows_fla_dispatch(self):
+        with (patch.dict(native_runtime.os.environ, clear=True),
+              patch.object(native_runtime, "find_spec", return_value=True) as available,
+              patch.object(native_runtime, "version", return_value="3.5.0") as version,
+              patch.object(native_runtime, "import_module", side_effect=ValueError("TVM registry conflict")) as load):
+            native_runtime.check_tilelang(False)
+            load.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, "FLA backward"):
+                native_runtime.check_tilelang(True)
+            load.assert_called_once_with("tilelang")
+            load.reset_mock()
+            version.return_value = "3.3.0"
+            native_runtime.check_tilelang(True)
+            native_runtime.os.environ["FLA_TILELANG"] = "0"
+            version.return_value = "3.5.0"
+            native_runtime.check_tilelang(True)
+            native_runtime.os.environ["FLA_TILELANG"] = "1"
+            available.return_value = None
+            native_runtime.check_tilelang(True)
+            load.assert_not_called()
+
     def test_gated_query_needs_a_larger_lora_buffer_but_output_does_not(self):
         def linear(inputs, outputs):
             return SimpleNamespace(in_features=inputs, out_features=outputs)
@@ -78,6 +100,35 @@ class RuntimeTests(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("areal"), "requires AReaL v2.1.1")
 class ControllerContractTests(unittest.TestCase):
+    def test_duplicate_single_rank_actor_offload_does_not_pause_twice(self):
+        from roboareal.trainer.robot_actor import FSDPPPOActor, RobotActor
+
+        actor = RobotActor.__new__(RobotActor)
+        actor.world_size, actor.is_offload = 1, False
+        with patch.object(FSDPPPOActor, "offload", side_effect=lambda: setattr(actor, "is_offload", True)) as pause:
+            actor.offload()
+            actor.offload()
+            pause.assert_called_once()
+            actor.is_offload = False  # Onload before the next training step.
+            actor.offload()
+            self.assertEqual(pause.call_count, 2)
+
+    def test_only_the_offloaded_single_rank_uses_gloo_for_control_rpcs(self):
+        from areal.infra.rpc.guard.engine_blueprint import resolve_broadcast_target
+        from roboareal.trainer.robot_actor import RobotActor
+
+        actor = RobotActor.__new__(RobotActor)
+        actor._initialized = True
+        actor._cpu_group, actor.mp_group = object(), object()
+        actor.world_size, actor.is_offload = 1, True
+        for method in ("connect_engine", "onload", "set_version", "destroy"):
+            self.assertEqual(resolve_broadcast_target(actor, "cuda", method), (actor._cpu_group, "cpu"))
+        actor.is_offload = False
+        self.assertEqual(resolve_broadcast_target(actor, "cuda", "compute_logp"), (actor.mp_group, "cuda"))
+        actor.world_size, actor.is_offload = 2, True
+        self.assertIsNone(actor.cpu_model_parallel_group)
+        self.assertEqual(resolve_broadcast_target(actor, "cuda", "onload"), (actor.mp_group, "cuda"))
+
     def test_ready_queue_refunds_do_not_starve_the_worker(self):
         from areal.infra.staleness_manager import StalenessManager
         from roboareal.rollout.groups import reject_ready_group

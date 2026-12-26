@@ -136,6 +136,9 @@ python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5
 # 在同一组 GPU 上开始或继续实验
 python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5 --run
 
+# 在另一个终端查看已发布的更新和通过校验的评测案例数
+python -m recipes.libero.native_study runs/pair-812 --status
+
 # 离线复核实验结果
 python -m recipes.libero.native_study runs/pair-812 --report
 ```

@@ -141,6 +141,9 @@ python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5
 # Start or resume on the same assigned GPUs.
 python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5 --run
 
+# Read published updates and validated case counts from another terminal.
+python -m recipes.libero.native_study runs/pair-812 --status
+
 # Verify results offline.
 python -m recipes.libero.native_study runs/pair-812 --report
 ```

@@ -1,6 +1,7 @@
 """Run the matched native LIBERO study on one host, from smoke test to paired report.
 
-Without ``--run`` this only prints the resolved plan. With it, every remaining
+The default is a preflight. Use ``--status`` for a read-only snapshot of an
+existing study without any GPU probes. With ``--run``, every remaining
 stage runs in the foreground as an ordinary ``roboareal`` command. Repeat the
 same command after an interruption. Progress is always derived from the receipts,
 ledgers and panels which those commands write, never from a separate state file.
@@ -143,12 +144,17 @@ def _panel(root, trial):
 
 def _running(path):
     """Whether a live controller or evaluator holds this directory's lock."""
-    if not (path / ".controller.lock").exists():
-        return False
+    # A status reader must not create a lock or require write access. Multiple
+    # readers can inspect the lock together without counting each other as jobs.
+    import fcntl
+
     try:
-        with RunJournal(path).lock():
+        with (path / ".controller.lock").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
             return False
-    except RuntimeError:
+    except FileNotFoundError:
+        return False
+    except BlockingIOError:
         return True
 
 
@@ -253,7 +259,26 @@ def settle_evaluation(panel, trial, kind, plan):
     return inspect_evaluation(panel, trial, kind, plan)
 
 
-def progress(root, plan):
+def _counts(root, trial, kind, action):
+    """Count published updates and validated cases, never pending work."""
+    stage = STAGES[kind]
+    if action == "train":
+        training = summarize_trial(load_trial(trial)) or {}
+        details = {key: training[key] for key in ("trained_episodes", "trained_tokens", "policy_lag",
+                                                  "settled_groups", "failure_types") if key in training}
+        return dict(updates=training.get("updates", 0), planned_updates=stage.updates, **details)
+    panel = _panel(root, trial)
+    total = len(stage.steps) * len(stage.seeds) * len(_adapter().agents)
+    if not (panel / "evaluation-plan.json").is_file():
+        return dict(valid_cases=0, planned_cases=total, steps=[])
+    rows = inspect_panel(panel)["steps"]
+    steps = [dict(step=row["step"], valid_cases=row["valid_cases"],
+                  unresolved=row["failures"]["unresolved"], recovered=row["failures"]["recovered"],
+                  invalid=len(row["invalid"])) for row in rows]
+    return dict(valid_cases=sum(row["valid_cases"] for row in rows), planned_cases=total, steps=steps)
+
+
+def progress(root, plan, *, details=False):
     """The state of every stage in order, up to the first one that is not complete."""
     rows = []
     for action, kind in ORDER:
@@ -261,9 +286,21 @@ def progress(root, plan):
         status = (inspect_trial(trial, kind, plan) if action == "train"
                   else inspect_evaluation(_panel(root, trial), trial, kind, plan))
         rows.append(dict(stage=f"{action} {trial.name}", status=str(status)))
+        if details:
+            rows[-1].update(state=status.state, **_counts(root, trial, kind, action))
         if status.state != "complete":
             break
     return rows
+
+
+def status_snapshot(root):
+    """Report observations only. Never finalize recoverable panels or publish a comparison."""
+    plan = load_study(root)
+    rows = progress(root, plan, details=True)
+    return dict(training_seed=plan["training_seed"], gpus=len(plan["gpus"]),
+                source_sha256=plan["source_sha256"], stages=rows,
+                stages_complete=all(row["state"] == "complete" for row in rows),
+                comparison_saved=(root / "comparison.json").is_file())
 
 
 def load_study(root):
@@ -613,14 +650,17 @@ def main(argv=None):
                         help="Keep an unusable attempt and train that arm again from update zero")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--run", action="store_true", help="Start the study, or continue it. Uses the GPUs")
+    mode.add_argument("--status", action="store_true", help="Show progress from local records without GPUs or writes")
     mode.add_argument("--report", action="store_true", help="Verify and compare a finished study offline")
     args = parser.parse_args(argv)
-    if bool(args.gpus) == args.report:
-        parser.error("Specify --gpus, except with --report")
+    if bool(args.gpus) == (args.report or args.status):
+        parser.error("Specify --gpus, except with --report or --status")
     if args.new_attempt and not args.run:
         parser.error("--new-attempt requires --run")
     try:
-        if args.report:
+        if args.status:
+            result = status_snapshot(args.output.resolve())
+        elif args.report:
             result = report(args.output.resolve())
         else:
             study = Study(args.output, args.gpus, eval_python=args.eval_python, training_seed=args.training_seed,

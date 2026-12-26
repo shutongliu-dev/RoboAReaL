@@ -134,6 +134,10 @@ class PairedStudyTests(StudyCase):
         self.assertEqual((self.names(), self.root.exists(), list(self.locks.iterdir()) != []), ([], False, True))
 
     def test_invalid_choices_are_refused(self):
+        self.main("--status", status=2)
+        self.main("--status", "--report", gpus=None, status=2)
+        self.main("--status", gpus=None, status=1)
+        self.assertIn("holds no study", self.error)
         for gpus, args in [(("0", "1", "2"), ()), (("0", "0"), ()), (("0", "1"), ("--target-hits", "69")),
                            (("0", "1"), ("--eval-port", "0")),
                            (("0", "1"), ("--new-attempt", "reference")), (None, ()), (("0", "1"), ("--report",))]:
@@ -171,6 +175,13 @@ class PairedStudyTests(StudyCase):
         self.smi(host="a", pids={"0": [77]})  # Nothing is left that needs a GPU.
         self.assertEqual(self.main("--run"), result)
         with patch.dict(os.environ, {"PATH": ""}, clear=True):
+            status = self.main("--status", gpus=None)
+            self.assertTrue(status["stages_complete"])
+            self.assertTrue(status["comparison_saved"])
+            self.assertEqual(status["gpus"], 6)
+            self.assertEqual([r["state"] for r in status["stages"]], ["complete"] * 6)
+            self.assertEqual([r["valid_cases"] for r in status["stages"] if "valid_cases" in r], [4, 48, 48])
+            self.assertNotIn(str(self.tmp), json.dumps(status))
             self.assertEqual(self.main("--report", gpus=None), result)
         self.assertEqual(self.names(), [])
         self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before)
@@ -219,6 +230,11 @@ class PairedStudyTests(StudyCase):
         self.script(evaluate__reference_1="abandon")
         self.main("--run", "--new-attempt", "integrated", status=1)
         self.assertEqual(self.names(), ["cluster integrated-2", "evaluate reference-1"])
+        partial = self.main("--status", gpus=None)
+        self.assertFalse(partial["stages_complete"])
+        last = partial["stages"][-1]
+        self.assertEqual((last["state"], last["valid_cases"], last["planned_cases"]), ("resumable", 6, 48))
+        self.assertEqual([s["valid_cases"] for s in last["steps"]], [6, 0, 0, 0])
         self.main("--report", gpus=None, status=1)
         self.assertIn("evaluate reference-1 is resumable", self.error)
 
@@ -264,12 +280,20 @@ class PairedStudyTests(StudyCase):
     def test_stop_request_reaches_the_controller_once_and_waits(self):
         self.script(cluster__reference_1="hang")
         process, _ = self.background()
+        with patch.object(devices, "inspect", side_effect=AssertionError("GPU probe")):
+            status = self.main("--status", gpus=None)
+        self.assertFalse(status["stages_complete"] or status["comparison_saved"])
+        last = status["stages"][-1]
+        self.assertEqual((last["stage"], last["state"], last["updates"], last["planned_updates"]),
+                         ("train reference-1", "running", 1, 6))
+        self.assertTrue(native_study._running(self.trial("reference-1")))
         for _ in range(2):  # An impatient second signal must not cut the cleanup short.
             process.send_signal(signal.SIGTERM)
             time.sleep(.1)
         self.assertEqual(process.wait(timeout=30), 128 + signal.SIGTERM)
         launch, = training_report(self.trial("reference-1"))["launches"]
         self.assertEqual((launch["status"], launch["error"]), ("failed", "KeyboardInterrupt"))
+        self.assertEqual(self.main("--status", gpus=None)["stages"][-1]["state"], "resumable")
         self.assertEqual(self.main()["recorded_progress"][-1], dict(
             stage="train reference-1", status="resumable (1 of 6 updates, stopped by KeyboardInterrupt)"))
 

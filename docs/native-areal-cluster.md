@@ -103,8 +103,11 @@ study="python -m recipes.libero.native_study /shared/robo-experiments/pair-812 \
 
 $study          # 只预检，不创建实验目录或分配 GPU
 $study --run    # 开始实验，中断后用同一条命令继续
+python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --status   # 只读进度
 python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report   # 离线复核
 ```
+
+`--status` 读取已有记录，输出已完成阶段和首个尚未完成的阶段。训练只计已发布的更新，另列全等、失败和过期组数。评测按检查点列出通过校验的案例数、未解决的失败编号和已恢复的编号。阶段之间可能短暂显示 `absent`。此命令无需探测 GPU，不会启动服务、补写评测或生成 `comparison.json`。所有阶段结束后再用 `--report` 核对结果。
 
 `--gpus` 接受 1、2、4 或 6 个 `nvidia-smi` 编号，并据此选择上表的配置。例如分配到一张卡且编号为 1 时用 `--gpus 1`。作业已有 `CUDA_VISIBLE_DEVICES` 时只能从中选取。计划列出预算、六条实际命令和阻碍启动的问题。有问题时返回非零状态。
 
@@ -237,7 +240,9 @@ LoRA 训练将可训练参数、持久缓冲区和优化器状态写入 PyTorch 
 
 两份原生 LIBERO 配置均启用 `stop_ura_on_terminal`。URA 在收到已终止的动作结果或确认 `finish_task` 后调用 SDK 的取消接口。单独收到成功标志不会中断，奖励仍取自仿真。SDK 关闭连接时可能报告 `TransportClosedError`，报告中的 `ura_transport_closed` 单列这类退出。旧版单机配对训练和 Qwen Code 沿用各自原来的退出行为。对比时两组应使用相同的退出设置。
 
-在已安装 URA 和 Codex SDK 的环境中，以下测试通过本机模拟服务验证真实进程退出，不需要 GPU。
+[URA 工具配置](../examples/blackbox_agent/ura_tools.py)只向策略声明当前场景的 MCP 工具。移碗任务允许 `observe_robot`、`run_program` 和 `finish`。模型生成未声明的工具名时，SDK 收到本地拒绝，场景没有动作。训练响应保留模型原始输出，`ura_rejected_tool_calls` 汇总报告该字段的局数、受影响局数和拒绝次数。请求中断、传输失败和重试仍按运行异常处理。训练记录和留出评测计划都标记工具范围，旧配置不能接着新配置续跑。
+
+在已安装 URA 和 Codex SDK 的环境中，以下测试通过本机模拟服务验证工具范围、错误处理和真实进程退出，无需 GPU。
 
 ```bash
 ROBOAREAL_TEST_URA=1 python -m unittest discover -s tests -p test_ura_terminal.py -v

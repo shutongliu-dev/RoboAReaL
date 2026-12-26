@@ -279,7 +279,7 @@ class ActorTests(unittest.TestCase):
             for norm, successful, applied in [(1.5, True, True), (float("nan"), False, False), (0., True, False)]:
                 actor.receipt = dict(version=0, revision=1, groups=[])
                 stats = dict(update_successful=successful, grad_norm=norm, lr=1e-4)
-                with patch.object(FSDPPPOActor, "optimizer_step", return_value=stats):
+                with patch.object(FSDPPPOActor, "optimizer_step", return_value=stats) as step:
                     if applied:
                         self.assertIs(actor.optimizer_step(), stats)
                         with self.assertRaisesRegex(RuntimeError, "one optimizer step"):
@@ -287,6 +287,12 @@ class ActorTests(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "did not change"):
                             actor.optimizer_step()
+                    step.assert_called_once()
+            actor.receipt = dict(version=1, revision=2, groups=[dict(revision=1)])
+            with patch.object(FSDPPPOActor, "optimizer_step") as step:
+                with self.assertRaisesRegex(ValueError, "Missing current-policy"):
+                    actor.optimizer_step()
+                step.assert_not_called()
             events, _ = read_ledger(actor.ledger.path)
             self.assertEqual([e["applied"] for e in events[1:]], [True, False, False])
             self.assertIsNone(events[2]["grad_norm"])

@@ -20,6 +20,8 @@ from pathlib import Path
 from threading import Lock
 
 SCHEMA = 1
+# Maximum mean and p95 absolute learner vs rollout log-probability differences per current group.
+LOGP_ERROR_LIMITS = (.15, .50)
 FOLDER = "ledger"
 WORKER_FILE = "groups.jsonl"
 _LAUNCH = re.compile(r"(controller|learner)-(\d{20}-[0-9a-f]{8})\.jsonl")

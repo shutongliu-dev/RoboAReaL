@@ -25,7 +25,7 @@ from roboareal.rollout.ledger import Ledger
 from roboareal.rollout.policies import archive_policy
 from roboareal.trajectory import group_advantages
 from .frozen import install_lora
-from .logprob_parity import TrainingLogprobs, check_logprobs
+from .logprob_parity import TrainingLogprobs, check_logprobs, maxima
 from .partition import order_modalities
 from .response_logits import ResponseLogits
 from .sglang import verify_replicas
@@ -73,13 +73,16 @@ def _local_advantages(data, version, max_lag):
         logp = item["logprobs"].roll(-1, dims=-1) * mask
         if not torch.isfinite(logp).all():
             raise ValueError("Non-finite behavior log probabilities")
+        parity = None
         if item.get("prox_logp") is not None:
             prox = item["prox_logp"].to(logp.device).reshape_as(logp)
             delta = (prox - logp)[mask.bool()].abs().float()
-            check_logprobs(delta, current=int(versions.item()) == version)
+            parity = check_logprobs(delta, current=int(versions.item()) == version)
         batches.append(dict(item, input_token_loss_mask=raw, loss_mask=mask, logprobs=logp,
                             rewards=rewards, advantages=mask * per_row[:, None],
                             tot_rewards=mask * rewards[:, None], kl_rewards=torch.zeros_like(mask)))
+        if parity is not None:
+            batches[-1]["robot_logp_stats"] = parity
         tokens += int(mask.sum())
         episodes += len(scores)
     if not episodes:
@@ -119,6 +122,7 @@ def batch_receipt(batches, version, cpu_group):
             token, revision = group_ticket(batch)
             del batch["robot_dispatch"]
             local.append(dict(dispatch=token, revision=revision, episodes=len(batch["rollout_group"].rewards),
+                              parity=batch.pop("robot_logp_stats", None),
                               calls=len(batch["input_ids"]), input_tokens=int(batch["attention_mask"].sum()),
                               tokens=int(batch["loss_mask"].sum())))
     except (KeyError, TypeError, ValueError) as exc:
@@ -131,8 +135,14 @@ def batch_receipt(batches, version, cpu_group):
     groups = [dict(row, rank=rank) for rank, shard in enumerate(shards) for row in shard]
     if len({row["dispatch"] for row in groups}) != len(groups):
         raise ValueError("Actor ranks received the same robot group")
-    return dict(version=version, revision=version + 1, groups=groups, batch_ns=time.time_ns(),
-                rank_tokens=[sum(row["tokens"] for row in shard) for shard in shards])
+    receipt = dict(version=version, revision=version + 1, groups=groups, batch_ns=time.time_ns(),
+                   rank_tokens=[sum(row["tokens"] for row in shard) for shard in shards])
+    pairs = [row.pop("parity") for row in groups]
+    if any(pair is not None for pair in pairs):
+        if any((pair is not None) != (row["revision"] == version) for pair, row in zip(pairs, groups, strict=True)):
+            raise ValueError("Incomplete current-policy probability checks")
+        receipt["logp_error"] = maxima(pairs)
+    return receipt
 
 
 def update_applied(stats):
@@ -316,7 +326,7 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         return batches
 
     def ppo_update(self, data):
-        if self.config.prox_logp_method != "reuse_train_logp":
+        if self.config.should_compute_prox_logp():
             return super().ppo_update(data)
         audit = self._training_logprobs = TrainingLogprobs()
         try:
@@ -330,12 +340,16 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         return super().train_batch(input_, loss_fn, loss_weight_fn)
 
     def optimizer_step(self):
-        if self._training_logprobs is not None:
-            self._training_logprobs.verify(self.cpu_group)
-        stats = super().optimizer_step()
-        receipt, self.receipt = self.receipt, None
+        receipt = self.receipt
         if receipt is None:
             raise RuntimeError("Expected one optimizer step per robot batch")
+        if self._training_logprobs is not None:
+            if pair := self._training_logprobs.verify(self.cpu_group):
+                receipt["logp_error"] = pair
+        if "logp_error" not in receipt and any(g["revision"] == receipt["version"] for g in receipt["groups"]):
+            raise ValueError("Missing current-policy probability checks")
+        stats = super().optimizer_step()
+        self.receipt = None
         applied = update_applied(stats)
         if self.ledger is not None:
             norm = float(stats["grad_norm"])

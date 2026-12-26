@@ -288,6 +288,7 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | `training.expired_in_queue`、`training.policy_lag` | 分别统计排队期间过期并被替换的组数，以及进入更新的组采样时落后的版本数。 |
 | `training.workload` | 已发布且保留的更新中，模型调用行数 `calls`、包含提示和回答的有效输入令牌数 `input_tokens`、计算损失的响应令牌数 `response_tokens`。不含填充和 FSDP 同步用的额外前向计算。按 Agent 的明细见 `training_mix.by_agent`。 |
 | `training.workload.rank_peak_over_mean` | 对每步、每种计数，先算最忙训练进程的工作量除以各进程均值，再对更新取平均。即使负载最大的进程轮换，也能看到单步不平衡。单卡为 1。新旧账本混用时省略整项工作量。计数和各进程的响应令牌总量冲突时，报告标记为不可信。 |
+| `training.logp_error` | `current_groups` 是以当前策略采样并完成一致性核对的训练组数。对每组的响应令牌，先算训练与采样对数概率的绝对差，再取均值和 95 分位数。`max_group_mean` 和 `max_group_p95` 分别取所有训练进程、所有保留更新中这两项的最大值，可能来自不同组。没有当前策略的训练组或有旧账本缺测时省略整项。 |
 | `training.gpu_hours_per_update` | 各次启动的控制器时长乘分配卡数，求和后除以保留的更新数。强制退出时只能计到最后一条日志。 |
 | `training.settled_groups` | 每次派发的结果，分为可训练、全等分、过期、失败和取消。|
 | `training.phases`、`training.loop_share` | 控制器等待采样、训练和发布的时间及占比。|

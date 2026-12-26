@@ -36,10 +36,12 @@ class ParityTests(unittest.TestCase):
             logits = torch.tensor([*values, 20.], requires_grad=True)
             loss(logits, None, tagged[group], factor=2).backward()
             torch.testing.assert_close(logits.grad, torch.full_like(logits, 2.))
-        audit.verify(None)
+        return audit.verify(None)
 
     def test_checks_current_groups_and_tolerates_finite_policy_lag(self):
-        self.check_groups([.10, .12], [1., 2.])
+        mean, p95 = self.check_groups([.10, .12], [1., 2.])
+        self.assertAlmostEqual(mean, .11)
+        self.assertAlmostEqual(p95, .119)
         # A tiny failing group cannot be hidden by another group's many tokens.
         with self.assertRaisesRegex(ValueError, "parity"):
             self.check_groups([.16], [0.] * 100)
@@ -183,7 +185,7 @@ def exercise_frozen_lora(rank, mesh, config, root):
     torch.testing.assert_close(steps(False), steps(True), rtol=0, atol=0)
 
 
-def exercise_actor(rank, world_size, folder, reuse=False):
+def exercise_actor(rank, world_size, folder, method):
     import torch
     import torch.distributed as dist
     from torch.distributed.device_mesh import init_device_mesh
@@ -211,8 +213,8 @@ def exercise_actor(rank, world_size, folder, reuse=False):
                             rank=rank, world_size=world_size, timeout=timedelta(seconds=80))
     try:
         cfg = Path(__file__).resolve().parents[1] / "configs/cluster/libero-6gpu.yaml"
-        options = ["actor.prox_logp_method=reuse_train_logp"] if reuse else []
-        raw, _ = parse_cli_args(["--config", str(cfg), *options])
+        reuse = method != "recompute"
+        raw, _ = parse_cli_args(["--config", str(cfg), f"actor.prox_logp_method={method}"])
         actor = RobotActor(OmegaConf.to_object(to_structured_cfg(raw, RobotGRPOConfig)).actor)
         assert actor.config.should_compute_prox_logp() is not reuse
         actor._initialized = True
@@ -272,6 +274,17 @@ def exercise_actor(rank, world_size, folder, reuse=False):
         if not reuse:
             exercise_recovery(actor, mesh["dp_sp"], root)
             exercise_frozen_lora(rank, mesh, actor.config, root)
+            from roboareal.trainer.logprob_parity import TrainingLogprobs
+            for current, expected in [(True, (.12, .36)), (rank == 1, (.11, .36)), (False, None)]:
+                audit = TrainingLogprobs()
+                audit.expected = [(5, current)]
+                audit.indices = [torch.ones(5, dtype=torch.int32)]
+                audit.deltas = [torch.tensor([.12] * 5 if rank == 0 else [.425, .1, 0., 0., .025])]
+                observed = audit.verify(dist.group.WORLD)
+                if expected is None:
+                    assert observed is None
+                else:
+                    torch.testing.assert_close(torch.tensor(observed), torch.tensor(expected))
     finally:
         dist.destroy_process_group()
 
@@ -286,21 +299,24 @@ class NativeUpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
             os.environ, TORCH_COMPILE_DISABLE="1", MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"], AREAL_ROOT=tmp
         ):
-            for name in ("recompute", "reuse"):
+            methods = ("recompute", "reuse_train_logp", "loglinear")
+            for name in methods:
                 root = Path(tmp) / name
                 root.mkdir()
-                mp.spawn(exercise_actor, args=(2, str(root), name == "reuse"), nprocs=2)
+                mp.spawn(exercise_actor, args=(2, str(root), name), nprocs=2)
                 events, damage = read_ledger(root / "learner.jsonl")
                 self.assertFalse(any(damage.values()))
                 self.assertEqual([e["kind"] for e in events], ["open", "step", "step"])
                 self.assertEqual([e["revision"] for e in events[1:]], [1, 2])
                 for step in events[1:]:
                     self.assertTrue(step["applied"])
+                    self.assertEqual(step["logp_error"], [0., 0.])
                     self.assertEqual(step["rank_tokens"], [3, 6])
                     self.assertEqual([(g["rank"], g["calls"], g["input_tokens"]) for g in step["groups"]],
                                      [(0, 2, 7), (1, 3, 12)])
                     self.assertGreater(step["grad_norm"], 0.)
             for version in range(2):
                 weights = [torch.load(Path(tmp) / name / f"weights-{version}.pt", weights_only=True)
-                           for name in ("recompute", "reuse")]
-                torch.testing.assert_close(*weights, rtol=0, atol=0)
+                           for name in methods]
+                for other in weights[1:]:
+                    torch.testing.assert_close(weights[0], other, rtol=0, atol=0)

@@ -58,8 +58,8 @@ def libero_settings(config, robot):
             or actor.reward_norm or actor.adv_norm or config.gconfig.reward_normalization
             or not actor.recompute_logprob or not actor.use_decoupled_loss):
         raise ValueError("RobotActor needs raw group rewards, token_mean and one decoupled PPO minibatch")
-    if actor.prox_logp_method == "reuse_train_logp" and not actor.disable_dropout:
-        raise ValueError("Reusing training log probabilities requires actor.disable_dropout=true")
+    if not actor.should_compute_prox_logp() and not actor.disable_dropout:
+        raise ValueError("Checking probabilities in the training forward requires actor.disable_dropout=true")
     if getattr(actor, "frozen_inputs", False) and (not actor.gradient_checkpointing or actor.peft_type != "lora"):
         raise ValueError("Frozen inputs require LoRA and actor.gradient_checkpointing=true")
     if config.dynamic_bs:

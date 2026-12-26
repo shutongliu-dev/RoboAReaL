@@ -13,7 +13,7 @@ from pathlib import Path
 
 from roboareal.metrics import percentiles
 
-from .ledger import WORKER_FILE, launches, read_ledger, role_path
+from .ledger import LOGP_ERROR_LIMITS, WORKER_FILE, launches, read_ledger, role_path
 
 _REASONS = ("equal_reward", "stale", "failed", "cancelled")
 WORK_FIELDS = ("calls", "input_tokens", "response_tokens")
@@ -40,6 +40,7 @@ class Update:
     active_s: float = 0.
     # Optional on older ledgers. These counts exclude padding for rank synchronization.
     work: dict[str, dict] | None = None
+    logp_error: tuple[float, float] | None = None
 
 
 @dataclass
@@ -107,6 +108,21 @@ def _workload(updates: list[Update]) -> dict | None:
     return dict(totals, rank_peak_over_mean={k: round(v / len(updates), 6) for k, v in skew.items()})
 
 
+def _logp_error(step, trial):
+    """Read maxima of the per-group mean and 95th percentile, when available."""
+    if "logp_error" not in step:
+        return None
+    error = step["logp_error"]
+    # The training check uses float32. Its representation of 0.15 is 0.15000000596...
+    if (not isinstance(error, list) or len(error) != len(LOGP_ERROR_LIMITS)
+            or not all(type(x) in (float, int) and 0 <= x <= limit + 1e-8
+                       for x, limit in zip(error, LOGP_ERROR_LIMITS, strict=True))
+            or not any(g["revision"] == step["version"] for g in step["groups"])):
+        trial.problems["invalid_logp_error"] += 1
+        return None
+    return tuple(error)
+
+
 def _launch(events: list[dict], steps: dict[int, dict], trial: Trial) -> list[Update]:
     """Match batch, optimizer step and publication of each revision in one launch."""
     updates, batch = [], None
@@ -140,7 +156,7 @@ def _launch(events: list[dict], steps: dict[int, dict], trial: Trial) -> list[Up
                 trial.problems["invalid_learner_workload"] += 1
                 work = None
             updates.append(Update(
-                work=work,
+                work=work, logp_error=_logp_error(step, trial),
                 revision=event["revision"], weight_sha256=event["weight_sha256"],
                 lags=[step["version"] - g["revision"] for g in step["groups"]],
                 episodes=sum(g["episodes"] for g in step["groups"]), tokens=sum(g["tokens"] for g in step["groups"]),
@@ -296,6 +312,13 @@ def summarize_trial(trial: Trial | None) -> dict | None:
         return report
     if workload := _workload(updates):
         report["workload"] = workload
+    current = [u for u in updates if 0 in u.lags]
+    if current and all(u.logp_error is not None for u in current):
+        report["logp_error"] = dict(
+            current_groups=sum(u.lags.count(0) for u in current),
+            max_group_mean=max(u.logp_error[0] for u in current),
+            max_group_p95=max(u.logp_error[1] for u in current),
+        )
     return dict(
         report, updates=len(updates), revision=updates[-1].revision if updates else 0,
         superseded_updates=trial.superseded, unpublished_steps=trial.unpublished,

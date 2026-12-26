@@ -3,13 +3,26 @@
 import torch
 import torch.distributed as dist
 
+from roboareal.rollout.ledger import LOGP_ERROR_LIMITS
+
 
 def check_logprobs(delta, *, current):
     """Compare each current-policy rollout group with its learner probabilities."""
     if not delta.numel() or not torch.isfinite(delta).all():
         raise ValueError("Non-finite proximal log probabilities or empty group")
-    if current and (delta.mean() > .15 or delta.quantile(.95) > .50):
+    if not current:
+        return None
+    mean, p95 = delta.mean(), delta.quantile(.95)
+    if mean > LOGP_ERROR_LIMITS[0] or p95 > LOGP_ERROR_LIMITS[1]:
         raise ValueError("Current policy failed rollout log-probability parity")
+    return float(mean), float(p95)
+
+
+def maxima(pairs):
+    """Worst group for each statistic. Stale groups have no parity target."""
+    current = [pair for pair in pairs if pair is not None]
+    if current:
+        return tuple(max(column) for column in zip(*current, strict=True))
 
 
 class TrainingLogprobs:
@@ -58,22 +71,28 @@ class TrainingLogprobs:
         index, delta = index[mask], delta[mask]
         if index.numel() != sum(count for count, _ in self.expected):
             raise ValueError("Training probabilities do not cover the robot batch")
+        pairs = []
         for group, (count, current) in enumerate(self.expected, 1):
             values = delta[index == group]
             if values.numel() != count:
                 raise ValueError("Training probabilities do not cover the robot group")
-            check_logprobs(values, current=current)
+            pairs.append(check_logprobs(values, current=current))
+        return maxima(pairs)
 
     def verify(self, cpu_group):
-        error = None
+        error = pair = None
         try:
-            self._check()
+            pair = self._check()
         except (ValueError, RuntimeError, IndexError) as exc:
             error = exc
-        failed = torch.tensor(int(error is not None), device="cpu")
+        # Reduce the two extrema in the existing error vote. An all-stale rank
+        # contributes no statistic and never hides a failure on another rank.
+        vote = torch.tensor([int(error is not None), *(pair or (-1., -1.))], device="cpu", dtype=torch.float64)
         if cpu_group is not None:
-            dist.all_reduce(failed, group=cpu_group)
+            dist.all_reduce(vote, op=dist.ReduceOp.MAX, group=cpu_group)
         if error is not None:
             raise error
-        if failed.item():
+        failed, mean, p95 = vote.tolist()
+        if failed:
             raise ValueError("Another actor rank rejected training log probabilities")
+        return (mean, p95) if mean >= 0 else None

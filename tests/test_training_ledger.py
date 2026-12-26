@@ -267,6 +267,43 @@ class TrainingReportTests(unittest.TestCase):
         t.finish()
         self.assertEqual(self.report()["workload"]["calls"], 16)
 
+    def test_logp_extrema_exclude_stale_groups_and_rolled_back_steps(self):
+        t = self.trial
+        t.launch()
+        for version, values in enumerate(((.01, .16), (.05, .10), (.07, .35))):
+            groups = [t.settle(version), t.settle(max(version - 1, 0))]
+            t.take(version, groups)
+            t.write(t.learner, "step", 3, version=version, revision=version + 1, applied=True,
+                    logp_error=values, groups=[
+                        dict(dispatch=token(i), revision=r, tokens=10, episodes=3) for i, r in groups])
+            t.publish(version + 1)
+        t.finish()
+        report = self.report()
+        self.assertTrue(report["verified"])
+        self.assertEqual(report["logp_error"], dict(current_groups=4, max_group_mean=.07, max_group_p95=.35))
+        t.launch(recovered=2)
+        t.update(2, lag=1)
+        self.assertEqual(self.report()["logp_error"], dict(current_groups=3, max_group_mean=.05, max_group_p95=.16))
+        t.update(3)
+        t.finish()
+        self.assertNotIn("logp_error", self.report())
+
+    def test_invalid_logp_extrema_are_not_reported(self):
+        t = self.trial
+        t.launch()
+        errors = [[0, True], [.151, .4], [.1, .51], [-1., 0], None, [0]]
+        for version, error in enumerate(errors):
+            groups = [t.settle(version), t.settle(version)]
+            t.take(version, groups)
+            t.write(t.learner, "step", 3, version=version, revision=version + 1,
+                    applied=True, logp_error=error, groups=[
+                        dict(dispatch=token(i), revision=r, tokens=10, episodes=3) for i, r in groups])
+            t.publish(version + 1)
+        t.finish()
+        report = self.report()
+        self.assertNotIn("logp_error", report)
+        self.assertEqual(report["problems"], {"invalid_logp_error": len(errors)})
+
     def test_resume_from_legacy_ledger_does_not_extrapolate_workload(self):
         t = self.trial
         t.launch()

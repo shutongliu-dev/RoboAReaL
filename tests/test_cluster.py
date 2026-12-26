@@ -104,6 +104,10 @@ class NativeTests(unittest.TestCase):
             self.assertEqual((plan["allocated_gpus"], plan["actor_gpus"], plan["rollout_gpus"]), (1, 1, 1))
             self.assertEqual((plan["max_lag"], plan["samples_per_batch"]), (0, 24))
             self.assertTrue(cfg.actor.should_compute_prox_logp())
+            with patch.object(cfg.actor, "prox_logp_method", "loglinear"):
+                self.assertFalse(cfg.actor.should_compute_prox_logp())
+                with patch.object(cfg.actor, "disable_dropout", False), self.assertRaisesRegex(ValueError, "disable_dropout"):
+                    driver.plan(cfg, robot)
             with patch.object(cfg.actor, "prox_logp_method", "reuse_train_logp"):
                 self.assertFalse(cfg.actor.should_compute_prox_logp())
                 driver.plan(cfg, robot)

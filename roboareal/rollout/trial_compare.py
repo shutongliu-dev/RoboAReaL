@@ -29,7 +29,7 @@ def _ratio(left, right):
 
 
 def _summary(record: dict, trial: Trial, report: dict) -> dict:
-    fields = (*_KEPT, "workload") if "workload" in report else _KEPT
+    fields = (*_KEPT, *(k for k in ("workload", "logp_error") if k in report))
     return dict(arm=record["treatment"]["arm"], launches=[
         dict(status=e["status"], seconds=e["seconds"], deployment=e["deployment"]) for e in trial.launches
     ], **{k: report[k] for k in fields})

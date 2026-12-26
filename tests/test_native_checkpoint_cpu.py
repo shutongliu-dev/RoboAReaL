@@ -186,6 +186,8 @@ class CheckpointTests(unittest.TestCase):
                 events, _ = read_ledger(actor.ledger.path)
                 self.assertTrue(events[-1]["applied"])
                 self.assertGreater(events[-1]["grad_norm"], 0.0)
+                mean, p95 = events[-1]["logp_error"]
+                self.assertTrue(0 <= mean <= .15 and 0 <= p95 <= .50)
                 print(
                     "grad_norm",
                     events[-1]["grad_norm"],

@@ -186,6 +186,10 @@ roboareal cluster-compare "$trials/ref_$id" "$trials/opt_$id" --target-hits 42 \
 
 两组留出评测都使用 Reference 的物理仿真，URA 在终止动作后退出。评测计划记录 `native_panel`，缺少该记录的旧面板需重新评测。报告的 `held_out.paired` 逐步列出策略摘要是否相同、首次分歧位置及各 Agent 的一致性。若第 0 步相同策略在配对案例上的成功结果不同，报告保留曲线和训练吞吐，省略达标时间比，并在 `held_out.withheld` 中说明原因。
 
+原生 LIBERO 训练和评测共用 `gconfig.max_new_tokens` 和 `rollout.agent.engine_max_tokens`，分别限制每次生成的 token 数和上下文总长度。代理保留客户端或剩余上下文给出的更短上限。Qwen Code 只接收任务工具，关闭会触发额外请求的自动记忆功能。URA 通过启动参数接收生成上限。评测计划中的 `native_panel.agent_generation=training_limits_v1` 标识这套规则，旧面板需要换目录重跑。
+
+vLLM 0.20.2 的 `qwen3_coder` 解析器在同一流式增量中收到多个控制标记时可能丢失工具参数。RoboAReaL 对使用自动工具选择且没有停止字符串的对应请求拆分标记，交给原解析器处理，再合并输出。其他版本和工具解析器保持原行为。
+
 ### 采样和训练报告
 
 原生 LIBERO 采样由控制器统一限制策略滞后。worker 保留本机并发上限，独立检查每组策略版本。控制器丢弃过期组后会归还额度。单个 worker 连续失败 8 组时，AReaL 抛出 `WorkflowContractError`，避免固定批次无限重试。可在机器人 JSON 中用 `max_failed_groups` 调整该上限。同奖励组和过期组不算运行错误。

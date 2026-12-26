@@ -7,10 +7,17 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
 import unittest
 
-from roboareal.inference.areal_proxy import Capture, PinnedEngine, ProxyRoutes, serve_proxy
+from roboareal.inference.areal_proxy import Capture, PinnedEngine, ProxyRoutes, check_robot_sampling, serve_proxy
 
 
 class CaptureTests(unittest.TestCase):
+    def test_sampling_requires_untruncated_policy_probabilities(self):
+        defaults = dict(temperature=1., top_p=1., top_k=100_000_000, frequency_penalty=0., greedy=False)
+        check_robot_sampling(NS(**defaults))
+        for key, value in dict(temperature=.2, top_p=.85, top_k=10, frequency_penalty=.1, greedy=True).items():
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "untruncated"):
+                check_robot_sampling(NS(**dict(defaults, **{key: value})))
+
     def test_token_provenance_and_complete_export(self):
         track = Capture(3)
         result = NS(input_tokens=[1, 2], output_tokens=[3], output_logprobs=[-.1], output_versions=[2])

@@ -38,7 +38,8 @@ class _EngineView:
         return await type(self.engine).agenerate(self, req)
 
 
-class _WorkerEngine(PinnedEngine, _EngineView):
+class _SGLangWorkerEngine(PinnedEngine, _EngineView):
+    # AReaL 2.1.1 selects SGLang tool-schema normalization by class name.
     pass
 
 
@@ -83,7 +84,7 @@ def worker_proxy(engine):
     global _listener
     with _lock:
         if _listener is None:
-            _listener = _stack.enter_context(serve_proxy(_WorkerEngine(engine)))
+            _listener = _stack.enter_context(serve_proxy(_SGLangWorkerEngine(engine)))
             atexit.register(close_proxy)
             engine.register_destroy_callback("robot-proxy", close_proxy)
         if _listener.engine.engine is not engine:
@@ -141,10 +142,11 @@ def informative_group(data):
 class PinnedRobotWorkflow(RolloutWorkflow):
     """AReaL creates this once per submit and shares it among grouped samples."""
 
-    def __init__(self, *, robot, output, model_name, update_path, controller_managed=False):
+    def __init__(self, *, robot, output, model_name, update_path, controller_managed=False, generation=None):
         self.robot, self.output, self.model_name = robot, output, model_name
         self.update_path = update_path
         self._controller_managed = controller_managed
+        self.generation = generation
         self._failed = False
         self._task = self._binding = self._tally = self._policy = self._ledger = None
         # The dataset index repeats across epochs. Keep separate dispatches distinct.
@@ -168,7 +170,7 @@ class PinnedRobotWorkflow(RolloutWorkflow):
             raise RuntimeError("A pinned workflow cannot be reused across tasks")
         outcome, reward, error = "failed", None, None
         try:
-            pool = await asyncio.to_thread(_pool, self.robot, self.output, engine)
+            pool = await asyncio.to_thread(_pool, self.robot, self.output, engine, self.generation)
             self._ledger = pool.ledger
             selected, reward = await self._sample(engine, pool, ctx, index)
             # drop_incomplete_group discards the entire task after a stale sample.
@@ -214,7 +216,8 @@ class PinnedRobotWorkflow(RolloutWorkflow):
                                             timing=timing, dispatch=dispatch)
             return dict(reward=reward, timing=timing)
 
-        records, capture, outcome = await proxy.interactions(invoke, revision)
+        limit = self.generation["max_new_tokens"] if self.generation else None
+        records, capture, outcome = await proxy.interactions(invoke, revision, max_new_tokens=limit)
         if engine.get_version() - revision > engine.config.max_head_offpolicyness:
             return None, outcome["reward"]
         return select_interactions(records, capture, outcome, dispatch=self._dispatch_id), outcome["reward"]

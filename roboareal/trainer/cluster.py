@@ -41,10 +41,16 @@ def load_robot(path):
 
 def libero_settings(config, robot):
     from recipes.libero.execution_study import job_templates
+    from roboareal.inference.areal_proxy import check_robot_sampling
 
     template = job_templates()[robot["libero_arm"]]
     lora = template["parameterization"]["lora"]
     actor, serving = config.actor, config.sglang
+    check_robot_sampling(config.gconfig)
+    context = config.rollout.agent.engine_max_tokens
+    if (actor.temperature != 1 or actor.max_new_tokens != config.gconfig.max_new_tokens
+            or not context or context != serving.context_length or not 0 < config.gconfig.max_new_tokens < context):
+        raise ValueError("Match actor and rollout token limits within the same SGLang context window")
     if (not actor.use_lora or actor.lora_rank != lora["rank"] or actor.lora_alpha != lora["alpha"]
             or list(actor.target_modules) != lora["target_modules"]):
         raise ValueError("Match the LIBERO LoRA rank, alpha and projection suffixes")
@@ -229,6 +235,8 @@ def _train(config, robot, root, ledger, learner_path):
         if workflow == PINNED:
             kwargs["update_path"] = trainer.weight_update_meta.path
             kwargs["controller_managed"] = True
+            kwargs["generation"] = dict(max_new_tokens=config.gconfig.max_new_tokens,
+                                        context_window=config.rollout.agent.engine_max_tokens)
             if recovering(config):
                 info = trainer.recover_info
                 revision = info.last_step_info.global_step + 1 if info else 0

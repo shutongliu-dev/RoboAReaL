@@ -73,9 +73,9 @@ def _release_pool(key):
                 pool.ledger.close()
 
 
-def _pool(robot, output, engine=None):
+def _pool(robot, output, engine=None, generation=None):
     device = _device(robot)
-    key = os.getpid(), output, device, json.dumps(robot, sort_keys=True, allow_nan=False)
+    key = os.getpid(), output, device, json.dumps((robot, generation), sort_keys=True, allow_nan=False)
     with _lock:
         if key not in _pools:
             root = Path(output) / secrets.token_hex(16)
@@ -84,6 +84,7 @@ def _pool(robot, output, engine=None):
             if robot.get("prefetch"):
                 options["reset_prefetch_gpu"] = device
             args = SimpleNamespace(output=root, backend_options=options, render_gpus=[device],
+                                   agent_generation=generation,
                                    turn_limit=robot["turn_limit"], episode_timeout=robot["episode_timeout"])
             # Buffered appends survive a worker crash and add no fsync to a rollout.
             ledger = Ledger(root / WORKER_FILE, "worker", durable=False) if engine is not None else None

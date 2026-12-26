@@ -71,7 +71,7 @@ class TerminalTests(unittest.TestCase):
                     self.reply(result=dict(success=False) if finish else
                                dict(success=len(actions) == 1, terminated=len(actions) == 2))
                     return
-                requests.append(self.path)
+                requests.append(body)
                 turn = len(requests)
                 message = dict(role="assistant", content="done")
                 if turn <= (1 if finish else 2):
@@ -94,7 +94,7 @@ class TerminalTests(unittest.TestCase):
                         "--gateway-url", url, "--policy-url", url + "/v1", "--session-id", "test",
                         "--output", str(Path(tmp) / "out"), "--timeout", "25", "--model", "test"]
                 if enabled:
-                    args.append("--stop-on-terminal")
+                    args.extend(["--stop-on-terminal", "--max-new-tokens", "127"])
                 env = dict(os.environ, OPENAI_API_KEY="test", ROBOAREAL_GATEWAY_TOKEN="test",
                            NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
                 env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(root), env.get("URA_ROOT"), env.get("PYTHONPATH")]))
@@ -106,7 +106,9 @@ class TerminalTests(unittest.TestCase):
         self.assertFalse(result["errors"])
         self.assertEqual(actions, ["test"] if finish else ["test", "test"])
         self.assertEqual(len(requests), len(actions) + int(not enabled))
+        self.assertEqual({r["max_tokens"] for r in requests}, {127 if enabled else 1024})
         if enabled:
+            self.assertTrue(all(r["temperature"] == r["top_p"] == 1 for r in requests))
             self.assertEqual(result["result"]["stop_reason"], "agent_finished" if finish else "environment_terminal")
             error = result["result"]["error"]
             self.assertTrue(not error or error.startswith("TransportClosedError:"), error)

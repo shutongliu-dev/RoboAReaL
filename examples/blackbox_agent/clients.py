@@ -11,8 +11,16 @@ ROOT = Path(__file__).resolve().parents[2]
 QWEN = os.environ.get("QWEN_CLI", "qwen")
 NODE = os.environ.get("NODE_BIN", "node")
 
+# Qwen Code enables these outside tools.core. A robot episode only needs the
+# tools exposed by the scoped MCP server.
+_EXTRA_QWEN_TOOLS = [
+    "agent", "enter_worktree", "exit_worktree", "get_goal", "list_agents", "record_artifact",
+    "report_findings", "send_message", "skill", "task_stop", "update_goal",
+]
+
 
 def launch_spec(args, out, gateway_url, token, client_key, session_id, system, tools):
+    generation = getattr(args, "agent_generation", None)
     if args.agent == "qwen-code":
         qwen_home = out / "qwen-home"
         qwen_home.mkdir(mode=0o700)
@@ -36,6 +44,14 @@ def launch_spec(args, out, gateway_url, token, client_key, session_id, system, t
                                tools]},
             "telemetry": {"enabled": False},
         }
+        if generation:
+            config = settings["modelProviders"]["openai"][0]["generationConfig"]
+            config.update(contextWindowSize=generation["context_window"],
+                          samplingParams=dict(max_tokens=generation["max_new_tokens"], temperature=1., top_p=1.))
+            # Otherwise Qwen Code may issue a second, non-robot inference call
+            # after the final answer, using a separate memory-writing agent.
+            settings["memory"] = dict(enableManagedAutoMemory=False, enableManagedAutoDream=False, enableAutoSkill=False)
+            settings["tools"]["exclude"] = _EXTRA_QWEN_TOOLS
         (qwen_home / "settings.json").write_text(json.dumps(settings, indent=2))
         system_path = out / "qwen-system.md"
         system_path.write_text(system, encoding="utf-8")
@@ -55,6 +71,8 @@ def launch_spec(args, out, gateway_url, token, client_key, session_id, system, t
                    "--policy-url", args.policy_url, "--model", args.model_name,
                    "--output", str(out / "ura-run"), "--timeout", str(int(args.timeout_s)),
                    "--max-turns", str(args.max_turns), "--task", args.task_text.replace("finish_task", "finish")]
+        if generation:
+            command.extend(["--max-new-tokens", str(generation["max_new_tokens"])])
         env = {"ROBOAREAL_GATEWAY_TOKEN": token,
                "ROBOAREAL_AGENT_SYSTEM": system.replace("finish_task", "finish"),
                "PYTHONPATH": os.pathsep.join(filter(None, [args.ura_root, str(ROOT), os.environ.get("PYTHONPATH")])),
@@ -75,6 +93,7 @@ def launch_tool_agent(settings, episode, endpoints, system, task_text):
     args = SimpleNamespace(
         agent=episode.task["agent"], model_name=endpoints.model_name, policy_url=endpoints.model_url,
         timeout_s=settings.episode_timeout, max_turns=settings.turn_limit,
+        agent_generation=getattr(settings, "agent_generation", None),
         task_text=task_text,
         ura_root=os.environ.get("URA_ROOT", ""), ura_python=os.environ.get("URA_PYTHON", sys.executable),
     )

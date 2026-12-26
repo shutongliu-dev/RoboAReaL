@@ -8,6 +8,7 @@ import re
 import time
 
 from roboareal.backends.publication import active_binding, read_binding, weight_kind
+from roboareal.inference.streamed_tools import serving_view
 
 
 def extract_input(engine_input, root=None):
@@ -120,7 +121,8 @@ def install(chat, registry, traces):
             def commit(ids, logps, reason):
                 save_tokens(traces, entry, trace, ids, logps, reason)
             source = capture_deltas(result_generator, trace, commit)
-            return original_stream(self, request, source, request_id, model_name, *args, **kwargs)
+            return original_stream(serving_view(self, request), request, source, request_id,
+                                   model_name, *args, **kwargs)
 
         chat.chat_completion_stream_generator = stream
 

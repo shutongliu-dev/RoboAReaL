@@ -40,6 +40,7 @@ class Capture:
     revision: int
     calls: dict = field(default_factory=lambda: defaultdict(deque))
     in_flight: int = 0
+    max_new_tokens: int | None = None
 
     def append(self, result, start, end):
         if (len(result.output_versions) != len(result.output_tokens)
@@ -59,6 +60,13 @@ class Capture:
             raise ValueError("Pending or unexported model calls in this session")
 
 
+def check_robot_sampling(config):
+    """The PPO actor recomputes untruncated, unit-temperature log probabilities."""
+    if (config.temperature != 1 or config.top_p != 1 or config.top_k not in (-1, 0, 100_000_000)
+            or config.frequency_penalty != 0 or config.greedy):
+        raise ValueError("Robot PPO requires temperature=1, untruncated sampling and no penalties")
+
+
 class PinnedEngine:
     """Use the session's revision inside agenerate, including abort/resume."""
 
@@ -72,6 +80,11 @@ class PinnedEngine:
             raise RuntimeError("Generation outside an admitted robot session")
         if req.gconfig.lora_name != self.config.lora_name:
             raise ValueError("Unexpected model binding")
+        if capture.max_new_tokens is not None:
+            check_robot_sampling(req.gconfig)
+            # Session defaults do not override explicit limits from clients.
+            # Keep any shorter client or remaining-context limit.
+            req.gconfig.max_new_tokens = min(req.gconfig.max_new_tokens, capture.max_new_tokens)
         started = time.time_ns()
         result = await super().agenerate(req)
         capture.append(result, started, time.time_ns())
@@ -172,9 +185,9 @@ class Proxy:
                     self.server._session_invalid_tool_errors.pop(agent.session_id, None)
                     self.server._remove_api_keys_for_session(agent.session_id)
 
-    async def interactions(self, invoke, revision):
+    async def interactions(self, invoke, revision, *, max_new_tokens=None):
         """Run a pinned episode on this listener without materializing disk traces."""
-        capture = Capture(revision)
+        capture = Capture(revision, max_new_tokens=max_new_tokens)
         agent = _Agent(self.routes, capture, invoke)
         future = asyncio.run_coroutine_threadsafe(self._episode(secrets.token_hex(16), agent), self.loop)
         result = await asyncio.wrap_future(future)

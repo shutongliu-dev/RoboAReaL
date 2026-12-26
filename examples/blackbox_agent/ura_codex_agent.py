@@ -51,11 +51,14 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=220)
     parser.add_argument("--max-turns", type=int, default=6)
+    parser.add_argument("--max-new-tokens", type=int)
     parser.add_argument("--stop-on-terminal", action="store_true",
                         help="Interrupt the SDK when an action returns a terminal environment observation")
     parser.add_argument("--task", default="Move the TCP to the fixture point and finish.")
     parser.add_argument("--reasoning-effort", default="none")
     args = parser.parse_args()
+    if args.max_new_tokens is not None and args.max_new_tokens <= 0:
+        parser.error("--max-new-tokens must be positive")
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     scratch = out / "scratch"
@@ -110,7 +113,10 @@ def main():
             encoded = base_adapter.encode_request(request)
             # URA defaults Codex max_output_tokens to 65536; cap to the local
             # vLLM context window while keeping the adapter behavior intact.
-            encoded.body["max_tokens"] = min(1024, int(encoded.body.get("max_tokens") or 1024))
+            limit = args.max_new_tokens or 1024
+            encoded.body["max_tokens"] = min(limit, int(encoded.body.get("max_tokens") or limit))
+            if args.max_new_tokens is not None:
+                encoded.body.update(temperature=1., top_p=1.)
             messages = encoded.body.get("messages", [])
             systems = [m.get("content") for m in messages if m.get("role") == "system"]
             if systems:

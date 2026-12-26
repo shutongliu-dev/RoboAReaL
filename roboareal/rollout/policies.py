@@ -20,7 +20,8 @@ from .trial import model_manifest, option_digests, read_trial
 FOLDER = "policies"
 FILES = ("adapter_config.json", "adapter_model.safetensors")
 # Hold the physics and the URA exit condition fixed across training treatments.
-NATIVE_PANEL = dict(libero_arm="reference", stop_ura_on_terminal=True)
+NATIVE_PANEL = dict(libero_arm="reference", stop_ura_on_terminal=True,
+                    agent_generation="training_limits_v1")
 # Lost worker records hide sampled groups, not which weights were published.
 _WORKER_PROBLEMS = {"worker_corrupt_lines", "worker_lost_records", "untraced_groups"}
 # Launch settings that evaluation chooses itself, as in legacy run journals.
@@ -100,5 +101,12 @@ def evaluation_run(root: Path) -> tuple[dict, list[dict]]:
             or any(task[k] != getattr(args, k) for k in ("turn_limit", "episode_timeout"))):
         raise ValueError("The LIBERO task in this checkout differs from the one this trial was trained on")
     args.backend_options["adapter_options"]["stop_ura_on_terminal"] = NATIVE_PANEL["stop_ura_on_terminal"]
+    learning = experiment["learning"]
+    context = learning.get("rollout.agent.engine_max_tokens", args.max_model_len)
+    limit = learning.get("gconfig.max_new_tokens", 1024)
+    if not 0 < limit < context:
+        raise ValueError("Invalid native evaluation token limits")
+    args.max_model_len = context
+    args.agent_generation = dict(max_new_tokens=limit, context_window=context)
     configuration = {k: v for k, v in vars(args).items() if k not in _LAUNCH_ONLY}
     return dict(configuration, deployment={}), published_policies(root, load_trial(root))

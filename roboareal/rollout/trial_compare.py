@@ -120,7 +120,7 @@ def compare_trials(reference: Path, candidate: Path, *, reference_panels=(), can
             if not matches:
                 raise ValueError("Panel source does not match the trial for this published policy")
             if plan.get("native_panel") != NATIVE_PANEL:
-                raise ValueError("Use the same native reference simulator and terminal behavior on both panels")
+                raise ValueError("Use the same native reference simulator, terminal behavior and agent generation limits on both panels")
     # This checks every saved case, the summaries and the shared draw schedule.
     paired = compare(list(candidate_panels), against=list(reference_panels), draws=draws)
     base = compare(list(reference_panels), draws=0)

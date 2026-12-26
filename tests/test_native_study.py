@@ -118,6 +118,7 @@ class NativeStudyTests(unittest.TestCase):
         options = configuration["backend_options"]["adapter_options"]
         self.assertNotIn("execution", options)
         self.assertTrue(options["stop_ura_on_terminal"])
+        self.assertEqual(configuration["agent_generation"], dict(max_new_tokens=1024, context_window=24576))
         self.assertEqual((configuration["seed"], configuration["deployment"]), (812, {}))
         self.assertFalse({"port", "policy_gpu", "render_gpus", "memory_fraction"} & configuration.keys())
         # Lost worker records do not affect policy identity. Lost controller records do.

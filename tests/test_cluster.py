@@ -359,6 +359,7 @@ with urllib.request.urlopen(req, timeout=30) as second:
 
             async def server(**kwargs):
                 payload = kwargs["payload"]
+                self.assertLessEqual(payload["sampling_params"]["max_new_tokens"], 8)
                 requests.append((len(payload["image_data"]), payload["lora_path"]))
                 engine.set_version(4)
                 # Force a real RemoteInfEngine abort/resubmit across publication.
@@ -373,6 +374,7 @@ with urllib.request.urlopen(req, timeout=30) as second:
                     dict(revision=3, weight_sha256="a" * 64)))
                 wf = RemoteInfEngine._resolve_workflow(
                     engine, driver.PINNED, dict(robot=robot, output=root, model_name="default",
+                                                generation=dict(max_new_tokens=8, context_window=4096),
                                                 update_path=str(Path(root, "weight_update"))),
                     group_size=3, drop_incomplete_group=True, reward_normalization=False)
                 try:

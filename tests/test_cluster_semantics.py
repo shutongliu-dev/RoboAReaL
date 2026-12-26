@@ -207,6 +207,8 @@ class ActorTests(unittest.TestCase):
             cfg = trainer.call_args.args[0]
             call = trainer.return_value.__enter__.return_value.train.call_args
             self.assertEqual(call.kwargs["workflow"], cluster.PINNED)
+            self.assertTrue(call.kwargs["workflow_kwargs"]["controller_managed"])
+            self.assertEqual(call.kwargs["workflow_kwargs"]["generation"], dict(max_new_tokens=1024, context_window=24576))
             self.assertTrue(call.kwargs["dynamic_filter_fn"].endswith(".informative_group"))
             self.assertEqual(cfg.sglang.cuda_graph_bs, list(range(1, 9)))
             self.assertFalse(cfg.sglang.disable_cuda_graph)

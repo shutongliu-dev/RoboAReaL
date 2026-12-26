@@ -271,6 +271,10 @@ roboareal cluster-compare "$trials/reference-1" "$trials/integrated-1" \
 
 原生 LIBERO 训练和评测共用 `gconfig.max_new_tokens` 和 `rollout.agent.engine_max_tokens`，分别限制每次生成的 token 数和上下文总长度。代理保留客户端或剩余上下文给出的更短上限。Qwen Code 只接收任务工具，关闭会触发额外请求的自动记忆功能。URA 通过启动参数接收生成上限。评测计划中的 `native_panel.agent_generation=training_limits_v1` 标识这套规则，旧面板需要换目录重跑。
 
+**采样停顿时，先区分会话启动和智能体执行。** AReaL 2.1.1 给每局授予一次启动名额。如果服务端已建好会话，客户端却没收到响应，原生客户端会重试。再次分配需要新的名额，可能反复收到 HTTP 429。RoboAReaL 的[本地代理](../roboareal/inference/session_start.py)复用 AReaL 的管理员鉴权和会话分配函数。智能体确认启动前，同一任务、同一参数的重试复用首次成功响应。确认、过期或清理后不会重新发放该响应。
+
+代理建连使用 `rollout.setup_timeout`，默认 300 秒。智能体开始运行后，执行时限仍由 `episode_timeout` 控制。会话启动超时按采样失败处理，也会计入连续失败组数。若在获得名额后、实际分配前中断，上游可能留下未用名额。代理只接受正在等待的任务，额外名额不能开启其他任务。用 [CPU 回归测试](../tests/test_areal_proxy.py) 可以复现三局同时丢失首次响应、鉴权失败、启动超时和长时间执行。
+
 **SGLang 的服务窗口要留余量。** 在 SGLang 0.5.10.post1 上，23,617 个输入令牌加 959 个预留输出令牌正好达到 24,576，服务窗口同为 24,576 时会返回 HTTP 400。该版本调度器还会为最长输入预留位置。默认配置将 `sglang.context_length` 设为 24,704，预检要求它至少比 `rollout.agent.engine_max_tokens` 大 6。训练与评测的逻辑窗口仍是 24,576，单次生成最多 1,024。确认 KV 缓存容量也能容纳完整请求。
 
 **请求被拒绝后，检查下一次 LoRA 卸载。** SGLang 0.5.10.post1 先获取适配器引用，再校验长度。请求在进入调度器前被拒绝时，正常输出路径无法释放引用。AReaL 在稍后发布权重时会等旧适配器卸载，即使新适配器已列在 `/v1/models` 中也可能超时。恢复时以控制器的已发布版本及恢复点为准。

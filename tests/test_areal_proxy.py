@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
 import unittest
+from unittest.mock import patch
 
 from roboareal.inference.areal_proxy import Capture, PinnedEngine, ProxyRoutes, check_robot_sampling, serve_proxy
 
@@ -102,6 +103,90 @@ class CaptureTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_PROCESSOR"), "set ROBOAREAL_TEST_PROCESSOR for upstream proxy")
 class UpstreamProxyTests(unittest.TestCase):
+    def _lost_start(self, proxy, engine, invoke):
+        """Drop the first successful HTTP reply from each of three peers."""
+        from areal.experimental.openai.proxy import client_session
+        import aiohttp
+
+        post = client_session.post_json
+        first, attempts, invocations = {}, [], []
+
+        async def lose(*args, **kwargs):
+            if not kwargs.get("url", "").endswith("/rl/start_session"):
+                return await post(*args, **kwargs)
+            request = kwargs["payload"]
+            task = request.task_id
+            reply = await post(*args, **kwargs)
+            attempts.append(task)
+            if task not in first:
+                first[task] = reply
+                # A second request still needs admin authorization and the
+                # identical payload, even while a reply is pending.
+                with self.assertRaises(aiohttp.ClientResponseError) as denied:
+                    await post(*args, **dict(kwargs, headers={"Authorization": "Bearer not-admin"}))
+                self.assertEqual(denied.exception.status, 403)
+                changed = request.model_copy(update={"metadata": {"attempt": 2}})
+                with self.assertRaises(aiohttp.ClientResponseError) as conflict:
+                    await post(*args, **dict(kwargs, payload=changed))
+                self.assertEqual(conflict.exception.status, 409)
+                raise asyncio.TimeoutError("Simulated loss after native allocation")
+            self.assertTrue(reply == first[task], "The retry allocated a new session")
+            return reply
+
+        def counted(url, key):
+            invocations.append(1)
+            return invoke(url, key)
+
+        async def exercise():
+            async with asyncio.timeout(45):
+                return await asyncio.gather(*(proxy.interactions(counted, 5) for _ in range(3)))
+
+        with patch.object(client_session, "post_json", lose), patch.object(
+            proxy.server, "start_session", wraps=proxy.server.start_session
+        ) as start:
+            results = asyncio.run(exercise())
+            self.assertEqual(start.call_count, 3)
+        self.assertEqual([len(items) for items, _, _ in results], [2, 2, 2])
+        self.assertEqual(len(first), 3)
+        self.assertEqual(sorted(attempts), sorted(list(first) * 2))
+        self.assertEqual(len(invocations), 3)
+        self.assertFalse(proxy.routes.starts.pending)
+        self.assertFalse(proxy.server._session_cache)
+        self.assertFalse(proxy.server._session_to_api_key)
+        self.assertEqual(proxy.server._capacity, 0)
+
+        async def never_ack(*args, **kwargs):
+            reply = await post(*args, **kwargs)
+            if kwargs.get("url", "").endswith("/rl/start_session"):
+                await asyncio.sleep(15)
+            return reply
+
+        # A caller that never learns its session ID must still release the
+        # allocation. The setup timeout ends before any agent process runs.
+        with patch.object(client_session, "post_json", never_ack), patch.object(
+            engine.config, "setup_timeout", 1
+        ), patch.object(proxy.server, "start_session", wraps=proxy.server.start_session) as start:
+            with self.assertRaises(TimeoutError):
+                asyncio.run(proxy.interactions(counted, 5))
+            self.assertEqual(start.call_count, 1)
+        self.assertEqual(len(invocations), 3)
+        self.assertFalse(proxy.routes.starts.pending)
+        self.assertFalse(proxy.server._session_cache)
+        self.assertFalse(proxy.server._session_to_api_key)
+        self.assertEqual(proxy.server._capacity, 0)
+
+        def slow(url, key):
+            import time
+
+            time.sleep(1.25)
+            return invoke(url, key)
+
+        with patch.object(engine.config, "setup_timeout", 1):
+            items, _, _ = asyncio.run(proxy.interactions(slow, 5))
+        self.assertEqual(len(items), 2)
+        self.assertFalse(proxy.routes.starts.pending)
+        self.assertFalse(proxy.server._session_cache)
+
     def test_concurrent_session_export_with_real_processor(self):
         """Exercise stock HTTP, preprocessing, scopes and export with a deterministic token source."""
         from areal.api.cli_args import AgentConfig, InferenceEngineConfig
@@ -205,3 +290,4 @@ class UpstreamProxyTests(unittest.TestCase):
             self.assertFalse(proxy.routes.keys)
             self.assertFalse(proxy.server._session_cache)
             self.assertEqual(len(list((Path(tmp) / "features").glob("*.pt"))), 1)
+            self._lost_start(proxy, engine, history)

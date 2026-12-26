@@ -94,8 +94,10 @@ class PinnedEngine:
 class ProxyRoutes:
     """Expose only the session protocol. Never expose AReaL worker RPC methods."""
 
-    def __init__(self, app):
+    def __init__(self, app, *, starts=None):
         self.app = app
+        self.starts = starts
+        self.start_app = starts.app() if starts is not None else None
         self.keys = {}
         self.closing = Event()
 
@@ -116,6 +118,8 @@ class ProxyRoutes:
         if scope["type"] != "http" or scope.get("method") != "POST":
             return await Response(status_code=404)(scope, receive, send)
         path = scope["path"]
+        if path == "/rl/start_session" and self.start_app is not None:
+            return await self.start_app(scope, receive, send)
         if path in _CONTROL:
             # The upstream app authenticates control requests. The key passed
             # to the agent is random and never a valid control-plane key.
@@ -150,11 +154,13 @@ class ProxyRoutes:
 class _Agent:
     def __init__(self, routes, capture, invoke):
         self.routes, self.capture, self.invoke = routes, capture, invoke
-        self.session_id = None
+        self.opening = self.startup = None
         self.outcome = None
 
     async def run(self, data, *, base_url, session_id, proxy_gateway_api_key, proxy_session_token, **kwargs):
-        self.session_id = session_id
+        self.opening.acknowledge(session_id)
+        self.startup.reschedule(None)  # The agent has its own execution timeout.
+        self.startup = None
         with self.routes.grant(self.capture, session_id, proxy_gateway_api_key, proxy_session_token) as key:
             self.outcome = await asyncio.to_thread(self.invoke, base_url + "/v1", key)
         return float(self.outcome["reward"])
@@ -168,23 +174,18 @@ class Proxy:
     async def _episode(self, sid, agent):
         from areal.infra import workflow_context
 
-        workflow_context.set(workflow_context.WorkflowContext(task_id=int(sid, 16)))
+        task_id = int(sid, 16)
+        workflow_context.set(workflow_context.WorkflowContext(task_id=task_id))
         workflow = make_openai_proxy_workflow(
             mode="inline", agent=agent, proxy_addr=self.address, export_style="individual",
             admin_api_key=self.engine.config.agent.admin_api_key)
-        try:
-            interactions = await workflow.arun_episode(self.engine, {"id": sid})
+        with self.routes.starts.episode(str(task_id)) as agent.opening:
+            async with asyncio.timeout(self.engine.config.setup_timeout) as startup:
+                agent.startup = startup
+                interactions = await workflow.arun_episode(self.engine, {"id": sid})
             if not interactions or agent.outcome is None:
                 raise OSError("Agent returned no trainable AReaL interactions")
             return interactions
-        finally:
-            # A failed upstream export may leave the ended session in memory.
-            # Only our own session may be reclaimed.
-            if agent.session_id is not None:
-                with self.server._lock:
-                    self.server._session_cache.pop(agent.session_id, None)
-                    self.server._session_invalid_tool_errors.pop(agent.session_id, None)
-                    self.server._remove_api_keys_for_session(agent.session_id)
 
     async def interactions(self, invoke, revision, *, max_new_tokens=None):
         """Run a pinned episode on this listener without materializing disk traces."""
@@ -217,6 +218,7 @@ class Proxy:
 def serve_proxy(engine):
     """Run a private proxy on an OS-allocated loopback port on the controller rank."""
     from areal.experimental.openai.proxy import proxy_rollout_server as server
+    from .session_start import SessionStarts
     import uvicorn
 
     if not _owner.acquire(blocking=False):
@@ -231,7 +233,7 @@ def serve_proxy(engine):
             server._server_host, server._server_port = host, port
             server._engine = engine
             server._setup_openai_client()
-            routes = ProxyRoutes(server.app)
+            routes = ProxyRoutes(server.app, starts=SessionStarts(server))
             config = uvicorn.Config(routes, loop="asyncio", lifespan="off", access_log=False,
                                     log_level="warning", proxy_headers=False, timeout_graceful_shutdown=10)
             service = uvicorn.Server(config)

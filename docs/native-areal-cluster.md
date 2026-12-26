@@ -315,6 +315,8 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | `training.logp_error` | `current_groups` 是以当前策略采样并完成一致性核对的训练组数。对每组的响应令牌，先算训练与采样对数概率的绝对差，再取均值和 95 分位数。`max_group_mean` 和 `max_group_p95` 分别取所有训练进程、所有保留更新中这两项的最大值，可能来自不同组。没有当前策略的训练组或有旧账本缺测时省略整项。 |
 | `training.gpu_hours_per_update` | 各次启动的控制器时长乘分配卡数，求和后除以保留的更新数。强制退出时只能计到最后一条日志。 |
 | `training.settled_groups` | 每次派发的结果，分为可训练、全等分、过期、失败和取消。|
+| `sampling_by_policy.policies` | 按采样时的策略版本和权重摘要统计。`informative_fraction` 是有奖励差异的组占已结束组的比例，分母包括失败、过期和取消组。`trained` 只数被保留更新实际使用的组，允许跨版本消费。回滚后无法匹配到保留权重的组单列在 `sampling_by_policy.unattributed_groups`。|
+| `sampling_by_policy.policies[].equal_reward` | 对照完整的同策略回执，分开统计全 1、全 0、其他等分奖励和无法核实的组（`all_one`、`all_zero`、`other_reward`、`unverified`）。这些数值描述采样奖励。判断策略能力请看留出评测。|
 | `training.phases`、`training.loop_share` | 控制器等待采样、训练和发布的时间及占比。|
 | `training.allocated_gpu_hours` | 所有启动占用的 GPU 小时，包括失败的启动。强制终止的启动只计到最后一条记录。|
 

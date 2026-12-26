@@ -188,7 +188,43 @@ def _program_activity(samples):
     ))
 
 
-def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | None]:
+def _policy_sampling(trial: Trial, complete: dict) -> dict:
+    """Measure group filtering at the sampling policy, even for asynchronous updates."""
+    weights = {0: trial.initial_sha256, **{u.revision: u.weight_sha256 for u in trial.updates}}
+    trained = {token for u in trial.updates for token in u.dispatches}
+    revisions = defaultdict(Counter)
+    missing = 0
+    for token, event in trial.settled.items():
+        revision = _natural(event.get("revision"))
+        digest = weights.get(revision)
+        # After a rollback, the same revision number can identify different weights.
+        if not digest or digest != event.get("weight_sha256"):
+            missing += 1
+            continue
+        counts = revisions[revision]
+        counts["settled"] += 1
+        counts["trained"] += token in trained
+        counts[event["reason"] or "informative"] += 1
+        if event["reason"] != "equal_reward":
+            continue
+        rows = complete.get(token)
+        if (not rows or len(rows) != event.get("size")
+                or (rows[0].revision, rows[0].digest) != (revision, digest)
+                or len({s.reward for s in rows}) != 1):
+            counts["unverified"] += 1
+        else:
+            counts[{0: "all_zero", 1: "all_one"}.get(rows[0].reward, "other_reward")] += 1
+    return dict(unattributed_groups=missing, policies=[
+        dict(revision=revision, settled=c["settled"], informative=c["informative"],
+             informative_fraction=_ratio(c["informative"], c["settled"]), trained=c["trained"],
+             failed=c["failed"], stale=c["stale"], cancelled=c["cancelled"],
+             equal_reward=c["equal_reward"], all_zero=c["all_zero"], all_one=c["all_one"],
+             other_reward=c["other_reward"], unverified=c["unverified"])
+        for revision, c in sorted(revisions.items())
+    ])
+
+
+def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | None, dict | None]:
     """Classify samples, then link intact receipts to published learner steps."""
     groups = defaultdict(list)
     counts = dict(complete=0, equal_reward=0, incomplete=0, inconsistent=0, ungrouped_episodes=0)
@@ -212,7 +248,7 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
             counts["equal_reward"] += len({s.reward for s in rows}) == 1
             complete[token] = rows
     if trial is None or not trial.accounting or trial.problems:
-        return counts, None
+        return counts, None, None
 
     # A sampled group can be filtered, queued, expired or superseded during
     # recovery. Start from the updates that survived, never from sample counts.
@@ -238,7 +274,7 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
                 owner[key] += update.work[token][key]
     for agent, rows in published.items():
         agents[agent].update(_program_activity(rows))
-    return counts, dict(by_agent=agents, unattributed_groups=missing)
+    return counts, dict(by_agent=agents, unattributed_groups=missing), _policy_sampling(trial, complete)
 
 
 def _outcomes(samples: list[_Sample]) -> dict:
@@ -314,6 +350,9 @@ def cluster_report(root: Path) -> dict:
     * ``training_mix`` attributes only published groups with matching episode receipts.
       It is None if the trial lacks reliable accounting. Missing or conflicting
       receipts cannot change the total number of trained groups.
+    * ``sampling_by_policy`` counts settled groups by sampling revision and weight
+      digest. Only intact, matching receipts explain an equal reward. The fraction
+      uses all settled groups for that policy, including errors and cancellations.
     * Durations cover the agent process, excluding setup and slot waits. Wall time
       runs from the first start to the last end, including idle gaps, so overlapping
       workers are not summed. Clock skew between hosts affects the overall value.
@@ -351,7 +390,7 @@ def cluster_report(root: Path) -> dict:
     slots = Counter((s.worker, s.slot) for s in samples if s.slot is not None)
     trial = load_trial(root)
     training = summarize_trial(trial)
-    sampled_groups, training_mix = _groups(samples, trial)
+    sampled_groups, training_mix, sampling_by_policy = _groups(samples, trial)
     return {
         "scope": "sampled_episodes",
         "accepted_groups": training.get("trained_groups") if training else None,
@@ -359,6 +398,7 @@ def cluster_report(root: Path) -> dict:
         "training": training,
         "overall": _summary(samples, issues),
         "sampled_groups": sampled_groups,
+        "sampling_by_policy": sampling_by_policy,
         "training_mix": training_mix,
         "workers": workers,
         "by_agent": {name: _outcomes(rows) for name, rows in sorted(agents.items())},

@@ -232,6 +232,37 @@ class TrainingReportTests(unittest.TestCase):
         # Eight settled groups at one second each plus two eight-second updates.
         self.assertAlmostEqual(report["allocated_gpu_hours"], 6 * 24 / 3600, places=5)
         self.assertEqual(report["updates_per_hour"], 300)
+        groups = cluster_report(self.root)["sampling_by_policy"]
+        self.assertEqual(groups["unattributed_groups"], 0)
+        first, second = groups["policies"]
+        # The late group expires. One of the other groups from policy 0
+        # trains in update 2, which also consumes one group from policy 1.
+        self.assertEqual((first["revision"], first["settled"], first["informative"], first["trained"]),
+                         (0, 4, 4, 3))
+        self.assertEqual(second, dict(revision=1, settled=4, informative=1, informative_fraction=.25,
+                                      trained=1, failed=1, stale=1, cancelled=0, equal_reward=1,
+                                      all_zero=0, all_one=0, other_reward=0, unverified=1))
+
+    def test_equal_rewards_require_intact_receipts_for_the_exact_policy(self):
+        t = self.trial
+        t.launch()
+        for reward, receipts, digest in (
+            (0, [0] * 3, "0"), (1, [1] * 3, "0"), (.5, [.5] * 3, "0"),
+            (0, [0, 0], "0"), (1, [1, 1, 0], "0"), (1, [1] * 3, "a"),
+        ):
+            index, _ = t.settle(0, rewards=[reward] * 3)
+            for sample, score in enumerate(receipts):
+                folder = t.worker.path.parent / token(index * 3 + sample)
+                folder.mkdir()
+                (folder / "episode.json").write_text(json.dumps(dict(
+                    agent="ura-codex", reward=score, policy=dict(revision=0, weight_sha256=digest * 64),
+                    dispatch=dict(id=token(index), sample=sample, size=3))))
+        t.settle(0, outcome="cancelled")
+        t.finish()
+        policy, = cluster_report(self.root)["sampling_by_policy"]["policies"]
+        self.assertEqual(policy, dict(revision=0, settled=7, informative=0, informative_fraction=0.,
+                                      trained=0, failed=0, stale=0, cancelled=1, equal_reward=6,
+                                      all_zero=1, all_one=1, other_reward=1, unverified=3))
 
     def test_rank_and_agent_workload_counts_only_published_groups(self):
         t = self.trial
@@ -370,6 +401,7 @@ class TrainingReportTests(unittest.TestCase):
         report = self.report()
         self.assertFalse(report["verified"])
         self.assertEqual(report["problems"], {"behavior_policy_mismatch": 2})
+        self.assertIsNone(cluster_report(self.root)["sampling_by_policy"])
 
     def test_learner_and_controller_must_agree_on_behavior_revision(self):
         t = self.trial
@@ -411,6 +443,10 @@ class TrainingReportTests(unittest.TestCase):
         report = self.report()
         self.assertTrue(report["verified"], report["problems"])
         self.assertEqual((report["updates"], report["revision"], report["superseded_updates"]), (2, 2, 2))
+        groups = cluster_report(self.root)["sampling_by_policy"]
+        self.assertEqual(groups["unattributed_groups"], 2)  # Old revision 2 has different weights.
+        self.assertEqual([(r["revision"], r["settled"], r["trained"]) for r in groups["policies"]],
+                         [(0, 2, 2), (1, 4, 2)])
         self.assertEqual(report["final_sha256"], f"{102:064x}")
         self.assertEqual(report["trained_groups"], 4)
         self.assertEqual([e["status"] for e in report["launches"]], ["running_or_killed", "failed"])
@@ -472,6 +508,7 @@ class TrainingReportTests(unittest.TestCase):
         report = cluster_report(self.root)
         self.assertIsNone(report["updates"])
         self.assertIsNone(report["training_mix"])
+        self.assertIsNone(report["sampling_by_policy"])
         self.assertFalse(report["training"]["verified"])
 
     def test_training_mix_links_published_groups_to_matching_receipts(self):

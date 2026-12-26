@@ -58,6 +58,8 @@ def libero_settings(config, robot):
             or actor.reward_norm or actor.adv_norm or config.gconfig.reward_normalization
             or not actor.recompute_logprob or not actor.use_decoupled_loss):
         raise ValueError("RobotActor needs raw group rewards, token_mean and one decoupled PPO minibatch")
+    if actor.prox_logp_method == "reuse_train_logp" and not actor.disable_dropout:
+        raise ValueError("Reusing training log probabilities requires actor.disable_dropout=true")
     if config.dynamic_bs:
         raise ValueError("Use fixed batches of robot groups so that every update sees the same number of episodes")
     if config.rollout.agent.chat_template_type != "hf":

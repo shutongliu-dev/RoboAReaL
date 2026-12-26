@@ -15,6 +15,9 @@ from unittest.mock import patch
 )
 class CheckpointTests(unittest.TestCase):
     def test_visual_update_and_adapter_export(self):
+        self.assertEqual(self.visual_update("recompute"), self.visual_update("reuse_train_logp"))
+
+    def visual_update(self, method):
         import torch
         import torch.distributed as dist
         from torch.distributed.device_mesh import init_device_mesh
@@ -46,7 +49,8 @@ class CheckpointTests(unittest.TestCase):
                 "gloo", rank=0, world_size=1, init_method=(root / "store").as_uri()
             )
             try:
-                raw, _ = parse_cli_args(["--config", str(configs / "libero-2gpu.yaml")])
+                raw, _ = parse_cli_args(["--config", str(configs / "libero-2gpu.yaml"),
+                                         f"actor.prox_logp_method={method}"])
                 cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
                 robot = load_robot(configs / cfg.train_dataset.path)
                 layers = libero_settings(cfg, robot)["lora_layers"]
@@ -123,13 +127,15 @@ class CheckpointTests(unittest.TestCase):
                         .log_softmax(-1)
                     )
                     expected = direct[ids[:, -1]]
-                (logp,) = actor.compute_logp([group])
-                observed = logp.reshape_as(mask)[:, -2]
-                print("logp", expected.tolist(), observed.tolist(), flush=True)
-                torch.testing.assert_close(
-                    observed.float(), expected, rtol=0.0, atol=0.15
-                )
-                group["prox_logp"] = logp
+                self.assertEqual(cfg.actor.should_compute_prox_logp(), method == "recompute")
+                if cfg.actor.should_compute_prox_logp():
+                    (logp,) = actor.compute_logp([group])
+                    observed = logp.reshape_as(mask)[:, -2]
+                    print("logp", expected.tolist(), observed.tolist(), flush=True)
+                    torch.testing.assert_close(
+                        observed.float(), expected, rtol=0.0, atol=0.15
+                    )
+                    group["prox_logp"] = logp
                 group["logprobs"] = torch.zeros_like(mask, dtype=torch.float32)
                 group["logprobs"][:, -1] = expected
                 data = actor.compute_advantages(
@@ -169,5 +175,6 @@ class CheckpointTests(unittest.TestCase):
                     digest,
                     flush=True,
                 )
+                return digest
             finally:
                 dist.destroy_process_group()

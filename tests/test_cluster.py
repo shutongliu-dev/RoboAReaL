@@ -103,6 +103,12 @@ class NativeTests(unittest.TestCase):
             plan = driver.plan(cfg, robot)
             self.assertEqual((plan["allocated_gpus"], plan["actor_gpus"], plan["rollout_gpus"]), (1, 1, 1))
             self.assertEqual((plan["max_lag"], plan["samples_per_batch"]), (0, 24))
+            self.assertTrue(cfg.actor.should_compute_prox_logp())
+            with patch.object(cfg.actor, "prox_logp_method", "reuse_train_logp"):
+                self.assertFalse(cfg.actor.should_compute_prox_logp())
+                driver.plan(cfg, robot)
+                with patch.object(cfg.actor, "disable_dropout", False), self.assertRaisesRegex(ValueError, "dropout"):
+                    driver.plan(cfg, robot)
             from roboareal.trainer.sglang import configure_server
 
             configure_server(cfg)

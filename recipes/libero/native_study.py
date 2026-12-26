@@ -298,6 +298,7 @@ def status_snapshot(root):
     plan = load_study(root)
     rows = progress(root, plan, details=True)
     return dict(training_seed=plan["training_seed"], gpus=len(plan["gpus"]),
+                prox_logp_method=plan.get("prox_logp_method"),
                 source_sha256=plan["source_sha256"], stages=rows,
                 stages_complete=all(row["state"] == "complete" for row in rows),
                 comparison_saved=(root / "comparison.json").is_file())
@@ -331,6 +332,9 @@ def report(root):
     result = json.loads(json.dumps(dict(
         study=dict(training_seed=plan["training_seed"], gpus=[gpu["name"] for gpu in plan["gpus"]],
                    order=[trials[arm].name for arm in ARMS], discarded_attempts=unused), **result), allow_nan=False))
+    # Older immutable reports predate this setting and must remain reproducible.
+    if "prox_logp_method" in plan:
+        result["study"]["prox_logp_method"] = plan["prox_logp_method"]
     path = root / "comparison.json"
     if not path.exists():
         store_json(path, result, immutable=True)
@@ -386,7 +390,8 @@ def foreground(command, env, name, locks=()):
 class Study:
     """The explicit choices of one study and the commands that carry it out."""
 
-    def __init__(self, root, gpus, *, eval_python=None, training_seed=812, sampling_seed=731, target_hits=42, port=29992):
+    def __init__(self, root, gpus, *, eval_python=None, training_seed=812, sampling_seed=731,
+                 target_hits=42, port=29992, reuse_train_logp=False):
         self.root = Path(root).resolve()
         self.indices = devices.select(gpus, os.environ.get("CUDA_VISIBLE_DEVICES"))
         if len(gpus) not in PROFILES:
@@ -400,6 +405,7 @@ class Study:
         if missing := [name for name in ("MODEL", "LIBERO_DATA", "LIBERO_PYTHON") if not os.environ.get(name)]:
             raise StudyError(f"Set {', '.join(missing)}")
         self.eval_python = eval_python or sys.executable
+        self.prox_logp_method = "reuse_train_logp" if reuse_train_logp else "recompute"
         self.seed, self.sampling, self.target, self.port = training_seed, schedule(sampling_seed), target_hits, port
         self.config = f"configs/cluster/libero-{len(gpus)}gpu.yaml"
         self.launched = False
@@ -423,7 +429,8 @@ class Study:
         stage = STAGES[kind]
         recover = ["recover.mode=on", "+recover.freq_steps=1"] if stage.resumable else []
         return [sys.executable, *CLI, "cluster", "--config", str(ROOT / self.config), f"trial_name={trial}",
-                f"seed={self.seed}", f"+total_train_steps={stage.updates}", f"train_dataset.path={stage.robot}", *recover]
+                f"seed={self.seed}", f"+total_train_steps={stage.updates}", f"train_dataset.path={stage.robot}",
+                f"actor.prox_logp_method={self.prox_logp_method}", *recover]
 
     def evaluate_command(self, kind, trial):
         stage, gpu = STAGES[kind], self.indices[0]
@@ -508,6 +515,7 @@ class Study:
             raise StudyError("The two arms resolve to different experiments")
         plan = dict(
             schema=SCHEMA, gpus=[gpu.identity() for gpu in gpus], training_seed=self.seed, sampling=self.sampling,
+            prox_logp_method=self.prox_logp_method,
             target_hits=self.target, source_sha256=source_digest(), config=self.config,
             files={name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files},
             # Locations can be private, so only their identity is kept.
@@ -646,6 +654,8 @@ def main(argv=None):
     parser.add_argument("--training-seed", type=int, default=812)
     parser.add_argument("--sampling-seed", type=int, default=731)
     parser.add_argument("--target-hits", type=int, default=42, help="Held-out successes for the time-to-target ratio")
+    parser.add_argument("--reuse-train-logp", action="store_true",
+                        help="Use AReaL's training forward for proximal log probabilities in all three training stages")
     parser.add_argument("--new-attempt", choices=ARMS, action="append", default=[],
                         help="Keep an unusable attempt and train that arm again from update zero")
     mode = parser.add_mutually_exclusive_group()
@@ -655,6 +665,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if bool(args.gpus) == (args.report or args.status):
         parser.error("Specify --gpus, except with --report or --status")
+    if args.reuse_train_logp and (args.status or args.report):
+        parser.error("--reuse-train-logp is for preflight and training only")
     if args.new_attempt and not args.run:
         parser.error("--new-attempt requires --run")
     try:
@@ -664,7 +676,8 @@ def main(argv=None):
             result = report(args.output.resolve())
         else:
             study = Study(args.output, args.gpus, eval_python=args.eval_python, training_seed=args.training_seed,
-                          sampling_seed=args.sampling_seed, target_hits=args.target_hits, port=args.eval_port)
+                          sampling_seed=args.sampling_seed, target_hits=args.target_hits, port=args.eval_port,
+                          reuse_train_logp=args.reuse_train_logp)
             result = study.run(args.new_attempt) if args.run else study.preview()
     except Interrupted as error:
         parser.exit(error.status, f"{error}\n")

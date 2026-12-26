@@ -95,6 +95,8 @@ actor:
   adv_norm: null
   recompute_logprob: true
   use_decoupled_loss: true
+  # AReaL can reuse the training forward when using one PPO minibatch.
+  prox_logp_method: recompute
   rejection_sampling:
     metric: ratio
     action: clamp

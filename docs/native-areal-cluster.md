@@ -111,6 +111,21 @@ python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report
 
 `--gpus` 接受 1、2、4 或 6 个 `nvidia-smi` 编号，并据此选择上表的配置。例如分配到一张卡且编号为 1 时用 `--gpus 1`。作业已有 `CUDA_VISIBLE_DEVICES` 时只能从中选取。计划列出预算、六条实际命令和阻碍启动的问题。有问题时返回非零状态。
 
+#### 复用训练前向的对数概率
+
+默认使用 AReaL 的 `recompute`，在更新前单独执行一次前向。可在新实验中加 `--reuse-train-logp`，让 AReaL 使用同一次训练前向计算的对数概率并分离梯度。冒烟、Reference 和 Integrated 会统一设置 `actor.prox_logp_method=reuse_train_logp`。恢复时必须保留原来的选项。
+
+```bash
+python -m recipes.libero.native_study runs/pair-reuse --gpus 1 --reuse-train-logp
+python -m recipes.libero.native_study runs/pair-reuse --gpus 1 --reuse-train-logp --run
+```
+
+此选项要求关闭 dropout，每批只做一次 PPO 优化。行为概率始终来自生成时的策略。对于当前版本的样本，[一致性检查](../roboareal/trainer/logprob_parity.py)逐组比较训练和采样的响应令牌对数概率，要求绝对差的均值不超过 0.15、95 分位数不超过 0.50。允许滞后的样本仍检查覆盖范围和有限性。任意训练进程拒绝该批次时，所有进程都在优化器更新前停止。FSDP 为同步通信添加的空计算不参与核对。
+
+两种模式的 [CPU 测试](#用-cpu-验证数值和策略发布)得到相同的更新。`timeperf/recompute_logp` 只记录单独前向的开销。要判断吞吐收益，需在相同设备和预算下比较完整作业的有效更新数与耗时。
+
+#### 推理环境检查
+
 [推理环境检查](../recipes/libero/native_runtime.py) 在隐藏 GPU 的子进程中解析 AReaL 生成的 SGLang 参数，加载内核、HTTP 服务、Qwen3.5 和 OpenAI 代理，核对调度器与 CUTLASS 的延迟调用，并用 `nvcc` 编译一个 C++20 对象文件。通过预检后仍需在 GPU 上验证加载、生成、训练和评测。直接从源码导入且没有安装元数据的 AReaL 使用 Python 源码摘要。
 
 Qwen3.5 的注意力门控和查询共用一个投影。SGLang 0.5.10.post1 默认按普通 QKV 分配 LoRA 缓冲区。原生入口为使用 Qwen3.5 LoRA 的 rollout worker 设置 `SGLANG_EXTERNAL_MODEL_PACKAGE=roboareal.inference.sglang_models`，通过 [SGLang 模型钩子](../roboareal/inference/sglang_models/qwen3_5.py) 提供 QKV 的完整宽度。其他投影仍由上游计算。预检会在 `meta` 设备上构造 Transformers 注意力层，核对实际注册类的 QKV 和输出投影尺寸。若已有其他模型注册包，启动前会报告冲突。无需修改权重或替换安装目录里的库文件。
@@ -303,5 +318,5 @@ ROBOAREAL_TEST_CPU_MODEL=1 python -m unittest -v test_native_checkpoint_cpu
 ```
 
 - [视觉位置](../tests/test_native_visual.py) 用小型 Qwen3.5 比较 AReaL 打包后的响应 logits 和原始多模态前向。每个微批只有一次完整调用。对带图像的 Qwen3.5 请求，让模型按图像网格和模态标记计算三维位置。沿用线性文本位置会改变结果。
-- [分片更新](../tests/test_native_update.py) 用两个 Gloo 进程、真实 FSDP2 和小型策略做两次 PPO 更新。各进程的调用数、令牌数不同，每步都用独立的逐局损失核对完整参数。
-- [完整权重](../tests/test_native_checkpoint_cpu.py) 用同一张合成图像和三个单令牌回答，核对行为对数概率、优势计算、一次 LoRA 更新、梯度和策略归档摘要。单进程使用 CPU AdamW，绕过 GPU 初始化。这个检查不涉及在线采样、学习曲线或吞吐测量。
+- [分片更新](../tests/test_native_update.py) 用两个 Gloo 进程、真实 FSDP2 和小型策略做两次 PPO 更新。各进程的调用数、令牌数不同，每步都用独立的逐局损失核对完整参数。单独重算和复用前向得到逐元素相同的权重。测试还向一个进程注入错误行为概率，核对两边的权重均未改变。
+- [完整权重](../tests/test_native_checkpoint_cpu.py) 用同一张合成图像和三个单令牌回答，核对行为对数概率、优势计算、一次 LoRA 更新、梯度和策略归档摘要。单进程使用 CPU AdamW，绕过 GPU 初始化。两种模式独立加载 Qwen3.5-4B，导出的 LoRA 摘要必须完全相同。这个检查不涉及在线采样、学习曲线或吞吐测量。

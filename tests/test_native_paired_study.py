@@ -134,6 +134,7 @@ class PairedStudyTests(StudyCase):
         self.assertEqual((self.names(), self.root.exists(), list(self.locks.iterdir()) != []), ([], False, True))
 
     def test_invalid_choices_are_refused(self):
+        self.main("--reuse-train-logp", "--status", gpus=None, status=2)
         self.main("--status", status=2)
         self.main("--status", "--report", gpus=None, status=2)
         self.main("--status", gpus=None, status=1)
@@ -169,6 +170,7 @@ class PairedStudyTests(StudyCase):
         self.assertEqual((result["withheld"], result["updates_per_hour_ratio"]), ([], 1))
         self.assertEqual(result["held_out"]["reference"]["first_target"]["step"], 2)
         self.assertEqual(result["study"]["discarded_attempts"], [])
+        self.assertEqual(result["study"]["prox_logp_method"], "recompute")
         self.assertNotIn(str(self.tmp), json.dumps(result))
 
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
@@ -179,6 +181,7 @@ class PairedStudyTests(StudyCase):
             self.assertTrue(status["stages_complete"])
             self.assertTrue(status["comparison_saved"])
             self.assertEqual(status["gpus"], 6)
+            self.assertEqual(status["prox_logp_method"], "recompute")
             self.assertEqual([r["state"] for r in status["stages"]], ["complete"] * 6)
             self.assertEqual([r["valid_cases"] for r in status["stages"] if "valid_cases" in r], [4, 48, 48])
             self.assertNotIn(str(self.tmp), json.dumps(status))
@@ -188,6 +191,8 @@ class PairedStudyTests(StudyCase):
 
         self.main("--run", "--training-seed", "813", status=1)
         self.assertIn("Changed: training_seed", self.error)
+        self.main("--run", "--reuse-train-logp", status=1)
+        self.assertIn("Changed: prox_logp_method", self.error)
         self.main("--run", "--new-attempt", "reference", status=1)
         self.assertIn("Only an unusable attempt", self.error)
         self.smi(host="b")
@@ -201,6 +206,15 @@ class PairedStudyTests(StudyCase):
         case.write_text(json.dumps(dict(json.loads(case.read_text()), success=False)))
         self.main("--report", gpus=None, status=1)
         self.assertIn("evaluate integrated-1 is unusable", self.error)
+
+    def test_reuse_train_logp_is_fixed_for_both_arms_and_the_smoke_run(self):
+        plan = self.main("--reuse-train-logp")
+        self.assertEqual(plan["plan"]["prox_logp_method"], "reuse_train_logp")
+        self.assertEqual(
+            ["actor.prox_logp_method=reuse_train_logp" in cmd for cmd in plan["commands"]],
+            [True, False, True, True, False, False],
+        )
+        self.assertFalse(self.root.exists())
 
     def test_every_failure_stops_and_the_same_command_continues(self):
         self.script(cluster__smoke_1="crash")

@@ -24,6 +24,7 @@ from roboareal.rollout.groups import reject_ready_group
 from roboareal.rollout.ledger import Ledger
 from roboareal.rollout.policies import archive_policy
 from roboareal.trajectory import group_advantages
+from .logprob_parity import TrainingLogprobs, check_logprobs
 from .partition import order_modalities
 from .response_logits import ResponseLogits
 from .sglang import verify_replicas
@@ -74,10 +75,7 @@ def _local_advantages(data, version, max_lag):
         if item.get("prox_logp") is not None:
             prox = item["prox_logp"].to(logp.device).reshape_as(logp)
             delta = (prox - logp)[mask.bool()].abs().float()
-            if not torch.isfinite(delta).all():
-                raise ValueError("Non-finite proximal log probabilities")
-            if int(versions.item()) == version and (delta.mean() > .15 or delta.quantile(.95) > .50):
-                raise ValueError("Current policy failed rollout log-probability parity")
+            check_logprobs(delta, current=int(versions.item()) == version)
         batches.append(dict(item, input_token_loss_mask=raw, loss_mask=mask, logprobs=logp,
                             rewards=rewards, advantages=mask * per_row[:, None],
                             tot_rewards=mask * rewards[:, None], kl_rewards=torch.zeros_like(mask)))
@@ -204,6 +202,7 @@ class _LoRARecoveryState(DCPState):
 
 class RobotActor(ResponseLogits, FSDPPPOActor):
     response_logits = True
+    _training_logprobs = None
     ledger = receipt = trial = None
 
     @property
@@ -309,7 +308,23 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
             self.trial = Path(ledger).parents[1]
         return batches
 
+    def ppo_update(self, data):
+        if self.config.prox_logp_method != "reuse_train_logp":
+            return super().ppo_update(data)
+        audit = self._training_logprobs = TrainingLogprobs()
+        try:
+            return super().ppo_update(audit.label(data, self.get_version()))
+        finally:
+            self._training_logprobs = None
+
+    def train_batch(self, input_, loss_fn, loss_weight_fn):
+        if self._training_logprobs is not None:
+            loss_fn = self._training_logprobs.wrap(loss_fn)
+        return super().train_batch(input_, loss_fn, loss_weight_fn)
+
     def optimizer_step(self):
+        if self._training_logprobs is not None:
+            self._training_logprobs.verify(self.cpu_group)
         stats = super().optimizer_step()
         receipt, self.receipt = self.receipt, None
         if receipt is None:

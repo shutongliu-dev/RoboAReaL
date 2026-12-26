@@ -74,6 +74,21 @@ class ClusterReportTests(unittest.TestCase):
         self.assertEqual((report["scope"], report["accepted_groups"], report["updates"]),
                          ("sampled_episodes", None, None))
 
+    def test_invalid_programs_and_zero_physics_steps_are_independent_of_reward(self):
+        for i, (errors, steps) in enumerate([(192, 0), (4, 0), (3, 17), (0, 0), (0, 5),
+                                             (True, 0), (-1, 0), (3, None), (None, 3), (2, False)]):
+            self.write(A, i, receipt(metrics=dict(invalid=errors, physics_steps=steps),
+                                     timing=None if i == 1 else timing(0, 3, 3)))
+        self.write(B, 1, receipt(agent="older", metrics=dict(invalid=1)))
+        report = self.report()
+        expected = dict(reported_episodes=5, physics_steps=22, invalid_programs=199, episodes_with_invalid=3,
+                        max_invalid_per_episode=192, zero_step_episodes=3,
+                        invalid_without_steps=dict(episodes=2, invalid_programs=196, timed_episodes=1, total_s=3.0))
+        self.assertEqual(report["overall"]["program_activity"], expected)
+        self.assertEqual(report["by_agent"]["planner"]["program_activity"], expected)
+        self.assertNotIn("program_activity", report["by_agent"]["older"])
+        self.assertEqual(report["overall"]["mean_reward"], 1)
+
     def test_tool_tails_exclude_missing_measurements_but_count_empty_episodes(self):
         for index, calls in enumerate([0, 1, 1, 1, 54]):
             self.write(A, index, receipt(tool_calls=["private-tool"] * calls))

@@ -276,8 +276,11 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | `overall.terminal_tail`、`by_agent.<agent>.terminal_tail` | 从终止动作到 Agent 进程退出的累计秒数及其占有终止时间记录的局总时长的比例。并发进程的时间可重叠，不能直接换算为节省的墙钟时间。|
 | `overall.truncated_outcomes`、`by_agent.<agent>.truncated_outcomes` | 将达到轮数上限的 `truncated` 局按仿真结果分成成功、未成功和结果未知三类。Qwen Code 可能在机械臂完成动作后继续对话直至触顶。成功局照常计入成功率，未知结果不按奖励值推算。运行异常另计。留出评测可用 `roboareal compare <面板目录>` 查看各检查点和各 Agent 的同一统计。|
 | `by_agent.<agent>.ura_stops` | 分别统计仿真终止、Agent 主动结束和达到回合上限。只有记录了停止原因的 URA 局会计入。|
+| `program_activity` | 在 `overall`、各 worker、`by_agent.<agent>` 和 `training_mix.by_agent.<agent>` 下查看。只计同时报告无效程序数和决策后物理步数的局。最后一项仅包含实际发布更新所用的组。|
 | `workers` | 查看本机渲染卡编号、p50 和 p95、槽位与图像复用、动作缓存命中。不同主机可以有相同卡号。|
 | `imbalance` | 各 worker 局数和忙碌时长的最大值与均值之比。值为 1 表示均衡。|
+
+**排查采样长尾时，先看动作有没有执行。** URA 的轮数上限按 SDK 计数，一轮可发出多次模型请求和工具调用。`invalid_programs` 统计解析器拒绝的动作程序，例如漏写括号的 `lift`。`invalid_without_steps` 只计至少有一次拒绝且重置后物理步数为零的局，另列有计时的局数和累计进程时长。已经执行过动作的局和只观察就结束的局都不会进入这一项。累计时长可能重叠。进程正常退出且仿真结果有效的局仍按原始任务结果打分。
 
 缺少 `episode.json` 的目录可能正在运行，也可能已失败。旧记录缺少派发标识时计入 `ungrouped_episodes`。没有训练记录的旧实验中，`updates` 和 `accepted_groups` 为 `null`。
 

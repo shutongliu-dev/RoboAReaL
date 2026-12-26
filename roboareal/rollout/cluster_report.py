@@ -41,6 +41,8 @@ class _Sample:
     transport_closed: bool
     rejected_tool_calls: int | None
     tool_calls: int | None
+    invalid_programs: int | None
+    physics_steps: int | None
     reused: bool | None
     success: bool | None
     truncated: bool
@@ -129,6 +131,8 @@ def _load(path: Path, worker: str) -> _Sample | None:
         transport_closed=metrics.get("ura_transport_closed") is True,
         rejected_tool_calls=_natural(metrics.get("ura_rejected_tool_calls")),
         tool_calls=len(row["tool_calls"]) if isinstance(row.get("tool_calls"), list) else None,
+        invalid_programs=_natural(metrics.get("invalid")),
+        physics_steps=_natural(metrics.get("physics_steps")),
         reused=reused if type(reused) is bool else None,
         success=success if type(success) is bool else None,
         truncated=metrics.get("truncated") is True,
@@ -167,6 +171,23 @@ def _durations(samples: list[_Sample]) -> list[float]:
     return [(s.span[1] - s.span[0]) / 1e9 for s in samples if s.span]
 
 
+def _program_activity(samples):
+    """Distinguish invalid policy actions from process errors and reset work."""
+    measured = [s for s in samples if s.invalid_programs is not None and s.physics_steps is not None]
+    if not measured:
+        return {}
+    invalid = [s.invalid_programs for s in measured]
+    stalled = [s for s in measured if s.physics_steps == 0 and s.invalid_programs]
+    durations = _durations(stalled)
+    return dict(program_activity=dict(
+        reported_episodes=len(measured), physics_steps=sum(s.physics_steps for s in measured),
+        invalid_programs=sum(invalid), episodes_with_invalid=sum(n > 0 for n in invalid),
+        max_invalid_per_episode=max(invalid), zero_step_episodes=sum(s.physics_steps == 0 for s in measured),
+        invalid_without_steps=dict(episodes=len(stalled), invalid_programs=sum(s.invalid_programs for s in stalled),
+                                   timed_episodes=len(durations), total_s=round(sum(durations), 6) if durations else None),
+    ))
+
+
 def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | None]:
     """Classify samples, then link intact receipts to published learner steps."""
     groups = defaultdict(list)
@@ -198,6 +219,7 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
     measured = bool(trial.updates) and all(update.work for update in trial.updates)
     agents = {name: dict(groups=0, episodes=0, **dict.fromkeys(WORK_FIELDS if measured else (), 0))
               for name in sorted({s.agent for s in samples})}
+    published = defaultdict(list)
     missing = 0
     for update in trial.updates:
         for token in update.dispatches:
@@ -209,11 +231,14 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
                 missing += 1
                 continue
             owner = agents[rows[0].agent]
+            published[rows[0].agent].extend(rows)
             owner["groups"] += 1
             owner["episodes"] += len(rows)
             if measured:
                 for key in WORK_FIELDS:
                     owner[key] += update.work[token][key]
+    for agent, rows in published.items():
+        agents[agent].update(_program_activity(rows))
     return counts, dict(by_agent=agents, unattributed_groups=missing)
 
 
@@ -246,6 +271,7 @@ def _outcomes(samples: list[_Sample]) -> dict:
         },
         "truncated": sum(s.truncated for s in samples),
         "truncated_outcomes": truncated_outcomes(s.success for s in samples if s.truncated),
+        **_program_activity(samples),
         "duration_s": {
             f"p{p}": round(seconds[math.ceil(len(seconds) * p / 100) - 1], 6) if seconds else None
             for p in (50, 95)

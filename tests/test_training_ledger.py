@@ -460,11 +460,11 @@ class TrainingReportTests(unittest.TestCase):
         t.settle(1, rewards=(1, 1, 1))  # sampled, never trained
         t.finish()
 
-        def write(group_id, sample, agent, revision=0, digest="0"):
+        def write(group_id, sample, agent, revision=0, digest="0", metrics=None):
             path = t.worker.path.parent / token(group_id * 3 + sample)
             path.mkdir(exist_ok=True)
             (path / "episode.json").write_text(json.dumps(dict(
-                agent=agent, reward=int(group_id == 3 or sample > 0),
+                agent=agent, reward=int(group_id == 3 or sample > 0), metrics=metrics,
                 dispatch=dict(id=token(group_id), sample=sample, size=3),
                 policy=dict(revision=revision, weight_sha256=digest * 64))))
 
@@ -487,6 +487,17 @@ class TrainingReportTests(unittest.TestCase):
         self.assertEqual(mix["unattributed_groups"], 0)
         self.assertEqual(mix["by_agent"]["qwen-code"], dict(groups=2, episodes=6))
         self.assertNotIn(token(1), json.dumps(mix))
+
+        # One invalid program loop belongs to a published group. The longer
+        # loop is in an equal-reward group and appears only in sampled totals.
+        write(1, 0, "qwen-code", metrics=dict(invalid=7, physics_steps=0))
+        write(3, 0, "ura-codex", revision=1, digest="1", metrics=dict(invalid=11, physics_steps=0))
+        report = cluster_report(self.root)
+        self.assertEqual(report["overall"]["program_activity"]["invalid_programs"], 18)
+        trained = report["training_mix"]["by_agent"]
+        self.assertNotIn("program_activity", trained["ura-codex"])
+        self.assertEqual(trained["qwen-code"]["program_activity"]["invalid_without_steps"],
+                         dict(episodes=1, invalid_programs=7, timed_episodes=0, total_s=None))
 
     def test_cluster_report_command(self):
         self.trial.launch()

@@ -133,6 +133,17 @@ class PairedStudyTests(StudyCase):
         self.main("--run", status=1)
         self.assertEqual((self.names(), self.root.exists(), list(self.locks.iterdir()) != []), ([], False, True))
 
+    def test_external_input_drift_blocks_a_stage_on_the_same_host(self):
+        study = native_study.Study(self.root, [0])
+        with fakes.boundaries(self.locks):
+            gpus = devices.inspect([0])
+            plan, blockers = study.describe(gpus, ())
+            self.assertEqual(blockers, [])
+            with patch.object(native_study, "fingerprint_inputs", return_value=({"demonstrations": "b" * 64}, [])):
+                with self.assertRaisesRegex(native_study.StudyError, "external_inputs.demonstrations"):
+                    study._verify(plan, gpus)
+            self.assertFalse(self.root.exists())
+
     def test_invalid_choices_are_refused(self):
         self.main("--reuse-train-logp", "--status", gpus=None, status=2)
         self.main("--status", status=2)
@@ -171,6 +182,7 @@ class PairedStudyTests(StudyCase):
         self.assertEqual(result["held_out"]["reference"]["first_target"]["step"], 2)
         self.assertEqual(result["study"]["discarded_attempts"], [])
         self.assertEqual(result["study"]["prox_logp_method"], "recompute")
+        self.assertEqual(result["study"]["external_inputs"], {"demonstrations": "a" * 64})
         self.assertNotIn(str(self.tmp), json.dumps(result))
 
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}

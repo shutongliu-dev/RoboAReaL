@@ -153,6 +153,8 @@ Qwen3.5 的注意力门控和查询共用一个投影。SGLang 0.5.10.post1 默�
 
 实验目录中的 `study.json` 固定全部设置，`comparison.json` 是最终报告。报告的 `withheld` 非空时返回非零状态。两组各训练 32 次更新，按相同的 68 个用例评测第 0、12、24、32 步。冒烟评测只用第 16 号演示检查评测环境，分数不参与比较。
 
+配对实验在各阶段启动前复核 [外部输入](../recipes/libero/native_inputs.py)。`study.json` 的 `external_inputs` 和最终报告的 `study.external_inputs` 记录用于该任务的 HDF5、Qwen Code 入口与同目录的 JS 模块和分块、URA 和 OpenAI Codex SDK 源码、LIBERO、robosuite 和 MuJoCo 的 Python 源码摘要。有配套 Codex CLI 时也核对可执行文件，显式指定 `QWEN_CLI` 时核对 Node.js。摘要由 Agent 和仿真实际使用的解释器协助生成，不保存外部文件内容。若在相同路径下替换文件，下次检查会列出变化项并阻止继续。此检查不涵盖所有动态库、场景资源或运行中瞬时更改。离线 `--status`、`--report` 只读取留档，不要求这些环境仍可用。
+
 实验有以下限制。
 
 - 实验期间不要更新这份代码。命令在每个阶段前检查源码，训练中途的改动要到阶段结束后才能发现。

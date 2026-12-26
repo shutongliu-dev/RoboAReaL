@@ -38,6 +38,7 @@ from roboareal.states import digest
 
 from . import devices
 from .execution_study import job_templates
+from .native_inputs import fingerprint_inputs
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ("-m", "roboareal.cli")
@@ -333,8 +334,9 @@ def report(root):
         study=dict(training_seed=plan["training_seed"], gpus=[gpu["name"] for gpu in plan["gpus"]],
                    order=[trials[arm].name for arm in ARMS], discarded_attempts=unused), **result), allow_nan=False))
     # Older immutable reports predate this setting and must remain reproducible.
-    if "prox_logp_method" in plan:
-        result["study"]["prox_logp_method"] = plan["prox_logp_method"]
+    for key in ("prox_logp_method", "external_inputs"):
+        if key in plan:
+            result["study"][key] = plan[key]
     path = root / "comparison.json"
     if not path.exists():
         store_json(path, result, immutable=True)
@@ -499,6 +501,8 @@ class Study:
         env = self.environment([])
         training, blockers = self._probe("python3", _TRAINING, "training")
         serving, problems = self._probe(self.eval_python, _SERVING, "evaluation")
+        assets, missing = fingerprint_inputs(env)
+        problems.extend(missing)
         files = [self.config, *(f"configs/cluster/{name}" for name in (
             "libero.yaml", "libero-robot.json", "libero-reference.json")),
             "configs/libero-transfer.json", "configs/libero-execution.json"]
@@ -520,6 +524,7 @@ class Study:
             files={name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files},
             # Locations can be private, so only their identity is kept.
             inputs={name: digest(env[name]) if name in env else None for name in _INPUTS},
+            external_inputs=assets,
             packages=dict(training=training, evaluation=serving), stages=stages)
         return json.loads(json.dumps(plan)), blockers + problems
 

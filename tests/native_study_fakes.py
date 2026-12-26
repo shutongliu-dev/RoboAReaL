@@ -230,7 +230,8 @@ def boundaries(locks):
 
     stages = {name: stage if name == "smoke" else replace(stage, updates=6, steps=(0, 2, 4, 6), seeds=tuple(range(16, 22)))
               for name, stage in native_study.STAGES.items()}
-    with (patch.object(native_study, "CLI", (__file__,)), patch.object(native_study, "_TRAINING", ("json",)),
+    with (patch.object(native_study, "fingerprint_inputs", return_value=({"demonstrations": "a" * 64}, [])),
+          patch.object(native_study, "CLI", (__file__,)), patch.object(native_study, "_TRAINING", ("json",)),
           patch.object(native_study, "_SERVING", ("json",)), patch.object(native_study, "SETTLE_S", 0),
           patch.object(native_study, "STAGES", stages), patch.object(devices, "LOCKS", Path(locks))):
         yield native_study

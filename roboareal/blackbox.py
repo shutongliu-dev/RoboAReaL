@@ -73,9 +73,24 @@ def launch_context(*, session_id, gateway_url, model_url, model_name,
     }
 
 
+def _wait_for_agent(process, timeout, cancel):
+    if cancel is None:
+        return process.wait(timeout=timeout)
+    deadline = time.monotonic() + timeout
+    while not cancel.is_set():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        try:
+            return process.wait(timeout=min(.25, remaining))
+        except subprocess.TimeoutExpired:
+            pass
+    raise InterruptedError("Rollout proxy stopped during an agent episode")
+
+
 def run_external_agent(spec: AgentLaunchSpec, *, gateway_url, model_url, model_name,
                        session_id, output_dir, task=None, reward_url=None,
-                       capabilities=None, extra_env=None):
+                       capabilities=None, extra_env=None, cancel=None):
     """Spawn an external agent as a black-box subprocess.
 
     The process receives both explicit ROBOAREAL_* variables and standard
@@ -119,12 +134,13 @@ def run_external_agent(spec: AgentLaunchSpec, *, gateway_url, model_url, model_n
     timed_out = False
     exit_code = None
     with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open("w", encoding="utf-8") as stderr:
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("Rollout proxy stopped before agent launch")
         process = subprocess.Popen(guarded_command(spec.command), cwd=spec.cwd, env=env, stdout=stdout, stderr=stderr,
                                    start_new_session=True)
         try:
-            exit_code = process.wait(timeout=spec.timeout_s)
-        except subprocess.TimeoutExpired:
-            timed_out = True
+            exit_code = _wait_for_agent(process, spec.timeout_s, cancel)
+        except (subprocess.TimeoutExpired, InterruptedError) as error:
             def stop(force=False):
                 try:
                     if os.name == "posix":
@@ -141,6 +157,9 @@ def run_external_agent(spec: AgentLaunchSpec, *, gateway_url, model_url, model_n
             except subprocess.TimeoutExpired:
                 stop(True)
                 process.wait()
+            if isinstance(error, InterruptedError):
+                raise
+            timed_out = True
             exit_code = process.returncode
     ended = time.time_ns()
     return AgentRun(spec.name, session_id, list(spec.command), exit_code, timed_out,

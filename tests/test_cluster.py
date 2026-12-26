@@ -385,7 +385,7 @@ class NativeTests(unittest.TestCase):
         from areal.engine.sglang_remote import SGLangBackend
         from areal.infra import workflow_context
         from areal.infra.remote_inf_engine import RemoteInfEngine
-        from roboareal.inference.areal_proxy import serve_proxy
+        from roboareal.inference.areal_proxy import ProxyRoutes, serve_proxy
 
         class Source:
             logger = logging.getLogger(__name__)
@@ -513,11 +513,15 @@ with urllib.request.urlopen(req, timeout=30) as second:
                 proxy_addr=proxy.address, group_size=3, drop_incomplete_group=True, reward_normalization=True)
             return await wf.arun_episode(engine, {"robot_group": 0})
 
-        # Reuse the test listener with the unmodified upstream session-key routes.
-        with tempfile.TemporaryDirectory() as root, patch(
-            "roboareal.inference.areal_proxy.ProxyRoutes", lambda app: app
+        # Exercise the upstream session-key routes but keep the real proxy lifecycle.
+        async def upstream(routes, scope, receive, send):
+            return await routes.app(scope, receive, send)
+
+        with tempfile.TemporaryDirectory() as root, patch.object(
+            ProxyRoutes, "__call__", upstream
         ), serve_proxy(engine) as proxy:
             try:
+                self.assertFalse(proxy.routes.closing.is_set())
                 records = asyncio.run_coroutine_threadsafe(collect(), proxy.loop).result(timeout=90)
                 self.assertEqual(engine.requests, [(1, "libero-v3")] * 3)
                 self.assertEqual(sorted(r.rollout_index for r in records.values()), [0, 1, 2])
@@ -529,3 +533,4 @@ with urllib.request.urlopen(req, timeout=30) as second:
                 self.assertEqual(sorted(scores), [0., 1., 2.])
             finally:
                 cleanup()
+        self.assertTrue(proxy.routes.closing.is_set())

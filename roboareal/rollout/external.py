@@ -237,7 +237,7 @@ class ExternalRollouts:
             profile["reset_cache"] = self.reset_cache.stats()
         store_json(self.args.output / "resource-profile.json", profile)
 
-    def _run(self, episode, endpoints):
+    def _run(self, episode, endpoints, *, cancel=None):
         spec = self.adapter.agent(episode, endpoints)
         spec.timeout_s = min(spec.timeout_s, self.args.episode_timeout)
         if spec.timeout_s <= 0:
@@ -257,6 +257,7 @@ class ExternalRollouts:
             task=episode.task,
             output_dir=episode.directory / "agent",
             capabilities=negotiated.to_dict(),
+            cancel=cancel,
             extra_env={
                 "OPENAI_API_KEY": endpoints.client_key,
                 "ANTHROPIC_API_KEY": endpoints.client_key,
@@ -295,9 +296,9 @@ class ExternalRollouts:
         if self.transition_cache:
             gateway.environments.share_transitions(episode.environment_id, self.transition_cache)
 
-    def _run_and_score(self, episode, endpoints):
+    def _run_and_score(self, episode, endpoints, *, cancel=None):
         gateway, sid = episode.gateway, episode.session_id
-        process, level = self._run(episode, endpoints)
+        process, level = self._run(episode, endpoints, cancel=cancel)
         episode.finish()
         events = gateway.trajectory(sid)["events"]
         tools = [e for e in events if e["kind"] == "tool.call"]
@@ -344,14 +345,14 @@ class ExternalRollouts:
             slot.uses += 1
 
     def run_proxy_episode(self, group, model_url, model_name, client_key, *, binding=None, timing=None,
-                          dispatch=None):
+                          dispatch=None, cancel=None):
         """AReaL owns sampling, session credentials, interactions and reward export."""
         task = deepcopy(self.adapter.task(group))
         self.slots.request(1, more=False)
         with self._episode(task, binding, self.args.output) as (episode, slot, server, key, _, _):
             with server as (_, url):
                 endpoints = Endpoints(model_url, model_name, url, client_key, key)
-                result = self._run_and_score(episode, endpoints)
+                result = self._run_and_score(episode, endpoints, cancel=cancel)
             reward = float(result["reward"])
             span = dict(start_ns=result["process"].started_ns, end_ns=result["process"].ended_ns,
                         terminal_ns=episode.terminal_ns)

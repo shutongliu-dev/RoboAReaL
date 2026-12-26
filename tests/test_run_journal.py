@@ -161,6 +161,34 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(command[-2], "worker")
         self.assertIn("'PYTHONPATH=/srv/RoboAReaL Work'", command[-1])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux process groups")
+    def test_proxy_shutdown_reaps_the_running_agent_without_scoring_it(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from unittest.mock import patch
+
+        from roboareal.blackbox import AgentLaunchSpec, run_external_agent
+
+        ready = self.root / "agent-pid"
+        script = ("import os,sys,time;from pathlib import Path;"
+                  "Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(25)")
+        spec = AgentLaunchSpec("waiting", [sys.executable, "-c", script, str(ready)], timeout_s=30)
+        stop = Event()
+        options = dict(gateway_url="http://127.0.0.1", model_url="http://127.0.0.1/v1",
+                       model_name="test", session_id="test", output_dir=self.root / "agent", cancel=stop)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            result = executor.submit(run_external_agent, spec, **options)
+            deadline = time.monotonic() + 8
+            while not ready.exists() and time.monotonic() < deadline and not result.done():
+                time.sleep(.02)
+            stop.set()
+            with self.assertRaises(InterruptedError):
+                result.result(timeout=12)
+        self.assertFalse((Path("/proc") / ready.read_text()).exists())
+        with patch("roboareal.blackbox.subprocess.Popen") as spawn, self.assertRaises(InterruptedError):
+            run_external_agent(spec, **options)
+        spawn.assert_not_called()
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux child subreaper")
     def test_orphaned_engine_stops_even_if_server_exits_first(self):
         from roboareal.backends.child_guard import guarded_command

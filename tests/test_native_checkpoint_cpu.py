@@ -145,6 +145,20 @@ class CheckpointTests(unittest.TestCase):
                 digest = adapter_digest(root / "weight_update_v1")
                 self.assertNotEqual(adapter_digest(initial), digest)
                 self.assertEqual(adapter_digest(policy_path(root, 1, digest)), digest)
+                from torch.distributed.checkpoint import FileSystemReader
+
+                compact = str(root / "recovery")
+                actor._save_to_dcp(compact, with_optim=True)
+                keys = FileSystemReader(compact).read_metadata().state_dict_metadata
+                saved = {k for k in keys if k.startswith("dcp.model.")}
+                self.assertEqual(len([k for k in saved if ".lora_" in k]), len(params))
+                self.assertFalse(any(k.endswith(("embed_tokens.weight", "lm_head.weight")) for k in saved))
+                with torch.no_grad():
+                    for param in params:
+                        param.zero_()
+                actor._load_from_dcp(compact, with_optim=True)
+                actor._save_lora_to_hf(str(root / "restored"))
+                self.assertEqual(adapter_digest(root / "restored"), digest)
                 events, _ = read_ledger(actor.ledger.path)
                 self.assertTrue(events[-1]["applied"])
                 self.assertGreater(events[-1]["grad_norm"], 0.0)

@@ -13,6 +13,58 @@ from unittest.mock import patch
 from test_cluster_semantics import toy_group
 
 
+def exercise_recovery(actor, mesh, root):
+    """Two ranks resume the same next AdamW step from compact and stock DCP."""
+    import torch
+    from torch.distributed.checkpoint import FileSystemReader
+    from torch.distributed.fsdp import fully_shard
+    from areal.engine.fsdp_engine import FSDPPPOActor
+
+    class Policy(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.base = torch.nn.Embedding(8, 8)
+            self.tied = torch.nn.Linear(8, 8, bias=False)
+            self.tied.weight = self.base.weight
+            self.base.requires_grad_(False)
+            self.adapter = torch.nn.Linear(8, 8, bias=False)
+            self.register_buffer("count", torch.tensor(0))
+
+        def forward(self, x):
+            return self.adapter(self.base(x))
+
+    def initialize():
+        torch.manual_seed(45)
+        actor.model = fully_shard(Policy(), mesh=mesh, reshard_after_forward=True)
+        actor.optimizer = torch.optim.AdamW(actor.model.adapter.parameters(), lr=.01)
+
+    def advance(index):
+        actor.optimizer.zero_grad()
+        actor.model(torch.tensor([index, 2, 3])).square().sum().backward()
+        actor.optimizer.step()
+        actor.model.count.add_(1)
+        return actor.model.adapter.weight.full_tensor().detach().clone()
+
+    initialize()
+    first = advance(1)
+    full, compact = str(root / "full"), str(root / "compact")
+    FSDPPPOActor._save_to_dcp(actor, full, True)
+    actor._save_to_dcp(compact, True)
+    keys = FileSystemReader(compact).read_metadata().state_dict_metadata
+    assert {k for k in keys if k.startswith("dcp.model.")} == {"dcp.model.adapter.weight", "dcp.model.count"}
+    assert any(k.startswith("dcp.optim.") for k in keys)
+    expected = advance(6)
+    assert not torch.equal(first, expected)
+    for path in (compact, full):
+        initialize()
+        base = actor.model.base.weight.full_tensor().clone()
+        actor._load_from_dcp(path, True)
+        assert actor.model.count.item() == 1
+        torch.testing.assert_close(actor.model.base.weight.full_tensor(), base, rtol=0, atol=0)
+        torch.testing.assert_close(actor.model.adapter.weight.full_tensor(), first, rtol=0, atol=0)
+        torch.testing.assert_close(advance(6), expected, rtol=0, atol=0)
+
+
 def exercise_actor(rank, world_size, folder):
     import torch
     import torch.distributed as dist
@@ -80,6 +132,7 @@ def exercise_actor(rank, world_size, folder):
             torch.testing.assert_close(after, before - .1 * grad, rtol=1e-5, atol=1e-6)
         if rank == 0:
             actor.ledger.close()
+        exercise_recovery(actor, mesh["dp_sp"], root)
     finally:
         dist.destroy_process_group()
 

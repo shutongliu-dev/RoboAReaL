@@ -97,6 +97,7 @@ class ProxyRoutes:
     def __init__(self, app):
         self.app = app
         self.keys = {}
+        self.closing = Event()
 
     @contextmanager
     def grant(self, capture, session_id, gateway_key, token):
@@ -253,6 +254,9 @@ def serve_proxy(engine):
                     time.sleep(.01)
                 yield Proxy(engine, server, f"http://{host}:{port}", routes, service.session_loop)
             finally:
+                # Cancelling an asyncio.to_thread future cannot stop its agent
+                # process. Let active sessions reap their own children first.
+                routes.closing.set()
                 service.should_exit = True
                 thread.join(15)
                 if thread.is_alive():

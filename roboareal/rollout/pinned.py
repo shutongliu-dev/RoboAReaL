@@ -213,7 +213,7 @@ class PinnedRobotWorkflow(RolloutWorkflow):
             timing = {}
             dispatch = dict(id=self._dispatch_id, sample=ctx.sample_idx, size=ctx.group_size)
             reward = pool.run_proxy_episode(index, url, self.model_name, key, binding=policy,
-                                            timing=timing, dispatch=dispatch)
+                                            timing=timing, dispatch=dispatch, cancel=proxy.routes.closing)
             return dict(reward=reward, timing=timing)
 
         limit = self.generation["max_new_tokens"] if self.generation else None

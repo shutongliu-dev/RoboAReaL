@@ -9,9 +9,11 @@ import time
 
 import torch
 import torch.distributed as dist
+import torch.distributed.checkpoint as dcp
 from areal import PPOTrainer
 from areal.api.io_struct import WeightUpdateMeta
 from areal.engine.fsdp_engine import FSDPPPOActor
+from areal.engine.fsdp_utils.checkpoint import DCPState
 from areal.infra.scheduler.local import LocalScheduler
 from areal.trainer.ppo.actor import PPOActorController
 from areal.utils.data import MicroBatchList
@@ -177,6 +179,29 @@ def lockstep(layout, cpu_group, device):
     ), iter(active)
 
 
+class _LoRARecoveryState(DCPState):
+    """Keep AReaL's sharded optimizer and all buffers, omit frozen parameters.
+
+    The controller checks the base model manifest before restarting a trial.
+    DCP calls state_dict on each rank to obtain its load destinations. Keep
+    the omitted local tensors for AReaL's strict load without gathering them.
+    """
+
+    def state_dict(self):
+        state = super().state_dict()
+        model = state["model"]
+        # Qwen ties the embedding and LM head. Both names occur in a checkpoint.
+        self._frozen = {
+            name: model.pop(name)
+            for name, param in self.model.named_parameters(remove_duplicate=False)
+            if not param.requires_grad and name in model
+        }
+        return state
+
+    def load_state_dict(self, state_dict):
+        super().load_state_dict({**state_dict, "model": {**self._frozen, **state_dict["model"]}})
+
+
 class RobotActor(ResponseLogits, FSDPPPOActor):
     response_logits = True
     ledger = receipt = trial = None
@@ -196,6 +221,24 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         if self.world_size == 1 and self.is_offload:
             return
         return super().offload()
+
+    def destroy(self):
+        # PPOTrainer destroys the rollout worker first. Restore the paused
+        # allocation before FSDP frees its tensors, otherwise TMS tries to
+        # release unmapped CUDA storage and aborts the actor process.
+        if getattr(self, "is_offload", False) and self.world_size == 1:
+            self.onload()
+        return super().destroy()
+
+    def _save_to_dcp(self, path, with_optim):
+        if not (self.config.use_lora and with_optim):
+            return super()._save_to_dcp(path, with_optim)
+        dcp.save({"dcp": _LoRARecoveryState(self.model, self.optimizer)}, checkpoint_id=path)
+
+    def _load_from_dcp(self, path, with_optim):
+        if not (self.config.use_lora and with_optim):
+            return super()._load_from_dcp(path, with_optim)
+        dcp.load({"dcp": _LoRARecoveryState(self.model, self.optimizer)}, checkpoint_id=path)
 
     def _apply_peft_wrapper(self):
         names = [name for name, module in self.model.named_modules() if isinstance(module, torch.nn.Linear)]

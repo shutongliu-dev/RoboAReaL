@@ -100,6 +100,18 @@ class RuntimeTests(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("areal"), "requires AReaL v2.1.1")
 class ControllerContractTests(unittest.TestCase):
+    def test_destroy_restores_only_paused_single_rank_allocations_before_freeing(self):
+        from roboareal.trainer.robot_actor import FSDPPPOActor, RobotActor
+
+        actor = RobotActor.__new__(RobotActor)
+        calls = []
+        with (patch.object(FSDPPPOActor, "onload", side_effect=lambda: calls.append("resume")),
+              patch.object(FSDPPPOActor, "destroy", side_effect=lambda: calls.append("free"))):
+            for ranks, paused in [(1, True), (1, False), (2, True)]:
+                actor.world_size, actor.is_offload = ranks, paused
+                actor.destroy()
+        self.assertEqual(calls, ["resume", "free", "free", "free"])
+
     def test_duplicate_single_rank_actor_offload_does_not_pause_twice(self):
         from roboareal.trainer.robot_actor import FSDPPPOActor, RobotActor
 

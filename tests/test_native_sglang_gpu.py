@@ -17,6 +17,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from recipes.libero import devices
@@ -78,7 +79,7 @@ def serving(gpu, initial, locks):
                 child.wait()
 
 
-def sample(endpoint, alias, tokenizer):
+def sample(endpoint, alias, tokenizer, max_new_tokens=8):
     from PIL import Image
 
     frame = BytesIO()
@@ -88,7 +89,7 @@ def sample(endpoint, alias, tokenizer):
               "What color is this? Give a one word answer.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n")
     response = request(endpoint, "/generate", dict(
         input_ids=tokenizer.encode(prompt, add_special_tokens=False), image_data=[data], lora_path=alias,
-        sampling_params=dict(max_new_tokens=8, temperature=0.0), return_logprob=True, top_logprobs_num=12,
+        sampling_params=dict(max_new_tokens=max_new_tokens, temperature=0.0), return_logprob=True, top_logprobs_num=12,
         logprob_start_len=-1, stream=False,
     ))
     info = json.loads(response)["meta_info"]
@@ -124,6 +125,26 @@ class ServingTests(unittest.TestCase):
                 sampling_params=dict(max_new_tokens=959, temperature=0., ignore_eos=True),
             ), timeout=180))["meta_info"]
             self.assertEqual((info["prompt_tokens"], info["completion_tokens"]), (23617, 959))
+            # A real rejection must not block the next AReaL weight publication.
+            # Use the serving boundary directly, bypassing the lower client limit.
+            with self.assertRaises(HTTPError) as rejected:
+                request(endpoint, "/generate", dict(
+                    input_ids=[42] * 23680, lora_path=initial["alias"], stream=False,
+                    sampling_params=dict(max_new_tokens=1024, temperature=0.),
+                ))
+            with rejected.exception as error:
+                self.assertEqual(error.code, 400)
+                self.assertIn(b"context length", error.read())
+            with self.assertRaises(HTTPError) as image_rejected:
+                sample(endpoint, initial["alias"], tokenizer, max_new_tokens=24704)
+            with image_rejected.exception as error:
+                self.assertEqual(error.code, 400)
+                self.assertIn(b"context length", error.read())
+            result = json.loads(request(endpoint, "/unload_lora_adapter",
+                                        dict(lora_name=initial["alias"]), timeout=15))
+            self.assertTrue(result["success"])
+            self.assertNotIn(initial["alias"], {x["id"] for x in json.loads(request(endpoint, "/v1/models"))["data"]})
+            self.assertEqual(sample(endpoint, updated["alias"], tokenizer), after)
 
     def round_trip(self, endpoint, alias, tokenizer, gpu):
         before = sample(endpoint, alias, tokenizer)

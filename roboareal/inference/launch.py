@@ -1,6 +1,7 @@
 """Launch one loopback-only policy service for a training run."""
 from contextlib import contextmanager
 import json
+import logging
 import os
 from pathlib import Path
 import signal
@@ -79,7 +80,17 @@ def sglang_lora_env(env):
     package = "roboareal.inference.sglang_models"
     if env.get(key, os.environ.get(key)) not in (None, "", package):
         raise ValueError(f"{key} conflicts with the Qwen3.5 LoRA model package")
-    return {key: package}
+    # TokenizerManager imports multimodal extensions in the HTTP process
+    # after the class is defined. Leave an operator's processor package alone.
+    extra = {key: package}
+    processor = "SGLANG_EXTERNAL_MM_PROCESSOR_PACKAGE"
+    extension = "roboareal.inference.sglang_processors"
+    if env.get(processor, os.environ.get(processor)) in (None, "", extension):
+        extra[processor] = extension
+    else:
+        logging.getLogger(__name__).warning(
+            "%s is already configured. Skipping the SGLang 0.5.10.post1 LoRA cleanup hook.", processor)
+    return extra
 
 
 def sglang_options(args, options):

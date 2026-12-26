@@ -273,6 +273,10 @@ roboareal cluster-compare "$trials/reference-1" "$trials/integrated-1" \
 
 **SGLang 的服务窗口要留余量。** 在 SGLang 0.5.10.post1 上，23,617 个输入令牌加 959 个预留输出令牌正好达到 24,576，服务窗口同为 24,576 时会返回 HTTP 400。该版本调度器还会为最长输入预留位置。默认配置将 `sglang.context_length` 设为 24,704，预检要求它至少比 `rollout.agent.engine_max_tokens` 大 6。训练与评测的逻辑窗口仍是 24,576，单次生成最多 1,024。确认 KV 缓存容量也能容纳完整请求。
 
+**请求被拒绝后，检查下一次 LoRA 卸载。** SGLang 0.5.10.post1 先获取适配器引用，再校验长度。请求在进入调度器前被拒绝时，正常输出路径无法释放引用。AReaL 在稍后发布权重时会等旧适配器卸载，即使新适配器已列在 `/v1/models` 中也可能超时。恢复时以控制器的已发布版本及恢复点为准。
+
+Qwen3.5 多模态 LoRA 服务通过 `SGLANG_EXTERNAL_MM_PROCESSOR_PACKAGE` 加载[兼容处理](../roboareal/inference/sglang_processors/__init__.py)。只对 0.5.10.post1 生效。单请求在分词或图像处理阶段失败或被取消时，清理该请求的状态、归还它持有的引用并保留原错误。正常输出、批请求和其他版本沿用上游逻辑。已有自定义处理器包时保留原设置并记录警告，此时需自行核对旧适配器卸载行为。独占卡测试 `tests/test_native_sglang_gpu.py` 会验证边界请求完成、文本和图像超限请求返回 400、旧适配器卸载以及新适配器仍可推理。
+
 原生 URA 关闭网关重试并检查每次模型请求是否完成。服务错误、未交付的响应、超时和中断会使该局无效，避免把故障当成任务失败或训练 Agent 没有收到的响应。正常达到回合上限时，仍按仿真器结果计分。执行终止动作或主动结束时，允许 SDK 主动关闭连接产生的 `TransportClosedError`。评测计划用 `require_complete_ura_requests` 记录此检查。
 
 vLLM 0.20.2 的 `qwen3_coder` 解析器在同一流式增量中收到多个控制标记时可能丢失工具参数。RoboAReaL 对使用自动工具选择且没有停止字符串的对应请求拆分标记，交给原解析器处理，再合并输出。其他版本和工具解析器保持原行为。

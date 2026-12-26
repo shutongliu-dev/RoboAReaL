@@ -52,6 +52,28 @@ def _durations(waits, intervals):
     return durations
 
 
+def _unscored(path, counts):
+    """Only the launcher can confirm a timeout. An absent score alone proves nothing."""
+    if (path / "episode.json").exists():
+        return None
+    try:
+        proc = json.loads((path / "process.json").read_text(encoding="utf-8"))
+        a, b = proc["started_ns"], proc["ended_ns"]
+        if (proc["session_id"] != path.name or type(proc["timed_out"]) is not bool
+                or type(a) is not int or type(b) is not int or not 0 <= a <= b < 2**63):
+            raise ValueError("Invalid process record")
+    except FileNotFoundError:
+        counts["no_process_receipt"] += 1
+    except (TypeError, KeyError, OSError, ValueError, RecursionError):
+        counts["invalid_process_receipt"] += 1
+    else:
+        if proc["timed_out"]:
+            counts["timed_out"] += 1
+            return a, b
+        counts["other_finished"] += 1
+    return None
+
+
 def rollout_activity(root: Path, trial: Trial | None):
     """Include filtered and failed groups. Only the wait windows require publication."""
     if trial is None or not trial.accounting or trial.problems or not trial.updates:
@@ -62,10 +84,15 @@ def rollout_activity(root: Path, trial: Trial | None):
     if (any(a > b for a, b in waits) or any(x[1] > y[0] for x, y in zip(waits, waits[1:]))):
         return dict(unavailable="Overlapping or reversed controller waits")
     counts = Counter(read=0, missing=0, invalid_or_unfinished=0)
+    unscored = Counter(no_process_receipt=0, invalid_process_receipt=0, timed_out=0, other_finished=0,
+                       timeouts_with_trace=0, timeout_tool_calls=0, timeout_environment_steps=0)
     windows = defaultdict(list)
     for path in root.glob("*/*"):
         if not _ID.fullmatch(path.name) or not _ID.fullmatch(path.parent.name) or not path.is_dir():
             continue
+        timeout = _unscored(path, unscored)
+        if timeout:
+            windows["timeout"].append(timeout)
         try:
             spans = _read(path / "gateway" / "resource-trace.jsonl", path.name)
         except FileNotFoundError:
@@ -75,10 +102,16 @@ def rollout_activity(root: Path, trial: Trial | None):
             counts["invalid_or_unfinished"] += 1
             continue
         counts["read"] += 1
+        if timeout:
+            unscored["timeouts_with_trace"] += 1
+            unscored["timeout_tool_calls"] += len(spans["tool"])
+            unscored["timeout_environment_steps"] += len(spans["physics"]) + len(spans["reuse"])
         for name, periods in spans.items():
             windows[name].extend(periods)
+    unscored["timeout_process_s"] = round(sum(b - a for a, b in windows["timeout"]) / 1e9, 6)
+    unscored["timeout_in_wait_s"] = round(sum(_durations(waits, windows["timeout"])) / 1e9, 6)
     if not counts["read"]:
-        return dict(traces=dict(counts), unavailable="No complete gateway traces")
+        return dict(traces=dict(counts), unscored=dict(unscored), unavailable="No complete gateway traces")
     windows["environment"] = [period for k in ENVIRONMENT_STAGES for period in windows[k]]
     windows["step"] = windows["physics"] + windows["reuse"]
     times = {k: _durations(waits, windows[k]) for k in ("environment", "prefix", "step", "reuse", "tool")}
@@ -86,6 +119,7 @@ def rollout_activity(root: Path, trial: Trial | None):
     active, elapsed = sum(times["environment"]), sum(times["rollout_wait"])
     return dict(
         traces=dict(counts),
+        unscored=dict(unscored),
         **{k + "_s": round(sum(t) / 1e9, 6) for k, t in times.items()},
         environment_fraction_of_wait=round(active / elapsed, 6) if elapsed else None,
         by_update=[dict(step=u.revision, **{k + "_s": round(t[i] / 1e9, 6) for k, t in times.items()})

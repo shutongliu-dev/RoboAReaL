@@ -88,6 +88,36 @@ class RolloutActivityTests(unittest.TestCase):
         self.trial.updates[1].batch_started_ns = 14 * SECOND
         self.assertIn("unavailable", rollout_activity(self.root, self.trial))
 
+    def test_confirmed_timeouts_count_even_without_a_trace_but_never_guess_from_exit_codes(self):
+        def process(i, **extra):
+            identity = f"{i:032x}"
+            folder = self.root / ("f" * 32) / identity
+            folder.mkdir(exist_ok=True, parents=True)
+            receipt = dict(started_ns=9 * SECOND, ended_ns=22 * SECOND, timed_out=True,
+                           exit_code=143, session_id=identity, argv=["private argument"])
+            receipt.update(extra)
+            (folder / "process.json").write_text(json.dumps(receipt))
+            return folder
+
+        process(1)
+        result = rollout_activity(self.root, self.trial)
+        self.assertIn("unavailable", result)
+        self.assertEqual(result["unscored"]["timed_out"], 1)
+        self.trace(2, [("tool.call", 11, 12), ("tool.call", 13, 14), ("environment.step", 13, 14)])
+        process(2)
+        process(3, timed_out=False)
+        process(4, session_id="wrong")
+        process(5, timed_out=1)
+        process(6, ended_ns=SECOND)
+        process(7).joinpath("episode.json").write_text("{}")
+        self.trace(8, [("tool.call", 11, 12)])
+        result = rollout_activity(self.root, self.trial)
+        self.assertEqual(result["unscored"], dict(
+            no_process_receipt=1, invalid_process_receipt=3, timed_out=2, other_finished=1,
+            timeouts_with_trace=1, timeout_tool_calls=2, timeout_environment_steps=1,
+            timeout_process_s=26, timeout_in_wait_s=7))
+        self.assertNotIn("private", json.dumps(result))
+
     def test_against_discrete_occupancy(self):
         rng = random.Random(812)
         waits = [(5, 9), (9, 9), (10, 19), (20, 25)]

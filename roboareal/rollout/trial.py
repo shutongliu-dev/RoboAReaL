@@ -20,6 +20,7 @@ from roboareal.backends.publication import store_json
 
 SCHEMA = 1
 RECEIPT = "run.json"
+URA_TOOL_SCOPE = "episode_robot_mcp_v1"
 # Paths, names, placement, logging and serving capacity do not define the task.
 _DEPLOYMENT = re.compile(
     r"(cluster|scheduler|saver|recover|evaluator|stats_logger|perf_tracer|launcher)(\..*)?"
@@ -103,6 +104,7 @@ def trial_record(config, robot: dict, plan: dict) -> dict:
                 **{key: robot[key] for key in ("groups_per_epoch", "turn_limit", "episode_timeout")})
     if "libero_arm" in robot:
         task["max_failed_groups"] = robot.get("max_failed_groups", 8)
+        task["ura_tool_scope"] = URA_TOOL_SCOPE
     experiment = json.loads(json.dumps(
         dict(learning=learning, task=task, model=model_manifest(config.actor.path)), default=str))
     deployment = {key: plan[key] for key in ("scheduler", "nodes", "gpus_per_node", "allocated_gpus", "actor", "rollout")}

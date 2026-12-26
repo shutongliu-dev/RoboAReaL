@@ -59,6 +59,18 @@ class TrialIdentityTests(unittest.TestCase):
         self.assertEqual(differences(record["experiment"], self.record(options={"extra": 1})["experiment"]),
                          ["task.adapter_options.extra"])
 
+    def test_libero_resume_requires_the_same_robot_tools(self):
+        robot = dict(libero_arm="reference", groups_per_epoch=8, turn_limit=4, episode_timeout=10,
+                     options=dict(adapter="lab:Task", adapter_options={}))
+        record = trial_record(Config(Actor(str(self.model))), robot, PLAN)
+        self.assertEqual(record["experiment"]["task"]["ura_tool_scope"], "episode_robot_mcp_v1")
+        self.assertNotIn("ura_tool_scope", self.record()["experiment"]["task"])
+        self.root.mkdir()
+        claim_trial(self.root, record, resume=False)
+        del record["experiment"]["task"]["ura_tool_scope"]
+        with self.assertRaisesRegex(ValueError, "ura_tool_scope"):
+            check_trial(self.root, record, resume=True)
+
     def test_collision_restart_and_tampering(self):
         record = self.record()
         self.assertFalse(check_trial(self.root, record, resume=True))

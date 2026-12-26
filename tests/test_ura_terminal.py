@@ -12,6 +12,53 @@ import unittest
 from unittest.mock import patch
 
 from examples.blackbox_agent.libero_transfer import BowlTransfer
+from examples.blackbox_agent.ura_tools import REJECT_CALL, RobotTools
+
+
+class ToolScopeTests(unittest.TestCase):
+    def test_nested_flat_and_late_declarations_share_one_scope(self):
+        scope = RobotTools(["observe_robot", "finish"])
+        observe = dict(type="function", name="observe_robot")
+        unrelated = dict(type="function", name="other")
+        namespace = dict(type="namespace", name="mcp__uni_robot_agent", tools=[unrelated, observe])
+        finish = dict(type="function", name="mcp__uni_robot_agent__finish")
+        request = dict(tools=[unrelated, namespace, dict(namespace, name="other"), dict(type="web_search")],
+                       input=[dict(type="message"), dict(type="additional_tools", tools=[finish, unrelated])])
+        filtered = scope.request(request)
+        self.assertEqual(filtered["tools"], [dict(namespace, tools=[observe])])
+        self.assertEqual(filtered["input"][1]["tools"], [finish])
+        self.assertEqual(namespace["tools"], [unrelated, observe])
+        self.assertEqual(len(request["input"][1]["tools"]), 2)
+
+    def test_only_declared_wire_names_can_be_returned(self):
+        scope = RobotTools(["observe_robot", "finish"])
+        allowed = "mcp__uni_robot_agent__finish"
+        tool = dict(type="function", function=dict(name=allowed))
+        original = dict(type="function", name="finish", namespace="mcp__uni_robot_agent")
+        encoded = SimpleNamespace(body=dict(tools=[tool]), decode_state=dict(routes={allowed: original}))
+        scope.bind(encoded)
+
+        def check(message):
+            response = json.dumps(dict(choices=[dict(message=message)])).encode()
+            return scope.response_routes(response, encoded.decode_state)["routes"]
+
+        check(dict(content="done", tool_calls=None))
+        check(dict(tool_calls=[tool]))
+        for name in ("finish", "mcp__uni_robot_agent__observe_robot", "multi_agent_v1__spawn_agent",
+                     "exec_command", "mcp__other__finish"):
+            with self.subTest(name=name):
+                routes = check(dict(tool_calls=[tool, dict(type="function", function=dict(name=name))]))
+                self.assertEqual(routes[allowed], original)
+                self.assertEqual(routes[name], dict(type="function", name=REJECT_CALL, namespace="mcp__uni_robot_agent"))
+                self.assertNotIn(name, encoded.decode_state["routes"])
+        with self.assertRaises(ValueError):
+            RobotTools([REJECT_CALL])
+        with self.assertRaises(ValueError):
+            check(dict(function_call=dict(name="other")))
+        for tools in ([], [tool, tool], [dict(type="function", function=dict(name="other"))]):
+            encoded.body["tools"] = tools
+            with self.assertRaises(ValueError):
+                scope.bind(encoded)
 
 
 class AdapterTests(unittest.TestCase):
@@ -38,13 +85,14 @@ class AdapterTests(unittest.TestCase):
         adapter = BowlTransfer(None, dict(data=".", python=sys.executable, stop_ura_on_terminal=True))
         episode = SimpleNamespace(task={"agent": "ura"}, directory="test", metrics={"initial_steps": 2},
                                   observation=dict(terminated=False, success=False, step=3))
-        result = dict(stop_reason="environment_terminal", error="TransportClosedError: closed")
+        result = dict(stop_reason="environment_terminal", error="TransportClosedError: closed", rejected_tool_calls=2)
         with patch("examples.blackbox_agent.libero_transfer.validate_agent_result", return_value=result):
             with self.assertRaisesRegex(ValueError, "confirmation"):
                 adapter.reward(episode, None)
             episode.observation["terminated"] = True
             self.assertEqual(adapter.reward(episode, None), 0.0)
             self.assertTrue(episode.metrics["ura_transport_closed"])
+            self.assertEqual(episode.metrics["ura_rejected_tool_calls"], 2)
             episode.observation["success"] = True
             self.assertEqual(adapter.reward(episode, None), 1.0)
             result["error"] = "provider failure"
@@ -62,7 +110,7 @@ class AdapterTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_URA"), "requires URA and Codex SDK")
 class TerminalTests(unittest.TestCase):
-    def run_agent(self, enabled, finish=False, fail_first=False):
+    def run_agent(self, enabled, finish=False, fail_first=False, invalid_call=False):
         requests, actions = [], []
         tool = "finish_task" if finish else "run_program"
 
@@ -96,7 +144,10 @@ class TerminalTests(unittest.TestCase):
                     self.send_error(503, "Unavailable")
                     return
                 message = dict(role="assistant", content="done")
-                if turn <= (1 if finish else 2):
+                if invalid_call and turn == 1:
+                    message.update(content=None, tool_calls=[dict(
+                        id="bad", type="function", function=dict(name="unlisted_robot_tool", arguments="{}"))])
+                elif turn <= (1 if finish else 2) + int(invalid_call):
                     name = next(t["function"]["name"] for t in body["tools"]
                                 if t.get("function", {}).get("name", "").endswith("finish" if finish else tool))
                     call = dict(id=f"call_{turn}", type="function", function=dict(name=name, arguments="{}"))
@@ -125,13 +176,19 @@ class TerminalTests(unittest.TestCase):
             finally:
                 http.shutdown()
                 thread.join()
+        self.assertTrue(requests)
+        expected = "mcp__uni_robot_agent__" + ("finish" if finish else tool)
+        for request in requests:
+            self.assertEqual([t["function"]["name"] for t in request["tools"]], [expected])
         if fail_first:
-            self.assertTrue(requests)
             self.assertIn("Incomplete or retried URA policy request", result["errors"])
             return
         self.assertFalse(result["errors"])
         self.assertEqual(actions, ["test"] if finish else ["test", "test"])
-        self.assertEqual(len(requests), len(actions) + int(not enabled))
+        self.assertEqual(len(requests), len(actions) + int(not enabled) + int(invalid_call))
+        self.assertEqual(result["result"]["rejected_tool_calls"], int(invalid_call))
+        if invalid_call:
+            self.assertIn("Tool unavailable", str(requests[1]["messages"]))
         self.assertEqual({r["max_tokens"] for r in requests}, {127 if enabled else 1024})
         if enabled:
             self.assertTrue(all(r["temperature"] == r["top_p"] == 1 for r in requests))
@@ -150,3 +207,6 @@ class TerminalTests(unittest.TestCase):
 
     def test_provider_failure_invalidates_the_episode_even_if_retried(self):
         self.run_agent(True, fail_first=True)
+
+    def test_unknown_function_returns_a_local_denial_before_normal_robot_actions(self):
+        self.run_agent(True, invalid_call=True)

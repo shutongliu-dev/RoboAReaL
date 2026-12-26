@@ -42,7 +42,8 @@ class ClusterReportTests(unittest.TestCase):
     def test_overlapping_workers(self):
         policy = dict(revision=3, weight_sha256="c" * 64, alias="private-alias")
         self.write(A, 1, receipt(policy=policy, timing=timing(0, 10, 8),
-                                 metrics=dict(success=True, ura_stop="environment_terminal", ura_transport_closed=True)))
+                                 metrics=dict(success=True, ura_stop="environment_terminal", ura_transport_closed=True,
+                                              ura_rejected_tool_calls=2)))
         # The runtime stamps terminal after exit when the agent never ended the episode.
         self.write(A, 2, receipt(policy=policy, timing=timing(5, 15, 16), worker_reused=True,
                                  reward=0.0, metrics={"success": False}))
@@ -57,6 +58,8 @@ class ClusterReportTests(unittest.TestCase):
         self.assertEqual(overall["policy_revisions"], {"3": 2, "4": 1})
         self.assertEqual(overall["ura_stops"], {"environment_terminal": 1})
         self.assertEqual(overall["ura_transport_closed"], 1)
+        self.assertEqual(overall["ura_rejected_tool_calls"],
+                         {"reported_episodes": 1, "affected_episodes": 1, "calls": 2})
         self.assertEqual(overall["slot_reuse"], {"reported": 3, "reused": 1, "rate": 0.333333})
         self.assertEqual(report["workers"]["worker-1"]["wall_s"], 4.0)
         self.assertEqual(report["by_agent"]["planner"]["simulator_success"],

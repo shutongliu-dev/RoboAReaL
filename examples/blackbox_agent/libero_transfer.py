@@ -265,6 +265,7 @@ class BowlTransfer:
         if self.stop_ura_on_terminal and episode.task["agent"] == "ura":
             if not isinstance(result, dict) or not result:
                 raise OSError(f"Missing URA result, see {episode.directory}")
+            episode.metrics["ura_rejected_tool_calls"] = result.get("rejected_tool_calls", 0)
             reason = result.get("stop_reason")
             error = result.get("error")
             if reason in ("environment_terminal", "agent_finished"):

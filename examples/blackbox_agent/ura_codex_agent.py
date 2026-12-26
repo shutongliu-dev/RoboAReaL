@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import urllib.request
 
+from examples.blackbox_agent.ura_tools import REJECT_CALL, RobotTools
 from roboareal.resource_http import separate_views
 from uni_robot_agent.agents import create_agent
 from uni_robot_agent.artifacts.store import ArtifactStore
@@ -88,13 +89,26 @@ def main():
             return ToolOutput(extra=value if isinstance(value, dict) else {"result": value}, images=images)
         return handler
 
-    toolkit.register_tools([
+    definitions = [
         ToolDef(name=name, spec={"name": name, "description": tool["description"],
                                          "input_schema": tool["inputSchema"]},
                 handler=make_handler(tool), readonly=name == "observe_robot", provider_id="roboareal")
         for tool in tools
         for name in ["finish" if tool["name"] == "finish_task" else tool["name"]]
-    ])
+    ]
+    robot_tools = RobotTools(tool.name for tool in definitions)
+    rejected = 0
+
+    def reject_call(**_):
+        nonlocal rejected
+        rejected += 1
+        return ToolOutput(success=False, error="Tool unavailable. Use only the robot tools listed for this task.")
+
+    # Only the SDK sees this handler. Never let an undeclared call fall through
+    # to an SDK built-in, or mistake a policy error for a transport failure.
+    toolkit.register_tools([*definitions, ToolDef(
+        name=REJECT_CALL, handler=reject_call, readonly=True, provider_id="roboareal",
+        spec=dict(name=REJECT_CALL, description="Reject unavailable tool", input_schema={"type": "object"}))])
     executor = SerialToolExecutor(toolkit)
     executor.bind_event_bus(bus)
     artifacts = ArtifactStore(out)
@@ -107,10 +121,13 @@ def main():
     class _CappedAdapter:
         profile_name = base_adapter.profile_name
         target_url = staticmethod(base_adapter.target_url)
-        decode_response = staticmethod(base_adapter.decode_response)
+
+        def decode_response(self, response, decode_state):
+            return base_adapter.decode_response(response, robot_tools.response_routes(response, decode_state))
 
         def encode_request(self, request):
-            encoded = base_adapter.encode_request(request)
+            encoded = base_adapter.encode_request(robot_tools.request(request))
+            robot_tools.bind(encoded)
             # URA defaults Codex max_output_tokens to 65536; cap to the local
             # vLLM context window while keeping the adapter behavior intact.
             limit = args.max_new_tokens or 1024
@@ -161,6 +178,8 @@ def main():
                {k: getattr(result, k, None) for k in ("success", "message", "error", "stop_reason",
                                                        "tool_calls", "elapsed_s")},
                "errors": errors}
+    if result is not None:
+        payload["result"]["rejected_tool_calls"] = rejected
     (out / "result.json").write_text(json.dumps(payload, indent=2, default=str))
     print(json.dumps(payload, default=str))
 

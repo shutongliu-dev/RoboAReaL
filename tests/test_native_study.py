@@ -122,6 +122,7 @@ class NativeStudyTests(unittest.TestCase):
         self.assertEqual(chat.count("--gdn-prefill-backend"), 1)
         self.assertEqual(chat[chat.index("--gdn-prefill-backend") + 1], "triton")
         self.assertEqual(NATIVE_PANEL["gdn_prefill_backend"], "triton")
+        self.assertEqual(NATIVE_PANEL["ura_tool_scope"], "episode_robot_mcp_v1")
         self.assertEqual(configuration["agent_generation"], dict(max_new_tokens=1024, context_window=24576))
         self.assertEqual((configuration["seed"], configuration["deployment"]), (812, {}))
         self.assertFalse({"port", "policy_gpu", "render_gpus", "memory_fraction"} & configuration.keys())

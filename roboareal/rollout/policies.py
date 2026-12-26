@@ -15,14 +15,14 @@ from roboareal.backends.publication import make_binding, sync_checkpoint, sync_d
 
 from .ledger import launches
 from .training_report import Trial, load_trial
-from .trial import model_manifest, option_digests, read_trial
+from .trial import URA_TOOL_SCOPE, model_manifest, option_digests, read_trial
 
 FOLDER = "policies"
 FILES = ("adapter_config.json", "adapter_model.safetensors")
 # Hold the physics and the URA exit condition fixed across training treatments.
 NATIVE_PANEL = dict(libero_arm="reference", stop_ura_on_terminal=True,
                     agent_generation="training_limits_v1", require_complete_ura_requests=True,
-                    gdn_prefill_backend="triton")
+                    gdn_prefill_backend="triton", ura_tool_scope=URA_TOOL_SCOPE)
 # Lost worker records hide sampled groups, not which weights were published.
 _WORKER_PROBLEMS = {"worker_corrupt_lines", "worker_lost_records", "untraced_groups"}
 # Launch settings that evaluation chooses itself, as in legacy run journals.

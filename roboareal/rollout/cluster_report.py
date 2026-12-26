@@ -37,6 +37,7 @@ class _Sample:
     gpu: int | None
     stop: str | None
     transport_closed: bool
+    rejected_tool_calls: int | None
     reused: bool | None
     success: bool | None
     truncated: bool
@@ -122,6 +123,7 @@ def _load(path: Path, worker: str) -> _Sample | None:
         gpu=_natural(row.get("render_gpu")),
         stop=metrics.get("ura_stop") if metrics.get("ura_stop") in ("environment_terminal", "agent_finished") else None,
         transport_closed=metrics.get("ura_transport_closed") is True,
+        rejected_tool_calls=_natural(metrics.get("ura_rejected_tool_calls")),
         reused=reused if type(reused) is bool else None,
         success=success if type(success) is bool else None,
         truncated=metrics.get("truncated") is True,
@@ -209,10 +211,15 @@ def _outcomes(samples: list[_Sample]) -> dict:
     """Rewards, simulator success and nearest-rank duration percentiles."""
     seconds = sorted(_durations(samples))
     graded = [s.success for s in samples if s.success is not None]
+    rejected = [s.rejected_tool_calls for s in samples if s.rejected_tool_calls is not None]
     return {
         "sampled_episodes": len(samples),
         "ura_stops": dict(Counter(s.stop for s in samples if s.stop)),
         "ura_transport_closed": sum(s.transport_closed for s in samples),
+        "ura_rejected_tool_calls": {
+            "reported_episodes": len(rejected), "affected_episodes": sum(n > 0 for n in rejected),
+            "calls": sum(rejected),
+        },
         "mean_reward": _ratio(sum(s.reward for s in samples), len(samples)),
         "simulator_success": {
             "reported": len(graded), "successes": sum(graded), "rate": _ratio(sum(graded), len(graded)),

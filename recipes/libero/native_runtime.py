@@ -95,6 +95,10 @@ def check_qwen_lora(path):
     model.config = cfg.text_config
     model.model = None
     layer = model.config.layer_types.index("full_attention")
+    for suffix in ("qkv_proj", "o_proj"):
+        name = f"model.layers.{layer}.{suffix}"
+        if not model.should_apply_lora(name):
+            raise RuntimeError(f"SGLang would skip the Qwen3.5 LoRA projection {name}")
     with torch.device("meta"):
         attention = Qwen3_5Attention(model.config, layer)
     check_lora_shapes(attention, lambda name: get_hidden_dim(name, model.config, model, layer))

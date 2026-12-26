@@ -205,6 +205,33 @@ class NativeTests(unittest.TestCase):
                 with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=mask), self.assertRaisesRegex(ValueError, "unique"):
                     driver.check_local_devices(6)
 
+    def test_gated_qwen_lora_targets_the_modules_sglang_executes(self):
+        from importlib.util import find_spec
+        from types import SimpleNamespace
+
+        if not find_spec("sglang"):
+            self.skipTest("requires the native SGLang installation")
+        from roboareal.inference.sglang_models.qwen3_5 import EntryClass
+        from sglang.srt.lora.utils import get_hidden_dim
+        from torch import nn
+
+        model = EntryClass.__new__(EntryClass)
+        nn.Module.__init__(model)
+        model.model = nn.Module()
+        model.config = SimpleNamespace(hidden_size=2560, head_dim=256,
+                                       num_attention_heads=16, num_key_value_heads=4)
+        # Match the registered module names, which differ from the HF weight prefixes.
+        for name in ("qkv_proj", "o_proj"):
+            self.assertTrue(model.should_apply_lora(f"model.layers.19.{name}"))
+            self.assertFalse(model.should_apply_lora(f"visual.blocks.19.{name}"))
+            self.assertFalse(model.should_apply_lora(f"model.layers.19.linear_attn.{name}"))
+            self.assertFalse(model.should_apply_lora(f"model.layers.19.{name}.base_layer"))
+        self.assertTrue(model.should_apply_lora("model.layers.19.mlp.down_proj"))
+        self.assertEqual(get_hidden_dim("qkv_proj", model.config, model, 19), (2560, 10240))
+        self.assertEqual(get_hidden_dim("o_proj", model.config, model, 19), (4096, 2560))
+        model.config.attn_output_gate = False
+        self.assertEqual(get_hidden_dim("qkv_proj", model.config, model, 19), (2560, 6144))
+
     def test_sglang_lora_dimensions(self):
         from areal.api.cli_args import SchedulingSpec, SGLangConfig, conf_as_dict
         from types import SimpleNamespace

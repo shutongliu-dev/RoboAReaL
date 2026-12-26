@@ -115,6 +115,7 @@ Qwen3.5 的注意力门控和查询共用一个投影。SGLang 0.5.10.post1 默�
 | CUTLASS 构建失败 | CUTLASS DSL 4.9 需要支持 `map_dataclass_to_tuple` 的 TVM-FFI。已验证 0.1.16 提供该接口。 |
 | 首次生成报缺少 `<concepts>` | 检查 worker 的 `CUDA_HOME`、`NVCC_CCBIN`、`CXX` 和 `PATH`。CUDA 12.8 配 G++ 10.5 能编译 H100 的 SGLang `resolve_future_token_ids` 内核。 |
 | 已注册适配器，生成时报 `LoRA buffer shape` | Qwen3.5-4B 的 QKV 输出是 10,240 行，O 投影输入是 4,096 列。若 QKV 缓冲区只有 6,144 行，检查 rollout worker 的 `PYTHONPATH` 是否能导入本仓库，以及上述模型注册变量是否在服务启动前生效。 |
+| 训练已更新，但不同版本输出概率相同 | SGLang 0.5.10.post1 的 Qwen3.5 模块名为 `model.layers.<n>.qkv_proj` 和 `model.layers.<n>.o_proj`，权重前缀里的 `self_attn` 不出现在这两个模块名中。预检会验证两者都能通过 LoRA 层筛选。实测可对同一图像按 v0 → v1 → v0 的顺序比较首个生成位置的候选对数概率，使用一次真实更新前后的权重。仅核对注册名、路径或最终生成的字符串无法检出这个问题。 |
 
 本地训练启动失败时，训练器通过本次作业的 LocalScheduler 回收已注册的残留 worker。初始策略、每次更新和恢复时，控制器核对各 SGLang 副本 `/v1/models` 中的 LoRA 别名与路径。缺失、重复或指向其他路径都会阻止继续训练。
 

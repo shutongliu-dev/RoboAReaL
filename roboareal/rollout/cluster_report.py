@@ -16,7 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .training_report import Trial, load_trial, summarize_trial
+from roboareal.metrics import percentiles
+
+from .training_report import WORK_FIELDS, Trial, load_trial, summarize_trial
 
 _NATIVE_ID = re.compile(r"[0-9a-f]{32}")
 _AGENT_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,23}")
@@ -38,6 +40,7 @@ class _Sample:
     stop: str | None
     transport_closed: bool
     rejected_tool_calls: int | None
+    tool_calls: int | None
     reused: bool | None
     success: bool | None
     truncated: bool
@@ -124,6 +127,7 @@ def _load(path: Path, worker: str) -> _Sample | None:
         stop=metrics.get("ura_stop") if metrics.get("ura_stop") in ("environment_terminal", "agent_finished") else None,
         transport_closed=metrics.get("ura_transport_closed") is True,
         rejected_tool_calls=_natural(metrics.get("ura_rejected_tool_calls")),
+        tool_calls=len(row["tool_calls"]) if isinstance(row.get("tool_calls"), list) else None,
         reused=reused if type(reused) is bool else None,
         success=success if type(success) is bool else None,
         truncated=metrics.get("truncated") is True,
@@ -190,7 +194,9 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
 
     # A sampled group can be filtered, queued, expired or superseded during
     # recovery. Start from the updates that survived, never from sample counts.
-    agents = {name: dict(groups=0, episodes=0) for name in sorted({s.agent for s in samples})}
+    measured = bool(trial.updates) and all(update.work for update in trial.updates)
+    agents = {name: dict(groups=0, episodes=0, **dict.fromkeys(WORK_FIELDS if measured else (), 0))
+              for name in sorted({s.agent for s in samples})}
     missing = 0
     for update in trial.updates:
         for token in update.dispatches:
@@ -204,6 +210,9 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
             owner = agents[rows[0].agent]
             owner["groups"] += 1
             owner["episodes"] += len(rows)
+            if measured:
+                for key in WORK_FIELDS:
+                    owner[key] += update.work[token][key]
     return counts, dict(by_agent=agents, unattributed_groups=missing)
 
 
@@ -212,8 +221,11 @@ def _outcomes(samples: list[_Sample]) -> dict:
     seconds = sorted(_durations(samples))
     graded = [s.success for s in samples if s.success is not None]
     rejected = [s.rejected_tool_calls for s in samples if s.rejected_tool_calls is not None]
+    tools = [s.tool_calls for s in samples if s.tool_calls is not None]
     return {
         "sampled_episodes": len(samples),
+        "tool_calls": dict(reported_episodes=len(tools), total=sum(tools), maximum=max(tools, default=None),
+                           **percentiles(tools)),
         "ura_stops": dict(Counter(s.stop for s in samples if s.stop)),
         "ura_transport_closed": sum(s.transport_closed for s in samples),
         "ura_rejected_tool_calls": {

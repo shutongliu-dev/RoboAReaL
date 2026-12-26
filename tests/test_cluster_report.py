@@ -53,6 +53,7 @@ class ClusterReportTests(unittest.TestCase):
         self.assertEqual((overall["wall_s"], overall["sampled_episodes_per_s"]), (15.0, 0.2))
         self.assertEqual(overall["mean_concurrency"], 1.6)
         self.assertEqual(overall["duration_s"], {"p50": 10.0, "p95": 10.0})
+        self.assertEqual(overall["tool_calls"]["total"], 3)
         self.assertEqual(overall["terminal_tail"],
                          {"episodes": 3, "total_s": 2.0, "duration_fraction": 0.083333})
         self.assertEqual(overall["policy_revisions"], {"3": 2, "4": 1})
@@ -69,6 +70,18 @@ class ClusterReportTests(unittest.TestCase):
         self.assertEqual(report["imbalance"]["worker_busy_s"], {"n": 2, "max_over_mean": 1.666667})
         self.assertEqual((report["scope"], report["accepted_groups"], report["updates"]),
                          ("sampled_episodes", None, None))
+
+    def test_tool_tails_exclude_missing_measurements_but_count_empty_episodes(self):
+        for index, calls in enumerate([0, 1, 1, 1, 54]):
+            self.write(A, index, receipt(tool_calls=["private-tool"] * calls))
+        self.write(B, 5, receipt(agent="other", tool_calls=None))
+        self.write(B, 6, receipt(agent="other", tool_calls="unknown"))
+        report = self.report()
+        self.assertEqual(report["overall"]["tool_calls"],
+                         dict(reported_episodes=5, total=57, maximum=54, p50=1, p95=54, p99=54))
+        self.assertEqual(report["by_agent"]["other"]["tool_calls"],
+                         dict(reported_episodes=0, total=0, maximum=None, p50=None, p95=None, p99=None))
+        self.assertNotIn("private-tool", json.dumps(report))
 
     def test_partial_and_malformed_run(self):
         bad = ["{", "[]", "{}", '{"reward": NaN}', '{"reward": true}']

@@ -16,6 +16,7 @@ from roboareal.metrics import percentiles
 from .ledger import WORKER_FILE, launches, read_ledger, role_path
 
 _REASONS = ("equal_reward", "stale", "failed", "cancelled")
+WORK_FIELDS = ("calls", "input_tokens", "response_tokens")
 _PLACEMENT = ("scheduler", "nodes", "gpus_per_node", "allocated_gpus", "actor", "rollout", "max_concurrent_rollouts",
               "workers_per_gpu")
 
@@ -37,6 +38,8 @@ class Update:
     published_ns: int
     # Controller seconds over all launches so far, without the time between them.
     active_s: float = 0.
+    # Optional on older ledgers. These counts exclude padding for rank synchronization.
+    work: dict[str, dict] | None = None
 
 
 @dataclass
@@ -63,6 +66,45 @@ def _load(path: Path, problems: Counter, label: str) -> list[dict]:
         if damage[name]:
             problems[f"{label}_{name}"] += damage[name]
     return events
+
+
+def _group_work(step: dict) -> dict | None:
+    """Read all ranks of a measured step, accepting legacy steps without measurements."""
+    groups = step["groups"]
+    if not any({"rank", "calls", "input_tokens"}.intersection(row) for row in groups):
+        return None
+    counts = step.get("rank_tokens")
+    if not isinstance(counts, list) or not counts or any(type(n) is not int or n < 1 for n in counts):
+        raise ValueError("Missing per-rank token counts")
+    work, observed = {}, [0] * len(counts)
+    for row in groups:
+        rank, calls, inputs = row.get("rank"), row.get("calls"), row.get("input_tokens")
+        responses = row["tokens"]
+        if (any(type(n) is not int for n in (rank, calls, inputs, responses, row["episodes"]))
+                or not 0 <= rank < len(counts) or not 0 < row["episodes"] <= calls <= responses
+                or inputs < calls + responses):
+            raise ValueError("Invalid rank or token counts")
+        observed[rank] += responses
+        work[row["dispatch"]] = dict(rank=rank, calls=calls, input_tokens=inputs, response_tokens=responses)
+    if observed != counts or len(work) != len(groups):
+        raise ValueError("Training work disagrees with the rank totals")
+    return work
+
+
+def _workload(updates: list[Update]) -> dict | None:
+    """Mean of per-update peak/mean ratios, so changing rank owners cannot hide skew."""
+    if not updates or not all(update.work for update in updates):
+        return None
+    totals, skew = Counter(), Counter()
+    for update in updates:
+        for key in WORK_FIELDS:
+            ranks = Counter()
+            for group in update.work.values():
+                ranks[group["rank"]] += group[key]
+            total = sum(ranks.values())
+            totals[key] += total
+            skew[key] += max(ranks.values()) * len(ranks) / total
+    return dict(totals, rank_peak_over_mean={k: round(v / len(updates), 6) for k, v in skew.items()})
 
 
 def _launch(events: list[dict], steps: dict[int, dict], trial: Trial) -> list[Update]:
@@ -92,7 +134,13 @@ def _launch(events: list[dict], steps: dict[int, dict], trial: Trial) -> list[Up
                     or consumed != Counter(map(tuple, taken["groups"]))):
                 trial.problems["batch_and_step_disagree"] += 1
                 continue
+            try:
+                work = _group_work(step)
+            except ValueError:
+                trial.problems["invalid_learner_workload"] += 1
+                work = None
             updates.append(Update(
+                work=work,
                 revision=event["revision"], weight_sha256=event["weight_sha256"],
                 lags=[step["version"] - g["revision"] for g in step["groups"]],
                 episodes=sum(g["episodes"] for g in step["groups"]), tokens=sum(g["tokens"] for g in step["groups"]),
@@ -246,6 +294,8 @@ def summarize_trial(trial: Trial | None) -> dict | None:
         failure_types=dict(errors))
     if not trial.accounting:
         return report
+    if workload := _workload(updates):
+        report["workload"] = workload
     return dict(
         report, updates=len(updates), revision=updates[-1].revision if updates else 0,
         superseded_updates=trial.superseded, unpublished_steps=trial.unpublished,

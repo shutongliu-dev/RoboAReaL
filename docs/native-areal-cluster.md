@@ -231,6 +231,7 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | 字段 | 如何解读 |
 |---|---|
 | `sampled_groups` | 每次派发使用独立标识。检查组大小、样本序号、策略版本与权重摘要。全等分数组计入完整组。只有部分记录到达时，组暂列为不完整。|
+| `by_agent.<agent>.tool_calls` | 统计每局记录的工具调用数，含总数、p50、p95、p99 和最大值。只统计有明细的 `reported_episodes` 局，空列表计为零。对照各 Agent 的时长分布可定位长尾。工具调用次数和送入训练的模型请求数可能不同。 |
 | `training_mix.by_agent` | 按实际启动的 Agent 统计已发布更新使用的组数与局数。对照 `by_agent` 查看采样后有多少局进入训练。全等分数组、过期样本和已回滚更新不计入。若某个训练组的局记录不完整、Agent 不一致或策略摘要不符，计入 `training_mix.unattributed_groups`。训练账本缺失或不可信时 `training_mix` 为 `null`。 |
 | `overall.terminal_tail` | 从终止动作到 Agent 进程退出的累计秒数和占比。并发进程的时间可重叠，不能直接换算为节省的墙钟时间。|
 | `workers` | 查看本机渲染卡编号、p50 和 p95、槽位与图像复用、动作缓存命中。不同主机可以有相同卡号。|
@@ -244,6 +245,8 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 |---|---|
 | `updates`、`accepted_groups` | 按成功执行优化并完成发布的更新及其训练组计数。恢复时回滚的更新单独列入 `training.superseded_updates`。 |
 | `training.expired_in_queue`、`training.policy_lag` | 分别统计排队期间过期并被替换的组数，以及进入更新的组采样时落后的版本数。 |
+| `training.workload` | 已发布且保留的更新中，模型调用行数 `calls`、包含提示和回答的有效输入令牌数 `input_tokens`、计算损失的响应令牌数 `response_tokens`。不含填充和 FSDP 同步用的额外前向计算。按 Agent 的明细见 `training_mix.by_agent`。 |
+| `training.workload.rank_peak_over_mean` | 对每步、每种计数，先算最忙训练进程的工作量除以各进程均值，再对更新取平均。即使负载最大的进程轮换，也能看到单步不平衡。单卡为 1。新旧账本混用时省略整项工作量。计数和各进程的响应令牌总量冲突时，报告标记为不可信。 |
 | `training.gpu_hours_per_update` | 各次启动的控制器时长乘分配卡数，求和后除以保留的更新数。强制退出时只能计到最后一条日志。 |
 | `training.settled_groups` | 每次派发的结果，分为可训练、全等分、过期、失败和取消。|
 | `training.phases`、`training.loop_share` | 控制器等待采样、训练和发布的时间及占比。|

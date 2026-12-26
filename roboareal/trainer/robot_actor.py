@@ -118,6 +118,7 @@ def batch_receipt(batches, version, cpu_group):
             token, revision = group_ticket(batch)
             del batch["robot_dispatch"]
             local.append(dict(dispatch=token, revision=revision, episodes=len(batch["rollout_group"].rewards),
+                              calls=len(batch["input_ids"]), input_tokens=int(batch["attention_mask"].sum()),
                               tokens=int(batch["loss_mask"].sum())))
     except (KeyError, TypeError, ValueError) as exc:
         # Join the gather first. Raising here would leave the other ranks blocked.
@@ -126,7 +127,7 @@ def batch_receipt(batches, version, cpu_group):
     dist.all_gather_object(shards, local, group=cpu_group)
     if any(shard is None for shard in shards):
         raise ValueError("An actor rank received a group without a valid identity") from error
-    groups = [row for shard in shards for row in shard]
+    groups = [dict(row, rank=rank) for rank, shard in enumerate(shards) for row in shard]
     if len({row["dispatch"] for row in groups}) != len(groups):
         raise ValueError("Actor ranks received the same robot group")
     return dict(version=version, revision=version + 1, groups=groups, batch_ns=time.time_ns(),

@@ -233,6 +233,75 @@ class TrainingReportTests(unittest.TestCase):
         self.assertAlmostEqual(report["allocated_gpu_hours"], 6 * 24 / 3600, places=5)
         self.assertEqual(report["updates_per_hour"], 300)
 
+    def test_rank_and_agent_workload_counts_only_published_groups(self):
+        t = self.trial
+        t.launch()
+        for version in range(2):
+            groups = [t.settle(version), t.settle(version)]
+            t.take(version, groups)
+            receipt = []
+            for j, (index, rev) in enumerate(groups):
+                agent = ("qwen-code", "ura-codex")[j]
+                receipt.append(dict(dispatch=token(index), revision=rev, rank=j ^ version, episodes=3,
+                                    calls=(4, 12)[j], input_tokens=(100, 300)[j], tokens=(10, 15)[j]))
+                for i in range(3):
+                    folder = t.worker.path.parent / token(index * 3 + i)
+                    folder.mkdir()
+                    (folder / "episode.json").write_text(json.dumps(dict(
+                        agent=agent, reward=int(i > 0), dispatch=dict(id=token(index), sample=i, size=3),
+                        policy=dict(revision=rev, weight_sha256=t.weights[rev]))))
+            t.write(t.learner, "step", 3, version=version, revision=version + 1, applied=True, groups=receipt,
+                    rank_tokens=[10, 15] if version == 0 else [15, 10])
+            t.publish(version + 1)
+        t.finish()
+        report = cluster_report(self.root)
+        self.assertTrue(report["training"]["verified"])
+        self.assertEqual(report["training"]["workload"], dict(
+            calls=32, input_tokens=800, response_tokens=50,
+            rank_peak_over_mean=dict(calls=1.5, input_tokens=1.5, response_tokens=1.2)))
+        self.assertEqual(report["training_mix"]["by_agent"]["ura-codex"],
+                         dict(groups=2, episodes=6, calls=24, input_tokens=600, response_tokens=30))
+        self.assertNotIn(token(1), json.dumps(report["training"]["workload"]))
+        # Rank owners swapped in the second step. A global rank total would hide the imbalance.
+        t.launch(recovered=1)
+        t.finish()
+        self.assertEqual(self.report()["workload"]["calls"], 16)
+
+    def test_resume_from_legacy_ledger_does_not_extrapolate_workload(self):
+        t = self.trial
+        t.launch()
+        t.update(0)
+        t.finish()
+        self.assertNotIn("workload", self.report())
+        t.launch(recovered=1)
+        groups = [t.settle(1), t.settle(1)]
+        t.take(1, groups)
+        t.write(t.learner, "step", 3, version=1, revision=2, applied=True, rank_tokens=[20], groups=[
+            dict(dispatch=token(i), revision=r, rank=0, calls=4, input_tokens=100, tokens=10, episodes=3)
+            for i, r in groups])
+        t.publish(2)
+        t.finish()
+        report = self.report()
+        self.assertTrue(report["verified"])
+        self.assertEqual(report["trained_tokens"], 40)
+        self.assertNotIn("workload", report)
+
+    def test_workload_requires_matching_rank_totals(self):
+        t = self.trial
+        t.launch()
+        t.update(0)
+        groups = [t.settle(1), t.settle(1)]
+        t.take(1, groups)
+        t.write(t.learner, "step", 3, version=1, revision=2, applied=True, rank_tokens=[19], groups=[
+            dict(dispatch=token(i), revision=r, rank=0, calls=4, input_tokens=100, tokens=10, episodes=3)
+            for i, r in groups])
+        t.publish(2)
+        t.finish()
+        report = self.report()
+        self.assertFalse(report["verified"])
+        self.assertEqual(report["problems"], {"invalid_learner_workload": 1})
+        self.assertNotIn("workload", report)
+
     def test_worker_weights_must_match_the_published_policy(self):
         t = self.trial
         t.launch()

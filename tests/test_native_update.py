@@ -215,6 +215,8 @@ class NativeUpdateTests(unittest.TestCase):
                 for step in events[1:]:
                     self.assertTrue(step["applied"])
                     self.assertEqual(step["rank_tokens"], [3, 6])
+                    self.assertEqual([(g["rank"], g["calls"], g["input_tokens"]) for g in step["groups"]],
+                                     [(0, 2, 7), (1, 3, 12)])
                     self.assertGreater(step["grad_norm"], 0.)
             for version in range(2):
                 weights = [torch.load(Path(tmp) / name / f"weights-{version}.pt", weights_only=True)

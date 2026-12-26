@@ -28,9 +28,10 @@ def _ratio(left, right):
 
 
 def _summary(record: dict, trial: Trial, report: dict) -> dict:
+    fields = (*_KEPT, "workload") if "workload" in report else _KEPT
     return dict(arm=record["treatment"]["arm"], launches=[
         dict(status=e["status"], seconds=e["seconds"], deployment=e["deployment"]) for e in trial.launches
-    ], **{k: report[k] for k in _KEPT})
+    ], **{k: report[k] for k in fields})
 
 
 def _withheld(trials: list[Trial], reports: list[dict]) -> list[str]:

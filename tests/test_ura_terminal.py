@@ -15,6 +15,25 @@ from examples.blackbox_agent.libero_transfer import BowlTransfer
 
 
 class AdapterTests(unittest.TestCase):
+    def test_runtime_failures_are_not_policy_outcomes(self):
+        adapter = BowlTransfer(None, dict(data=".", python=sys.executable, stop_ura_on_terminal=True))
+        for success in (True, False):
+            episode = SimpleNamespace(task={"agent": "ura"}, directory="test", metrics={"initial_steps": 2},
+                                      observation=dict(terminated=False, success=success, step=3))
+            for result in (None, {}, dict(stop_reason=None, error="provider failure"),
+                           dict(stop_reason="interrupted"), dict(stop_reason="wall_time_limit"),
+                           dict(stop_reason="max_turns", error="provider failure"),
+                           dict(stop_reason=None, error="TransportClosedError: closed")):
+                with (self.subTest(result=result, success=success),
+                      patch("examples.blackbox_agent.libero_transfer.validate_agent_result", return_value=result),
+                      self.assertRaises(OSError)):
+                    adapter.reward(episode, None)
+            for reason in (None, "max_turns"):
+                with patch("examples.blackbox_agent.libero_transfer.validate_agent_result",
+                           return_value=dict(stop_reason=reason, error=None)):
+                    self.assertEqual(adapter.reward(episode, None), float(success))
+            self.assertTrue(episode.metrics["truncated"])
+
     def test_stop_requires_simulator_confirmation_and_keeps_reward(self):
         adapter = BowlTransfer(None, dict(data=".", python=sys.executable, stop_ura_on_terminal=True))
         episode = SimpleNamespace(task={"agent": "ura"}, directory="test", metrics={"initial_steps": 2},
@@ -43,7 +62,7 @@ class AdapterTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_URA"), "requires URA and Codex SDK")
 class TerminalTests(unittest.TestCase):
-    def run_agent(self, enabled, finish=False):
+    def run_agent(self, enabled, finish=False, fail_first=False):
         requests, actions = [], []
         tool = "finish_task" if finish else "run_program"
 
@@ -73,6 +92,9 @@ class TerminalTests(unittest.TestCase):
                     return
                 requests.append(body)
                 turn = len(requests)
+                if fail_first and turn == 1:
+                    self.send_error(503, "Unavailable")
+                    return
                 message = dict(role="assistant", content="done")
                 if turn <= (1 if finish else 2):
                     name = next(t["function"]["name"] for t in body["tools"]
@@ -103,6 +125,10 @@ class TerminalTests(unittest.TestCase):
             finally:
                 http.shutdown()
                 thread.join()
+        if fail_first:
+            self.assertTrue(requests)
+            self.assertIn("Incomplete or retried URA policy request", result["errors"])
+            return
         self.assertFalse(result["errors"])
         self.assertEqual(actions, ["test"] if finish else ["test", "test"])
         self.assertEqual(len(requests), len(actions) + int(not enabled))
@@ -121,3 +147,6 @@ class TerminalTests(unittest.TestCase):
 
     def test_default_keeps_final_response(self):
         self.run_agent(False)
+
+    def test_provider_failure_invalidates_the_episode_even_if_retried(self):
+        self.run_agent(True, fail_first=True)

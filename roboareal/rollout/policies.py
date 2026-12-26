@@ -21,7 +21,7 @@ FOLDER = "policies"
 FILES = ("adapter_config.json", "adapter_model.safetensors")
 # Hold the physics and the URA exit condition fixed across training treatments.
 NATIVE_PANEL = dict(libero_arm="reference", stop_ura_on_terminal=True,
-                    agent_generation="training_limits_v1")
+                    agent_generation="training_limits_v1", require_complete_ura_requests=True)
 # Lost worker records hide sampled groups, not which weights were published.
 _WORKER_PROBLEMS = {"worker_corrupt_lines", "worker_lost_records", "untraced_groups"}
 # Launch settings that evaluation chooses itself, as in legacy run journals.

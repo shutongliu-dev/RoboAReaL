@@ -130,7 +130,8 @@ def main():
     gateway = ProviderGateway(args.policy_url, trace_dir=out / runtime.trace_directory,
                               artifacts=artifacts, adapter=_CappedAdapter(), protocol=runtime.protocol,
                               model_binding=runtime.binding, event_bus=bus,
-                              request_timeout_s=min(args.timeout, 120), max_retries=1,
+                              request_timeout_s=min(args.timeout, 120),
+                              max_retries=0 if args.max_new_tokens is not None else 1,
                               retry_backoff_initial_s=1)
     errors = []
     result = None
@@ -148,6 +149,14 @@ def main():
                 close()
             except Exception:
                 pass
+    if args.max_new_tokens is not None:
+        # The native proxy exports every generated call. A client retry must
+        # never train a response that the agent did not receive.
+        exchanges = gateway.trace_records
+        if not exchanges or any(not row.get("complete") or row.get("status") != 200
+                                or row.get("error") or row.get("response_error")
+                                or len(row.get("provider_attempts") or ()) > 1 for row in exchanges):
+            errors.append("Incomplete or retried URA policy request")
     payload = {"result": None if result is None else
                {k: getattr(result, k, None) for k in ("success", "message", "error", "stop_reason",
                                                        "tool_calls", "elapsed_s")},

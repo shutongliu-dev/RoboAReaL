@@ -262,17 +262,25 @@ class BowlTransfer:
     def reward(self, episode, process):
         result = validate_agent_result(episode)
         obs = episode.observation
-        if self.stop_ura_on_terminal and result:
+        if self.stop_ura_on_terminal and episode.task["agent"] == "ura":
+            if not isinstance(result, dict) or not result:
+                raise OSError(f"Missing URA result, see {episode.directory}")
             reason = result.get("stop_reason")
+            error = result.get("error")
             if reason in ("environment_terminal", "agent_finished"):
                 if reason == "environment_terminal" and not obs["terminated"]:
                     raise ValueError("Agent reported a terminal action without simulator confirmation")
                 # URA closes the SDK transport when cancelling a turn. Preserve
                 # that diagnostic separately from the simulator's binary outcome.
-                error = result.get("error")
                 if error and not str(error).startswith("TransportClosedError:"):
                     raise OSError(f"Agent failed during cancellation, see {episode.directory}")
                 episode.metrics.update(ura_stop=reason, ura_transport_closed=bool(error))
+            elif error or reason not in (None, "max_turns"):
+                # The SDK reports transport failures, timeouts and interruptions
+                # in the result even when its launcher exits successfully.
+                raise OSError(f"URA did not finish cleanly, see {episode.directory}")
+            elif reason == "max_turns":
+                episode.metrics.update(ura_stop=reason, truncated=True)
         episode.metrics.update(
             success=obs["success"],
             terminal=obs["terminated"],

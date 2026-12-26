@@ -15,12 +15,15 @@ from .ledger import WORKER_FILE, Ledger
 
 def validate_robot(robot):
     required = {"groups_per_epoch", "episode_timeout", "turn_limit", "options"}
-    optional = {"render_gpu", "libero_arm", "prefetch"}
+    optional = {"render_gpu", "libero_arm", "prefetch", "max_failed_groups"}
     if not isinstance(robot, dict) or not required <= robot.keys() or robot.keys() - required - optional:
         raise ValueError("Expected groups_per_epoch, episode_timeout, turn_limit, options and optional render_gpu")
     for key in required - {"options"}:
         if type(robot[key]) is not int or robot[key] <= 0:
             raise ValueError(f"Invalid robot {key}")
+    if "max_failed_groups" in robot and ("libero_arm" not in robot
+            or type(robot["max_failed_groups"]) is not int or robot["max_failed_groups"] < 1):
+        raise ValueError("max_failed_groups must be a positive integer for a pinned LIBERO workflow")
     if "render_gpu" in robot and (type(robot["render_gpu"]) is not int or robot["render_gpu"] < 0):
         raise ValueError("Expected a nonnegative worker-local render_gpu")
     options = robot["options"]

@@ -101,6 +101,8 @@ def trial_record(config, robot: dict, plan: dict) -> dict:
         treatment["execution"] = adapter.get("execution", {})
     task = dict(adapter=options["adapter"], adapter_options=option_digests(adapter, libero="libero_arm" in robot),
                 **{key: robot[key] for key in ("groups_per_epoch", "turn_limit", "episode_timeout")})
+    if "libero_arm" in robot:
+        task["max_failed_groups"] = robot.get("max_failed_groups", 8)
     experiment = json.loads(json.dumps(
         dict(learning=learning, task=task, model=model_manifest(config.actor.path)), default=str))
     deployment = {key: plan[key] for key in ("scheduler", "nodes", "gpus_per_node", "allocated_gpus", "actor", "rollout")}

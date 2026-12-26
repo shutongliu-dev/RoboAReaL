@@ -26,7 +26,7 @@ from roboareal.backends.journal import RunJournal  # noqa: E402
 from roboareal.inference.draws import case_key, draw_seed, schedule  # noqa: E402
 from roboareal.rollout.evaluate import summarize  # noqa: E402
 from roboareal.rollout.ledger import Ledger, launches  # noqa: E402
-from roboareal.rollout.policies import FILES, archive_policy, published_policies  # noqa: E402
+from roboareal.rollout.policies import FILES, NATIVE_PANEL, archive_policy, published_policies  # noqa: E402
 from roboareal.rollout.training_report import load_trial  # noqa: E402
 from roboareal.rollout.trial import _digest, check_trial, claim_trial, source_digest  # noqa: E402
 
@@ -181,7 +181,7 @@ def evaluate(argv):
     with RunJournal(args.output).lock():
         write(args.output / "evaluation-plan.json", dict(
             source=str(args.run), steps=args.steps, digests=digests, tasks=tasks, sampling=sampling,
-            initial_launch=launches(args.run)[0], agent_workspace=str(args.agent_workspace)))
+            initial_launch=launches(args.run)[0], agent_workspace=str(args.agent_workspace), native_panel=NATIVE_PANEL))
         entries = []
         for step, weight in zip(args.steps, digests, strict=True):
             rows = []

@@ -8,10 +8,12 @@ from pathlib import Path
 import re
 import secrets
 from threading import Lock
+from weakref import WeakKeyDictionary
 
 from areal.api.io_struct import get_versioned_lora_name
 from areal.api.workflow_api import RolloutWorkflow
 from areal.infra import workflow_context
+from areal.infra.workflow_executor import WorkflowContractError
 
 from roboareal.inference.areal_proxy import PinnedEngine, serve_proxy
 from roboareal.inference.episodes import call_disposition
@@ -43,6 +45,27 @@ class _WorkerEngine(PinnedEngine, _EngineView):
 _lock = Lock()
 _listener = None
 _stack = ExitStack()
+_failures = WeakKeyDictionary()
+_failure_lock = Lock()
+
+
+def _worker_admission(engine):
+    # The v1 controller already limits all admissions. Its worker has a second
+    # counter that never sees late rejections in RobotController.prepare_batch.
+    # Use AReaL's own no-lag-limit convention on that local counter only. The
+    # concurrency limit, global budget and per-episode lag checks stay intact.
+    manager = engine.workflow_executor.staleness_manager
+    with manager.lock:
+        manager.max_staleness = int(1e12)
+
+
+def _count_failure(engine):
+    # AReaL instantiates a new workflow for every group. Share the streak
+    # across groups on one engine without retaining it after destruction.
+    with _failure_lock:
+        count = _failures.get(engine, 0) + 1
+        _failures[engine] = count
+        return count
 
 
 def close_proxy():
@@ -118,9 +141,11 @@ def informative_group(data):
 class PinnedRobotWorkflow(RolloutWorkflow):
     """AReaL creates this once per submit and shares it among grouped samples."""
 
-    def __init__(self, *, robot, output, model_name, update_path):
+    def __init__(self, *, robot, output, model_name, update_path, controller_managed=False):
         self.robot, self.output, self.model_name = robot, output, model_name
         self.update_path = update_path
+        self._controller_managed = controller_managed
+        self._failed = False
         self._task = self._binding = self._tally = self._policy = self._ledger = None
         # The dataset index repeats across epochs. Keep separate dispatches distinct.
         self._dispatch_id = secrets.token_hex(16)
@@ -129,10 +154,12 @@ class PinnedRobotWorkflow(RolloutWorkflow):
         ctx = workflow_context.get()
         index = data["robot_group"]
         if type(index) is not int or not 0 <= index < self.robot["groups_per_epoch"]:
-            raise ValueError("Invalid robot task index")
+            raise WorkflowContractError("Invalid robot task index")
         # Capture before the first await, including when a sibling waits for a slot.
         task = (ctx.task_id, index)
         if self._binding is None:
+            if self._controller_managed:
+                _worker_admission(engine)
             self._task = task
             self._tally = GroupTally(self._dispatch_id, ctx.group_size)
             self._binding = asyncio.create_task(asyncio.to_thread(
@@ -152,9 +179,23 @@ class PinnedRobotWorkflow(RolloutWorkflow):
             raise
         except Exception as exc:
             error = exc
+            # Fixed-size AReaL batches replace normal failures indefinitely.
+            # Escalate one failure per group via its native terminal channel.
+            if not self._failed:
+                self._failed = True
+                count = _count_failure(engine)
+                if count >= self.robot.get("max_failed_groups", 8):
+                    raise WorkflowContractError(
+                        f"{count} consecutive robot groups failed on this worker. "
+                        f"Last error: {type(exc).__name__}. Check the rollout worker log."
+                    ) from exc
             raise
         finally:
             settled = self._tally.finish(ctx.sample_idx, outcome, reward=reward, error=error)
+            if settled and not self._failed and "cancelled" not in self._tally.outcomes.values():
+                # Stale and equal-reward groups are legitimate sampling outcomes.
+                with _failure_lock:
+                    _failures.pop(engine, None)
             if settled and self._ledger is not None:
                 self._ledger.append("group", **self._tally.record(self._policy, engine.get_version()))
 

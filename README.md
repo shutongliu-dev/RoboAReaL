@@ -142,7 +142,7 @@ python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 2 3 4 5 --run
 python -m recipes.libero.native_study runs/pair-812 --report
 ```
 
-The study checks for busy devices before launch. It runs a two-update smoke test and evaluation, then trains each configuration for **32 updates** with 24 episodes per update. It evaluates the same **68 cases** at steps **0, 12, 24 and 32**. The [reports](docs/native-areal-cluster.md#采样和训练报告) cover updates per hour, GPU-hours per update, policy lag and time to a shared success target.
+The study checks for busy devices before launch. Its three-update smoke test checks that training actually used rollouts from an updated policy. After a short evaluation, each configuration trains for **32 updates** with 24 episodes per update. Both runs evaluate the same **68 cases** at steps **0, 12, 24 and 32**. The [reports](docs/native-areal-cluster.md#采样和训练报告) cover updates per hour, GPU-hours per update, policy lag and time to a shared success target.
 
 **Validation scope.** AReaL has resolved the 2/4/6-GPU configurations, and the six-GPU study has passed the software checks on an H100 host. CPU tests exercise [two-rank FSDP updates](tests/test_native_update.py) and [a full Qwen3.5-4B LoRA update on synthetic inputs](tests/test_native_checkpoint_cpu.py). Native GPU training, multi-host scaling and the [128-GPU placement plan](docs/native-areal-cluster.md#部署与运行) still need hardware validation.
 

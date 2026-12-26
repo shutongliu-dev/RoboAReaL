@@ -12,6 +12,7 @@ from roboareal.backends.journal import read_json
 
 from .compare import compare
 from .ledger import launches
+from .policies import NATIVE_PANEL
 from .training_report import Trial, load_trial, summarize_trial
 from .trial import differences, read_trial
 
@@ -118,20 +119,30 @@ def compare_trials(reference: Path, candidate: Path, *, reference_panels=(), can
                 matches = Path(plan["source"]).resolve() == root
             if not matches:
                 raise ValueError("Panel source does not match the trial for this published policy")
+            if plan.get("native_panel") != NATIVE_PANEL:
+                raise ValueError("Use the same native reference simulator and terminal behavior on both panels")
     # This checks every saved case, the summaries and the shared draw schedule.
     paired = compare(list(candidate_panels), against=list(reference_panels), draws=draws)
     base = compare(list(reference_panels), draws=0)
     curves = [_curve(trial, panel["steps"], target_hits)
               for trial, panel in zip(trials, (base, paired), strict=True)]
-    held_out = dict(panel_sha256=paired["panel_sha256"], sampling=paired["sampling"],
+    held_out = dict(panel_sha256=paired["panel_sha256"], sampling=paired["sampling"], native_panel=dict(NATIVE_PANEL),
                     **dict(zip(ROLES, curves, strict=True)),
-                    paired=[dict(step=row["step"], **{
-                        k: row["against"][k] for k in ("gained", "lost", "delta_pp", "paired_seed_bootstrap_95_pp")
-                        if k in row["against"]}) for row in paired["steps"]])
+                    paired=[dict(step=row["step"], **row["against"]) for row in paired["steps"]])
+    # Matched draws on identical initial weights provide a negative control.
+    # Keep observed learning curves and throughput even if this check fails.
+    zero = next(row for row in held_out["paired"] if row["step"] == 0)
+    score_withheld = []
+    if not zero["same_policy"]:
+        score_withheld.append("initial adapters differ")
+    elif zero.get("gained") or zero.get("lost"):
+        score_withheld.append("the same initial policy had different success outcomes on matched cases")
+    held_out["withheld"] = score_withheld
     if target_hits is not None:
         first = [curve["first_target"] for curve in curves]
         # A policy that meets the target before training says nothing about learning speed.
         learned = all(row and row["step"] for row in first)
         held_out.update(target_hits=target_hits, time_to_target_ratio=(
-            _ratio(first[0]["training_s"], first[1]["training_s"]) if learned and not withheld else None))
+            _ratio(first[0]["training_s"], first[1]["training_s"])
+            if learned and not withheld and not score_withheld else None))
     return dict(result, held_out=held_out)

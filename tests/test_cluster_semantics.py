@@ -384,11 +384,13 @@ class ActorTests(unittest.TestCase):
             trainer.ledger = Ledger(role_path(root, "controller", name), "controller", durable=True)
             self.addCleanup(trainer.ledger.close)
             trainer.config = SimpleNamespace(experiment_name="e", trial_name="t", cluster=SimpleNamespace(fileroot=tmp))
+            trainer.actor = SimpleNamespace()
             initial = transport / "initial"
             with (patch.object(PPOTrainer, "_save_initial_lora_weights", lambda self: export(initial, 0.)),
                   patch("roboareal.trainer.robot_actor.WeightUpdateMeta.from_disk",
                         return_value=SimpleNamespace(path=str(transport / "weight_update")))):
                 trainer._save_initial_lora_weights()
+            self.assertEqual(trainer.actor.initial_adapter, str(initial))
             actor = object.__new__(RobotActor)
             with (patch.object(FSDPPPOActor, "_save_lora_to_hf", lambda self, path: export(path, 1.)),
                   patch("roboareal.trainer.robot_actor.dist.get_rank", return_value=1) as rank):

@@ -1,6 +1,7 @@
 """AReaL v1 FSDP extension for variable-length, multi-call robot episodes."""
 
 import json
+import logging
 import math
 from pathlib import Path
 import re
@@ -11,6 +12,7 @@ import torch.distributed as dist
 from areal import PPOTrainer
 from areal.api.io_struct import WeightUpdateMeta
 from areal.engine.fsdp_engine import FSDPPPOActor
+from areal.infra.scheduler.local import LocalScheduler
 from areal.trainer.ppo.actor import PPOActorController
 from areal.utils.data import MicroBatchList
 
@@ -22,6 +24,7 @@ from roboareal.rollout.policies import archive_policy
 from roboareal.trajectory import group_advantages
 from .partition import order_modalities
 from .response_logits import ResponseLogits
+from .sglang import verify_replicas
 
 
 def adapter_receipt(update_path, revision):
@@ -268,6 +271,17 @@ class RobotController(PPOActorController):
 
     ledger = learner_path = ready = None
 
+    def connect_engine(self, rollout, meta):
+        verify_replicas(rollout, meta.lora_name, 0, self.initial_adapter)
+        return super().connect_engine(rollout, meta)
+
+    def update_weights(self, meta):
+        # Both the normal PPO loop and checkpoint recovery call this before
+        # advancing the actor and rollout versions.
+        result = super().update_weights(meta)
+        verify_replicas(self.rollout, meta.lora_name, meta.version, meta.path)
+        return result
+
     def prepare_batch(self, dataloader, *args, **kwargs):
         config = self.rollout.config
         if self.ready is None:
@@ -297,7 +311,26 @@ class RobotTrainer(PPOTrainer):
     def __init__(self, config, *args, ledger, learner_path, **kwargs):
         # The upstream constructor creates the actor and exports revision zero.
         self.ledger, self.learner_path = ledger, learner_path
-        super().__init__(config, *args, **kwargs)
+        try:
+            super().__init__(config, *args, **kwargs)
+        except (KeyboardInterrupt, SystemExit):
+            # PPOTrainer already calls close() on ordinary exceptions.
+            self.close()
+            raise
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            # A failed launch_server can leave a registered RPC worker before
+            # PPOTrainer assigns self.rollout. Reap only this local scheduler's
+            # remaining workers while its async cleanup can still run.
+            scheduler = getattr(self, "scheduler", None)
+            if isinstance(scheduler, LocalScheduler):
+                try:
+                    scheduler.delete_workers(reverse_order=True)
+                except Exception:
+                    logging.getLogger(__name__).exception("Failed to close local AReaL workers")
 
     def _create_train_engine(self, actor_config, alloc):
         actor = RobotController(train_engine=RobotActor, config=actor_config, scheduler=self.scheduler)
@@ -307,6 +340,7 @@ class RobotTrainer(PPOTrainer):
 
     def _save_initial_lora_weights(self):
         path = super()._save_initial_lora_weights()
+        self.actor.initial_adapter = path
         cfg = self.config
         update = WeightUpdateMeta.from_disk(cfg.experiment_name, cfg.trial_name, cfg.cluster.fileroot)
         record_adapter(path, update.path, 0)

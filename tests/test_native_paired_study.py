@@ -118,7 +118,7 @@ class PairedStudyTests(StudyCase):
         plan = self.main()
         self.assertTrue(plan["ready"])
         self.assertEqual(plan["budget"]["reference"], dict(updates=6, trained_episodes=144, held_out_cases=48))
-        self.assertEqual(plan["budget"]["smoke"]["updates"], 2)
+        self.assertEqual(plan["budget"]["smoke"]["updates"], 3)
         self.assertEqual(len(plan["commands"]), 6)
         self.assertIn("libero-6gpu.yaml", plan["commands"][0])
         self.smi(host="a", pids={"4": [123]}, used={"5": 9000})

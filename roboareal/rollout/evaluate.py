@@ -18,7 +18,7 @@ from roboareal.inference.draws import schedule, validate as validate_draws
 from roboareal.inference.router import ReplicaPool
 from .external import ExternalRollouts
 from .ledger import launches
-from .policies import evaluation_run, is_native
+from .policies import NATIVE_PANEL, evaluation_run, is_native
 
 
 def case_record(task, binding, row):
@@ -174,6 +174,7 @@ def evaluate(cli):
         if native_launches := launches(source):
             # Stable across recovery and moving the archive to an evaluation host.
             plan["initial_launch"] = native_launches[0]
+            plan["native_panel"] = NATIVE_PANEL
         if args.evaluation_workspace is not None:
             plan["agent_workspace"] = str(args.evaluation_workspace)
         if args.evaluation_sampling is not None:

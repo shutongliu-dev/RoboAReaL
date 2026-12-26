@@ -13,7 +13,7 @@ from recipes.libero.execution_study import job_templates
 from roboareal.cli import main
 from roboareal.inference.draws import case_key, draw_seed, schedule
 from roboareal.rollout.evaluate import committed_policies, summarize
-from roboareal.rollout.policies import FILES, archive_policy, policy_path, published_policies
+from roboareal.rollout.policies import FILES, NATIVE_PANEL, archive_policy, policy_path, published_policies
 from roboareal.rollout.training_report import load_trial
 from roboareal.rollout.trial import _digest, model_manifest, option_digests
 from roboareal.rollout.trial_compare import compare_trials
@@ -57,6 +57,7 @@ class NativeStudyTests(unittest.TestCase):
         root = self.tmp / arm
         self.receipt(root, arm, **changes)
         trial = SimulatedTrial(root, gpus=gpus)
+        self.addCleanup(trial.close)
         trial.launch()
         trial.now += wait * 10**9
         for version in range(updates):
@@ -82,7 +83,8 @@ class NativeStudyTests(unittest.TestCase):
             entries.append(dict(step=step, digest=digests[step], **summarize(rows)))
         (root / "evaluation.json").write_text(json.dumps(entries))
         (root / "evaluation-plan.json").write_text(json.dumps(dict(
-            source=str(trial.root), steps=steps, tasks=tasks, sampling=SAMPLING, digests=[digests[s] for s in steps])))
+            source=str(trial.root), steps=steps, tasks=tasks, sampling=SAMPLING, digests=[digests[s] for s in steps],
+            native_panel=NATIVE_PANEL)))
         return root
 
     def test_archive_is_atomic_and_keeps_superseded_weights(self):
@@ -100,6 +102,7 @@ class NativeStudyTests(unittest.TestCase):
         self.receipt(self.tmp / "integrated", "integrated")
         root = self.tmp / "integrated"
         trial = SimulatedTrial(root)
+        self.addCleanup(trial.close)
         trial.launch()
         for version in range(2):
             trial.update(version)
@@ -112,11 +115,13 @@ class NativeStudyTests(unittest.TestCase):
         self.assertEqual({b["revision"]: b["weight_sha256"] for b in bindings}, policies)
         self.assertEqual((Path(bindings[2]["adapter"]) / FILES[1]).read_text(), policies[2])
         self.assertIsNone(retired(2))
-        execution = configuration["backend_options"]["adapter_options"]["execution"]
-        self.assertTrue(execution["fused_osc"])
+        options = configuration["backend_options"]["adapter_options"]
+        self.assertNotIn("execution", options)
+        self.assertTrue(options["stop_ura_on_terminal"])
         self.assertEqual((configuration["seed"], configuration["deployment"]), (812, {}))
         self.assertFalse({"port", "policy_gpu", "render_gpus", "memory_fraction"} & configuration.keys())
         # Lost worker records do not affect policy identity. Lost controller records do.
+        trial.worker.close()
         trial.worker.path.unlink()
         self.assertEqual(len(published_policies(root, load_trial(root))), 3)
         policy_path(root, 2, policies[2]).rename(self.tmp / "moved")
@@ -171,6 +176,27 @@ class NativeStudyTests(unittest.TestCase):
             compare_trials(reference.root, candidate.root, draws=0, reference_panels=panels["candidate_panels"],
                            candidate_panels=panels["reference_panels"])
 
+    def test_initial_policy_disagreement_only_withholds_learning_speed(self):
+        reference = self.trial("reference")
+        candidate = self.trial("integrated", salt=100)
+        left, right = self.panel(reference, (1, 2, 3)), self.panel(candidate, (0, 3, 3))
+        panels = dict(reference_panels=[left], candidate_panels=[right])
+        result = compare_trials(reference.root, candidate.root, target_hits=3, draws=0, **panels)
+        self.assertIsNotNone(result["updates_per_hour_ratio"])
+        held = result["held_out"]
+        self.assertTrue(held["paired"][0]["same_policy"])
+        self.assertEqual(held["paired"][0]["first_difference"], {"identical": 4})
+        self.assertEqual(held["paired"][0]["equal_success"], 3)
+        self.assertFalse(held["paired"][1]["same_policy"])
+        self.assertIn("success outcomes", held["withheld"][0])
+        self.assertIsNone(held["time_to_target_ratio"])
+        plan = right / "evaluation-plan.json"
+        changed = json.loads(plan.read_text())
+        changed["native_panel"]["libero_arm"] = "integrated"
+        plan.write_text(json.dumps(changed))
+        with self.assertRaisesRegex(ValueError, "reference simulator"):
+            compare_trials(reference.root, candidate.root, draws=0, **panels)
+
     def test_panels_cannot_be_swapped_even_if_every_weight_matches(self):
         left, right = self.trial("reference"), self.trial("integrated")
         panels = [self.panel(t, (1, 2, 3)) for t in (left, right)]
@@ -214,6 +240,7 @@ class NativeStudyTests(unittest.TestCase):
     def test_recovered_time_includes_discarded_work(self):
         self.receipt(self.tmp / "reference", "reference")
         trial = SimulatedTrial(self.tmp / "reference")
+        self.addCleanup(trial.close)
         trial.launch()
         for version in range(2):
             trial.update(version)

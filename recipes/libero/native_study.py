@@ -28,7 +28,7 @@ from roboareal.inference.launch import distributed_launch_keys
 from roboareal.rollout.cluster_report import cluster_report
 from roboareal.rollout.ledger import launches
 from roboareal.rollout.panel_audit import finalize_panel, inspect_panel
-from roboareal.rollout.policies import published_policies
+from roboareal.rollout.policies import NATIVE_PANEL, published_policies
 from roboareal.rollout.training_report import load_trial, shortfall, summarize_trial
 from roboareal.rollout.trial import RECEIPT, differences, read_trial, source_digest
 from roboareal.rollout.trial_compare import compare_trials
@@ -84,9 +84,9 @@ class Stage:
 
 
 STAGES = dict(
-    # Two updates, then one held-out demonstration to prove that the evaluation
-    # environment serves a native adapter. Its score is never compared.
-    smoke=Stage("libero-robot.json", 2, (0, 2), (16,), resumable=False),
+    # At lag one both of the first two updates can consume revision zero.
+    # Require a later policy in training before starting the paired runs.
+    smoke=Stage("libero-robot.json", 3, (0, 3), (16,), resumable=False),
     reference=Stage("libero-reference.json", 32, (0, 12, 24, 32), tuple(range(16, 50))),
     integrated=Stage("libero-robot.json", 32, (0, 12, 24, 32), tuple(range(16, 50))),
 )
@@ -166,6 +166,8 @@ def _gate(path, kind, plan, trial, training):
     if not stage.resumable and (training["unpublished_steps"] or report["overall"]["malformed_receipts"]
                                 or report["sampled_groups"]["inconsistent"]):
         reasons.append("unpublished steps, or malformed or inconsistent episode receipts")
+    if not any(update.revision - 1 - lag > 0 for update in trial.updates for lag in update.lags):
+        reasons.append("no optimizer step consumed rollouts from an updated policy")
     if silent := sorted(set(_adapter().agents) - report["by_agent"].keys()):
         reasons.append(f"no scored episodes from {', '.join(silent)}")
     rendered = {gpu for worker in report["workers"].values() for gpu in worker["render_gpus"]}
@@ -221,7 +223,7 @@ def inspect_evaluation(panel, trial, kind, plan):
     policies = published_policies(trial, load_trial(trial))
     expected = dict(steps=list(stage.steps), digests=[policies[step]["weight_sha256"] for step in stage.steps],
                     tasks=_adapter().evaluation_tasks(stage.seeds), sampling=plan["sampling"],
-                    initial_launch=launches(trial)[0])
+                    initial_launch=launches(trial)[0], native_panel=NATIVE_PANEL)
     if changed := [key for key, value in expected.items() if saved.get(key) != value]:
         raise StudyError(f"Panel {panel.name} does not belong to this trial and schedule: {', '.join(changed)}")
     report = inspect_panel(panel)
@@ -418,7 +420,7 @@ class Study:
         except subprocess.TimeoutExpired:
             return ["SGLang import and argument check timed out"]
         if result.returncode:
-            return ["SGLang failed to load or rejected the training arguments. Check its kernel and PyTorch versions"]
+            return ["SGLang runtime check failed. See stderr for scheduler, kernel or argument incompatibilities"]
         self.runtime_checked = True
         return []
 

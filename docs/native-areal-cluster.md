@@ -48,7 +48,7 @@ cfg=configs/cluster/libero.yaml
 
 # 本机 2 卡，1 训练 + 1 采样，小批次冒烟
 roboareal cluster --config configs/cluster/libero-2gpu.yaml --dry-run \
-  train_dataset.batch_size=2 +total_train_steps=2 trial_name=smoke02
+  train_dataset.batch_size=2 +total_train_steps=3 trial_name=smoke02
 
 # Ray，2 节点 × 8 卡，8 训练 + 8 采样
 roboareal cluster --config "$cfg" --dry-run trial_name=scale16
@@ -67,7 +67,7 @@ roboareal cluster --config "$cfg" --dry-run trial_name=scale128 \
 
 | 方案 | 每批组数 | 每组采样 | 名义每批局数 | 每轮名义批次 |
 |---|---:|---:|---:|---:|
-| 本机 2 卡冒烟 | 2 | 3 | 6 | 128，示例限 2 步 |
+| 本机 2 卡冒烟 | 2 | 3 | 6 | 128，示例限 3 步 |
 | 本机 2、4、6 卡 | 8 | 3 | 24 | 32 |
 | Ray 16 卡 | 8 | 3 | 24 | 32 |
 | Ray 128 卡 | 64 | 3 | 192 | 4 |
@@ -86,7 +86,7 @@ roboareal cluster --config "$cfg" --dry-run trial_name=scale128 \
 
 #### 一条命令完成配对实验
 
-`recipes.libero.native_study` 依次执行两步冒烟、冒烟评测、参考组训练、集成组训练和两组留出评测，最后输出配对报告。每个阶段都调用下文的手动命令，在前台同步运行。**此流程只用模拟进程和 AReaL 的真实配置解析验证过，尚未在 CUDA 上训练。**
+`recipes.libero.native_study` 依次执行三步冒烟、冒烟评测、参考组训练、集成组训练和两组留出评测，最后输出配对报告。每个阶段都调用下文的手动命令，在前台同步运行。**完整 CUDA 训练与配对收益仍待实测。**
 
 先在训练环境中设置 `MODEL`、`LIBERO_DATA`、`LIBERO_PYTHON` 和两个 Agent 的变量，并编译原生扩展。`AREAL_ROOT` 由命令设为实验目录下的 `areal/`。下例的 vLLM 位于另一个环境，该环境还需安装 `torch`、`transformers`、`safetensors`、`h5py` 和 `msgpack`。
 
@@ -105,7 +105,15 @@ python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report
 
 `--gpus` 接受 2、4 或 6 个 `nvidia-smi` 编号，并据此选择上表的配置。作业已有 `CUDA_VISIBLE_DEVICES` 时只能从中选取。计划列出预算、六条实际命令和阻碍启动的问题。有问题时返回非零状态。
 
-[推理环境检查](../recipes/libero/native_runtime.py) 在隐藏 GPU 的子进程中解析原生 AReaL 生成的 SGLang 参数，并加载内核、HTTP 服务、调度器和 Qwen3.5 模型模块。内核必须与 PyTorch 及其 CUDA 运行库匹配。仅检查包名或执行 `--help` 都可能漏掉动态链接错误。通过检查后仍须用冒烟阶段验证 GPU 上的模型加载、推理、训练和评测。启动时会记录内核版本。直接从源码导入且没有安装元数据的 AReaL 使用 Python 源码摘要。
+[推理环境检查](../recipes/libero/native_runtime.py) 在隐藏 GPU 的子进程中解析 AReaL 生成的 SGLang 参数，加载内核、HTTP 服务、Qwen3.5 和 OpenAI 代理，核对调度器与 CUTLASS 的延迟调用，并用 `nvcc` 编译一个 C++20 对象文件。通过预检后仍需在 GPU 上验证加载、生成、训练和评测。直接从源码导入且没有安装元数据的 AReaL 使用 Python 源码摘要。
+
+| 失败位置 | 检查项 |
+| --- | --- |
+| 采样子进程导入失败 | AReaL 2.1.1 调用七参数 `configure_scheduler`。SGLang 0.5.11 已改接口，可用上游锁定的 0.5.10.post1，并核对内核与 PyTorch、CUDA 的链接。 |
+| CUTLASS 构建失败 | CUTLASS DSL 4.9 需要支持 `map_dataclass_to_tuple` 的 TVM-FFI。已验证 0.1.16 提供该接口。 |
+| 首次生成报缺少 `<concepts>` | 检查 worker 的 `CUDA_HOME`、`NVCC_CCBIN`、`CXX` 和 `PATH`。CUDA 12.8 配 G++ 10.5 能编译 H100 的 SGLang `resolve_future_token_ids` 内核。 |
+
+本地训练启动失败时，训练器通过本次作业的 LocalScheduler 回收已注册的残留 worker。初始策略、每次更新和恢复时，控制器核对各 SGLang 副本 `/v1/models` 中的 LoRA 别名与路径。缺失、重复或指向其他路径都会阻止继续训练。
 
 | 情况 | 处理方式 |
 |---|---|
@@ -113,7 +121,7 @@ python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report
 | Ctrl-C、SIGTERM 或终端断开 | 向当前阶段发送一次中断，等它写完结束记录并退出。评测会先完成正在运行的用例。不要再对控制器使用 `kill -9`。 |
 | 训练失败 | 保留试验并退出。重跑时从最近的恢复点继续，已花费的时间计入结果。 |
 | 控制器被强制终止 | 该次启动的耗时无法确认，配对比值不再成立。命令拒绝继续，加 `--new-attempt integrated` 可保留旧试验并从头训练该组。报告在 `discarded_attempts` 中列出弃用的试验。 |
-| 冒烟未通过 | 下次运行使用新的试验名。要求单次启动完成两次更新、每次更新都改变权重、策略均已归档、两种 Agent 都有得分记录，且每张采样卡都有仿真。 |
+| 冒烟未通过 | 下次运行使用新的试验名。单次启动须完成三次更新，每步改变权重并归档策略。允许滞后一步时，前两步都可能用初始策略的样本，因此还会核对至少一批实际用了更新后的策略。两种 Agent 都要有得分记录，每张采样卡都要有仿真。 |
 | 评测中断 | 已完成的用例不重采。残留的工作目录移到 `interrupted/`，不删除。 |
 | 代码、配置、设备、驱动、模型、依赖版本或种子改变 | 拒绝继续，并列出改变的字段。恢复原状，或换用新目录。 |
 
@@ -124,7 +132,7 @@ python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report
 - 实验期间不要更新这份代码。命令在每个阶段前检查源码，训练中途的改动要到阶段结束后才能发现。
 - 记录不包含 URA、Qwen Code 和 LIBERO 数据的内容摘要，只核对它们的路径。
 - 命令不检查磁盘余量，也无法发现其他容器中显存占用低于 1 GiB 的进程。
-- 两步冒烟允许策略滞后一步，可能只采到初始策略的轨迹。用 `cluster-report` 查看正式训练的 `policy_revisions`，确认出现版本 1 或更高。
+- 三步冒烟覆盖更新后策略的采样与消费。长期训练的稳定性和学习效果仍需查看正式训练的 `policy_revisions`、有效更新记录和留出集曲线。
 - `PYTHONPATH` 会同时传给训练和评测环境，不要在其中加入某个环境的 `site-packages`。
 
 #### 手动分步运行
@@ -133,16 +141,16 @@ python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report
 
 沿用上面的环境变量。下面假设作业获分配 GPU 0–5。在共享机器上使用实际获分配的数字编号，不要覆盖资源管理器给出的限制。实际启动会检查编号是否重复和 CUDA 可见卡数，无法判断其他作业是否占卡。
 
-先跑两步冒烟。最后一条命令在记录不一致、训练未正常结束或更新不足两次时返回非零状态。
+先跑三步冒烟。最后一条命令在记录不一致、训练未正常结束或更新不足三次时返回非零状态。
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0,1,2,3,4,5
 cfg=configs/cluster/libero-6gpu.yaml
 trials=$AREAL_ROOT/robot/robo_libero
 id=$(date +%Y%m%d%H%M%S)
-roboareal cluster --config "$cfg" --dry-run trial_name="smoke_$id" +total_train_steps=2
-roboareal cluster --config "$cfg" trial_name="smoke_$id" +total_train_steps=2
-roboareal cluster-report "$trials/smoke_$id" --require-updates 2
+roboareal cluster --config "$cfg" --dry-run trial_name="smoke_$id" +total_train_steps=3
+roboareal cluster --config "$cfg" trial_name="smoke_$id" +total_train_steps=3
+roboareal cluster-report "$trials/smoke_$id" --require-updates 3
 ```
 
 冒烟通过后，在同一组 GPU 上依次训练两组。开启逐步恢复点后，中断时用原命令重跑即可继续。
@@ -176,7 +184,11 @@ roboareal cluster-compare "$trials/ref_$id" "$trials/opt_$id" --target-hits 42 \
 
 机器人记录位于 `$AREAL_ROOT/robot/<experiment_name>/<trial_name>/<worker-id>/<episode-id>/`，其中 `episode.json` 保存归一化前的奖励、场景槽、工具名和指标。试验目录中的 `run.json` 保存实验、仿真组别和部署信息，`ledger/` 保存更新记录，`policies/` 保存每个已发布的 LoRA。AReaL 单独写训练日志、模型和恢复数据。
 
+两组留出评测都使用 Reference 的物理仿真，URA 在终止动作后退出。评测计划记录 `native_panel`，缺少该记录的旧面板需重新评测。报告的 `held_out.paired` 逐步列出策略摘要是否相同、首次分歧位置及各 Agent 的一致性。若第 0 步相同策略在配对案例上的成功结果不同，报告保留曲线和训练吞吐，省略达标时间比，并在 `held_out.withheld` 中说明原因。
+
 ### 采样和训练报告
+
+原生 LIBERO 采样由控制器统一限制策略滞后。worker 保留本机并发上限，独立检查每组策略版本。控制器丢弃过期组后会归还额度。单个 worker 连续失败 8 组时，AReaL 抛出 `WorkflowContractError`，避免固定批次无限重试。可在机器人 JSON 中用 `max_failed_groups` 调整该上限。同奖励组和过期组不算运行错误。
 
 ```bash
 roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
@@ -236,7 +248,7 @@ ROBOAREAL_TEST_PROCESSOR="$MODEL" ROBOAREAL_TEST_NATIVE=1 \
 
 [记录测试](../tests/test_training_ledger.py)、[试验标识测试](../tests/test_trial_identity.py) 和 [配对测试](../tests/test_native_study.py) 不需要 AReaL，用模拟事件覆盖中断、恢复、残缺文件和混合策略。[一键实验测试](../tests/test_native_paired_study.py) 启动真实子进程，注入崩溃、信号、强制终止、残留目录和配置漂移。训练、推理和 `nvidia-smi` 均由替身提供。[接口测试](../tests/test_cluster_contracts.py) 核对所依赖的 AReaL 2.1.1 接口。未启动真实 SGLang 推理、CUDA Graph 捕获或多机 GPU 优化器更新。
 
-1. **两卡闭环**。用独立资源跑两步，核对首个有效梯度、LoRA v0 到 v1 加载和下一批采样版本。记录实际 URA、Qwen Code 工具调用、图像及终止位置，排查全等分组和空响应。
+1. **两卡闭环**。用独立资源跑三步，核对首个有效梯度、LoRA v0 到 v1 加载和后续采样版本。记录实际 URA、Qwen Code 工具调用、图像及终止位置，排查全等分组和空响应。
 2. **跨机 16 卡**。核对每个 rank 的主机和设备、每副本版本、共享盘发布耗时、队列等待和仿真槽利用率。单独做一次失败和恢复演练，检查数据游标、优化器及版本连续性。
 3. **再扩至 128 卡**。上面的大小批次示例用于部署检查。评估扩展效率时需固定全局批次、任务与模型口径，增加训练轮数或任务数，并报告有效更新每小时、有效局数每 GPU 小时、尾部时延、丢组比例与策略滞后。验证学习收益另需独立留出集和同成功率耗时。旧版回放加速、单机结果和上游大规模论文都不能作为这个入口的实测结果。
 

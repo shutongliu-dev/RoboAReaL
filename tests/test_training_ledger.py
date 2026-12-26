@@ -39,7 +39,13 @@ class SimulatedTrial:
         with patch("roboareal.rollout.ledger.time.time_ns", return_value=self.now):
             ledger.append(kind, **fields)
 
+    def close(self):
+        if self.worker is not None:
+            for writer in (self.worker, self.controller, self.learner):
+                writer.close()
+
     def launch(self, recovered=None):
+        self.close()
         self.name = f"{self.now:020d}-{'0' * 8}"
         header = dict(accounting=True, allocated_gpus=self.gpus, groups_per_batch=self.batch,
                       samples_per_group=self.samples, max_lag=self.max_lag)
@@ -193,6 +199,7 @@ class TrainingReportTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.trial = SimulatedTrial(self.root)
+        self.addCleanup(self.trial.close)
 
     def report(self):
         report = training_report(self.root)
@@ -305,6 +312,7 @@ class TrainingReportTests(unittest.TestCase):
         self.assertFalse(report["verified"])
         self.assertEqual(report["problems"], dict(learner_lost_records=1, publication_without_step=1, revision_gap=1))
         path.write_bytes(b"".join(lines))
+        self.trial.close()
         next(self.root.glob(f"*/{WORKER_FILE}")).unlink()
         self.assertEqual(self.report()["problems"], {"untraced_groups": 4})
 

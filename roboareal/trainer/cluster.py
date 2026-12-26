@@ -228,6 +228,7 @@ def _train(config, robot, root, ledger, learner_path):
     with trainer_cls(config, train_dataset=dataset, **owned) as trainer:
         if workflow == PINNED:
             kwargs["update_path"] = trainer.weight_update_meta.path
+            kwargs["controller_managed"] = True
             if recovering(config):
                 info = trainer.recover_info
                 revision = info.last_step_info.global_step + 1 if info else 0

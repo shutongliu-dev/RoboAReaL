@@ -31,7 +31,9 @@ def sync_directory(path):
 def sync_checkpoint(path):
     for file in path.iterdir():
         if file.is_file():
-            with file.open("rb") as stream:
+            # Windows _commit requires a writable handle. Do not truncate the
+            # freshly archived checkpoint or require write access on POSIX.
+            with file.open("r+b" if os.name == "nt" else "rb") as stream:
                 os.fsync(stream.fileno())
     sync_directory(path)
     sync_directory(path.parent)
@@ -141,9 +143,10 @@ def loopback_address(endpoint):
 
 def verify_model_path(endpoint, alias, adapter):
     with urlopen(f"{endpoint}/v1/models", timeout=10) as response:
-        models = {item["id"]: item["root"] for item in json.load(response)["data"]}
-    if models.get(alias) != str(adapter.resolve()):
-        raise ValueError(f"vLLM did not register {alias} with the exported weights")
+        paths = [item["root"] for item in json.load(response)["data"] if item["id"] == alias]
+    if len(paths) != 1 or not (paths[0] == str(adapter.resolve())
+                                or (adapter.is_absolute() and paths[0] == str(adapter))):
+        raise ValueError(f"{endpoint} did not register {alias} with the exported weights")
 
 
 def restore_served_binding(endpoint, entry, *, sglang=False):

@@ -152,6 +152,8 @@ The study checks for busy devices before launch. Its three-update smoke test che
 
 **One H100, two live agents.** At [24 training episodes per update](docs/evidence/2026-12-26/native-smoke.md#eight-groups-per-update), native AReaL sampled 147 LIBERO episodes and trained on 72 with varied rewards in their groups. Qwen Code contributed 33 and Uni-Robot-Agent contributed 39. All three LoRA updates used the latest policy. The Integrated simulator reused 6,382 of 9,784 recorded control steps. A separate [serving test](tests/test_native_sglang_gpu.py) verified that releasing and restoring GPU memory preserved output probabilities.
 
+**When publication fails.** In a [longer Reference run](docs/evidence/2026-12-26/native-recovery.md#recovering-a-timed-out-publication), a timeout left two adapters labeled 17. AReaL restored revision 16, retrained the next batch and published the replacement. The report counts the failed attempt's time and excludes its uncommitted gradients. All 136 groups in the first 17 retained updates used the current policy.
+
 The [native study guide](docs/native-areal-cluster.md#同一训练预算能拿到什么策略) shows how to compare the latest evaluated checkpoint available to each arm under the same training GPU-hour cap.
 
 The six-GPU profile has passed software preflight. CPU tests cover [two-rank updates](tests/test_native_update.py). Multi-GPU training efficiency and the [128-GPU placement plan](docs/native-areal-cluster.md#部署与运行) still need hardware measurements.

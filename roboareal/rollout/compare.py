@@ -124,9 +124,12 @@ def _agreement(samples, reference):
                 equal_rewards=reward, equal_success=outcome if n == len(samples) else None)
 
 
-def compare(paths, baseline=0, draws=5000, *, against=None):
+def compare(paths, baseline=0, draws=5000, *, against=None, step_pairs=()):
+    """Compare checkpoints and optionally pair different (reference, candidate) steps."""
     if type(draws) is not int or draws < 0:
         raise ValueError("Specify a non-negative number of bootstrap draws")
+    if step_pairs and not against:
+        raise ValueError("Checkpoint pairs require reference panels")
     versions, panels, sampling = _panels(paths)
     if against:
         other_versions, other_panels, other_sampling = _panels(against)
@@ -164,6 +167,15 @@ def compare(paths, baseline=0, draws=5000, *, against=None):
                                     agents=by_agent,
                                     **_paired(samples, controls, draws), **_agreement(samples, controls))
         rows.append(stats)
-    return dict(baseline=baseline, bootstrap_draws=draws, steps=rows,
-                **({"sampling": sampling} if sampling is not None else {}),
-                panel_sha256=hashlib.sha256(_canonical(keys).encode()).hexdigest())
+    result = dict(baseline=baseline, bootstrap_draws=draws, steps=rows,
+                  **({"sampling": sampling} if sampling is not None else {}),
+                  panel_sha256=hashlib.sha256(_canonical(keys).encode()).hexdigest())
+    if step_pairs:
+        # Use the same validated cases and seed clusters as the equal-step comparisons.
+        result["step_pairs"] = []
+        for left, right in step_pairs:
+            if left not in other_panels or right not in panels:
+                raise ValueError("Cannot pair an unevaluated policy")
+            stats = _paired([panels[right][k] for k in keys], [other_panels[left][k] for k in keys], draws)
+            result["step_pairs"].append(dict(reference_step=left, candidate_step=right, **stats))
+    return result

@@ -182,12 +182,66 @@ class NativeStudyTests(unittest.TestCase):
             compare_trials(reference.root, candidate.root, draws=0, reference_panels=panels["candidate_panels"],
                            candidate_panels=panels["reference_panels"])
 
+    def test_equal_gpu_budgets_compare_the_latest_evaluated_policy_not_the_best(self):
+        ref = self.trial("reference", wait=20)
+        opt = self.trial("integrated", salt=100)
+        left, right = self.panel(ref, (1, 2, 3)), self.panel(opt, (1, 4, 2))
+        # Six GPUs. The first candidate policy is published exactly at 1/60 GPU hour.
+        with redirect_stdout(StringIO()) as output:
+            main(["cluster-compare", str(ref.root), str(opt.root),
+                  "--reference-panels", str(left), "--candidate-panels", str(right),
+                  "--gpu-hours", ".05", ".01", str(1/60), ".05", "1", "--draws", "100"])
+        held = json.loads(output.getvalue())["held_out"]
+        budgets = held["gpu_budgets"]
+        self.assertEqual(budgets["withheld"], [])
+        self.assertEqual(budgets["requested"], [.01, 1/60, .05, 1.0])
+        points = budgets["points"]
+        self.assertEqual([(p["reference"]["step"], p["candidate"]["step"]) for p in points],
+                         [(0, 0), (0, 1), (1, 2), (2, 2)])
+        self.assertEqual(points[1]["candidate"]["remaining_gpu_hours"], 0)
+        self.assertAlmostEqual(points[2]["candidate"]["gpu_hours"], 1/30)
+        self.assertAlmostEqual(points[2]["candidate"]["remaining_gpu_hours"], 1/60)
+        self.assertEqual(points[2]["candidate"]["hits"], 2)
+        self.assertEqual([p["paired"]["delta_pp"] for p in points], [0, 75, 0, -25])
+        self.assertEqual(points[1]["paired"]["seeds"], 4)
+        self.assertIn("paired_seed_bootstrap_95_pp", points[1]["paired"])
+        self.assertEqual(points[-1]["paired"]["lost"], 1)
+
+    def test_budget_uses_published_cost_after_recovery_and_never_invents_scores(self):
+        ref = self.trial("reference")
+        opt = self.trial("integrated")
+        opt.launch(recovered=1)
+        opt.update(1, salt=100)
+        opt.finish()
+        panels = dict(reference_panels=[self.panel(ref, (1, 3), (0, 2))],
+                      candidate_panels=[self.panel(opt, (1, 4), (0, 2))])
+        result = compare_trials(ref.root, opt.root, draws=0, gpu_hours=[.04, .05], **panels)
+        first, last = result["held_out"]["gpu_budgets"]["points"]
+        # The unevaluated step 1 is affordable. The republished step 2 costs 30s including rollback.
+        self.assertEqual((first["reference"]["step"], first["candidate"]["step"]), (2, 0))
+        self.assertEqual((last["candidate"]["step"], last["candidate"]["gpu_hours"]), (2, .05))
+        self.assertNotIn("paired_seed_bootstrap_95_pp", last["paired"])
+        for n in [True, -1., 0., float("nan"), float("inf")]:
+            with self.subTest(n=n), self.assertRaisesRegex(ValueError, "positive finite"):
+                compare_trials(ref.root, opt.root, gpu_hours=[n], **panels)
+        with self.assertRaisesRegex(ValueError, "both trials"):
+            compare_trials(ref.root, opt.root, gpu_hours=[1])
+
+    def test_budget_requires_comparable_resources(self):
+        ref, opt = self.trial("reference"), self.trial("integrated", gpus=3)
+        result = compare_trials(ref.root, opt.root, gpu_hours=[1], draws=0,
+                                reference_panels=[self.panel(ref, (1, 2, 3))],
+                                candidate_panels=[self.panel(opt, (1, 2, 3))])
+        self.assertIn("allocated_gpus", result["withheld"][0])
+        self.assertEqual(result["held_out"]["gpu_budgets"],
+                         dict(requested=[1], withheld=result["withheld"], points=[]))
+
     def test_initial_policy_disagreement_only_withholds_learning_speed(self):
         reference = self.trial("reference")
         candidate = self.trial("integrated", salt=100)
         left, right = self.panel(reference, (1, 2, 3)), self.panel(candidate, (0, 3, 3))
         panels = dict(reference_panels=[left], candidate_panels=[right])
-        result = compare_trials(reference.root, candidate.root, target_hits=3, draws=0, **panels)
+        result = compare_trials(reference.root, candidate.root, target_hits=3, draws=0, gpu_hours=[1], **panels)
         self.assertIsNotNone(result["updates_per_hour_ratio"])
         held = result["held_out"]
         self.assertTrue(held["paired"][0]["same_policy"])
@@ -195,6 +249,7 @@ class NativeStudyTests(unittest.TestCase):
         self.assertEqual(held["paired"][0]["equal_success"], 3)
         self.assertFalse(held["paired"][1]["same_policy"])
         self.assertIn("success outcomes", held["withheld"][0])
+        self.assertEqual(held["gpu_budgets"], dict(requested=[1], withheld=held["withheld"], points=[]))
         self.assertIsNone(held["time_to_target_ratio"])
         plan = right / "evaluation-plan.json"
         changed = json.loads(plan.read_text())

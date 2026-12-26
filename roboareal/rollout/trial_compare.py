@@ -6,6 +6,7 @@ trial, and ``withheld`` lists why a ratio between them would be misleading.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from roboareal.backends.journal import read_json
@@ -77,15 +78,35 @@ def _curve(trial: Trial, rows: list[dict], target: int | None) -> dict:
     return dict(steps=steps, first_target=next((row for row in steps if row["hits"] >= target), None))
 
 
+def _at_budget(trial: Trial, evaluated: set[int], hours: float) -> dict:
+    """Latest evaluated publication affordable at a cap, independent of its score.
+
+    Called only after validating a common allocation across all launches. The
+    controller clock includes prior attempts and work later rolled back.
+    """
+    gpus = trial.launches[0]["allocated_gpus"]
+    if type(gpus) is not int or gpus < 1:
+        raise ValueError("GPU budgets require a positive, fixed allocation")
+    for update in reversed(trial.updates):
+        cost = update.active_s * gpus / 3600
+        if update.revision in evaluated and cost <= hours:
+            return dict(step=update.revision, gpu_hours=round(cost, 9), remaining_gpu_hours=round(hours - cost, 9))
+    return dict(step=0, gpu_hours=0., remaining_gpu_hours=hours)
+
+
 def compare_trials(reference: Path, candidate: Path, *, reference_panels=(), candidate_panels=(),
-                   target_hits: int | None = None, draws: int = 5000) -> dict:
+                   target_hits: int | None = None, draws: int = 5000, gpu_hours=()) -> dict:
     """Ratios above one favor the candidate. ``training_s`` is controller time up to
     the publication, including startup and work that a recovery discarded."""
     roots = [Path(reference).resolve(strict=True), Path(candidate).resolve(strict=True)]
     if roots[0] == roots[1]:
         raise ValueError("Cannot compare a trial with itself")
-    if bool(reference_panels) != bool(candidate_panels) or (target_hits is not None and not reference_panels):
+    gpu_hours = tuple(gpu_hours)
+    if bool(reference_panels) != bool(candidate_panels) or ((target_hits is not None or gpu_hours) and not reference_panels):
         raise ValueError("Held-out comparison requires panels for both trials")
+    if any(type(n) not in (int, float) or not math.isfinite(n) or n <= 0 for n in gpu_hours):
+        raise ValueError("Specify positive finite GPU-hour budgets")
+    budgets = sorted(set(gpu_hours))
     if target_hits is not None and target_hits < 1:
         raise ValueError("Use a positive success target")
     records = [read_trial(root) for root in roots]
@@ -123,8 +144,16 @@ def compare_trials(reference: Path, candidate: Path, *, reference_panels=(), can
             if plan.get("native_panel") != NATIVE_PANEL:
                 raise ValueError("Use the same native reference simulator, terminal behavior and agent generation limits on both panels")
     # This checks every saved case, the summaries and the shared draw schedule.
-    paired = compare(list(candidate_panels), against=list(reference_panels), draws=draws)
     base = compare(list(reference_panels), draws=0)
+    points, selections = [], []
+    if budgets and not withheld:
+        evaluated = {row["step"] for row in base["steps"]}
+        for limit in budgets:
+            reference_point, candidate_point = (_at_budget(trial, evaluated, limit) for trial in trials)
+            points.append(dict(limit_gpu_hours=limit, reference=reference_point, candidate=candidate_point))
+            selections.append((reference_point["step"], candidate_point["step"]))
+    paired = compare(list(candidate_panels), against=list(reference_panels), draws=draws,
+                     step_pairs=list(dict.fromkeys(selections)))
     curves = [_curve(trial, panel["steps"], target_hits)
               for trial, panel in zip(trials, (base, paired), strict=True)]
     held_out = dict(panel_sha256=paired["panel_sha256"], sampling=paired["sampling"], native_panel=dict(NATIVE_PANEL),
@@ -139,6 +168,17 @@ def compare_trials(reference: Path, candidate: Path, *, reference_panels=(), can
     elif zero.get("gained") or zero.get("lost"):
         score_withheld.append("the same initial policy had different success outcomes on matched cases")
     held_out["withheld"] = score_withheld
+    if budgets:
+        blocked = list(dict.fromkeys(withheld + score_withheld))
+        if not blocked:
+            scores = {role: {row["step"]: row for row in held_out[role]["steps"]} for role in ROLES}
+            pairs = {(p["reference_step"], p["candidate_step"]): p for p in paired["step_pairs"]}
+            for point, key in zip(points, selections, strict=True):
+                for role in ROLES:
+                    row = scores[role][point[role]["step"]]
+                    point[role].update(n=row["n"], hits=row["hits"], mean_reward=row["mean_reward"])
+                point["paired"] = pairs[key]
+        held_out["gpu_budgets"] = dict(requested=budgets, withheld=blocked, points=[] if blocked else points)
     if target_hits is not None:
         first = [curve["first_target"] for curve in curves]
         # A policy that meets the target before training says nothing about learning speed.

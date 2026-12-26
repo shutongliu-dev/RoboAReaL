@@ -177,6 +177,8 @@ def main(argv=None):
     trials.add_argument("--reference-panels", type=Path, nargs="+", default=[], help="Held-out panels of the reference")
     trials.add_argument("--candidate-panels", type=Path, nargs="+", default=[], help="Held-out panels of the candidate")
     trials.add_argument("--target-hits", type=int, help="Report training time to this many held-out successes")
+    trials.add_argument("--gpu-hours", type=float, nargs="+", default=[],
+                        help="Compare the latest evaluated policy available within each training GPU-hour budget")
     trials.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     compare = commands.add_parser("compare", help="Pair saved cases across complete evaluation panels")
     compare.add_argument("panels", nargs="+", type=Path)
@@ -204,7 +206,8 @@ def main(argv=None):
     if cli.command == "cluster-compare":
         from .rollout.trial_compare import compare_trials
         result = compare_trials(cli.reference, cli.candidate, reference_panels=cli.reference_panels,
-                                candidate_panels=cli.candidate_panels, target_hits=cli.target_hits, draws=cli.draws)
+                                candidate_panels=cli.candidate_panels, target_hits=cli.target_hits, draws=cli.draws,
+                                gpu_hours=cli.gpu_hours)
         print(json.dumps(result, indent=2, allow_nan=False))
         return
     if cli.command == "cluster":

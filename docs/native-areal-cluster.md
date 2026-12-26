@@ -209,7 +209,7 @@ for arm in ref opt; do
     --policy-gpu 0 --render-gpus 0 --steps 0 12 24 32 --seeds $(seq 16 49) \
     --sampling-seed 731 --agent-workspace runs/cases
 done
-roboareal cluster-compare "$trials/ref_$id" "$trials/opt_$id" --target-hits 42 \
+roboareal cluster-compare "$trials/ref_$id" "$trials/opt_$id" --target-hits 42 --gpu-hours 1 2 3 \
   --reference-panels "runs/ref_$id-panel" --candidate-panels "runs/opt_$id-panel"
 ```
 
@@ -220,6 +220,22 @@ roboareal cluster-compare "$trials/ref_$id" "$trials/opt_$id" --target-hits 42 \
 - 初始 LoRA 摘要不同，或有效更新数不同。
 
 比值大于 1 表示候选组更好。达到目标分数的耗时只在两组都通过训练达标时计算，并要求评测的权重摘要与该步发布的权重一致。耗时为控制器运行时间，包含启动和恢复时丢弃的工作，不含两次启动之间的间隔。单个种子的差异不能说明学习效率，至少换用几个 `seed` 重复配对。
+
+#### 同一训练预算能拿到什么策略
+
+先选好训练预算，再用 `--gpu-hours` 指定一个或多个 GPU 小时上限。对于一键实验，完成两组评测后也可以单独运行下面的离线命令。若某组从头重试过，把目录名换成 `comparison.json` 中 `study.order` 对应的实际名称。
+
+```bash
+root=runs/pair-812
+trials="$root/areal/robot/robo_libero"
+roboareal cluster-compare "$trials/reference-1" "$trials/integrated-1" \
+  --reference-panels "$root/panels/reference-1" --candidate-panels "$root/panels/integrated-1" \
+  --gpu-hours 1 2 3 --target-hits 42
+```
+
+`held_out.gpu_budgets.points` 给出每组在预算内最后发布且有评测记录的版本、实际花费、剩余预算和得分。按发布时间选取，即使更早的版本分数更高也不会改选。第一个已评测更新还未发布时使用初始策略。检查点之间不插值，超过训练总时长后沿用最后一版。
+
+花费按发布前累计的控制器秒数乘分配卡数、再除以 3600 计算，包含恢复时丢弃的工作，不含单独评测、独立冒烟或被弃用的整次实验。两组可能选择不同步数，也可能有不同的剩余预算。解读时同时查看 `step` 和 `remaining_gpu_hours`。每条 `paired` 按相同留出案例比较，以演示种子为单位做配对自助抽样。若资源和记录不可比，或同一初始策略在两组的逐例成功结果不一致，`points` 为空，原因见 `held_out.gpu_budgets.withheld`。
 
 机器人记录位于 `$AREAL_ROOT/robot/<experiment_name>/<trial_name>/<worker-id>/<episode-id>/`，其中 `episode.json` 保存归一化前的奖励、场景槽、工具名和指标。试验目录中的 `run.json` 保存实验、仿真组别和部署信息，`ledger/` 保存更新记录，`policies/` 保存每个已发布的 LoRA。AReaL 单独写训练日志、模型和恢复数据。
 

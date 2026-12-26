@@ -20,6 +20,7 @@ A robot has already grasped a bowl. Should it lift, adjust its grip, or look aga
 | **Simulator replay** | **3.33× throughput** · 473.33 → 142.05 s | [732 LIBERO episode replays](docs/evidence/2026-12-18/libero-execution.md) with fused Panda control |
 | **Live rollout throughput** | **2.04×** · 5.46 → 11.16 episodes/s | [ManiSkill with Qwen3.5-9B](docs/runtime-systems.md), eight concurrent episodes, routing to one vs two inference replicas |
 | **Training time** | **18.8% less time** · 101.7 → 82.5 s | [Eight ManiSkill LoRA updates](docs/runtime-systems.md#training-and-idle-time), compared with the faster of two baseline runs |
+| **LoRA recovery checkpoint** | **10.36 GB → 5.63 MB** · median save time 28.05 → 7.68 s | [One H100, three saves per run](docs/evidence/2026-12-26/native-recovery.md). Both runs resumed at the first update and finished all three. |
 | **Held-out task success** | **32/68 → 42/68** and **41/68 → 42/68** | [Two independent Qwen3.5-4B runs](docs/evidence/2026-12-15/libero.md), each with 36 LoRA updates on LIBERO bowl transfer |
 
 These are separate experiments on shared H100 hardware. **The 3.33× result measures simulator replay** with agents and the optimizer offline. The default Integrated configuration reached **3.29×** on the same workload. The time for native AReaL training to reach a given success rate remains unmeasured.

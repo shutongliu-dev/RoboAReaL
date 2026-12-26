@@ -1,2 +1,7 @@
 *.sh text eol=lf
 *.py text eol=lf
+# Native studies hash simulator sources and experiment configs byte for byte.
+*.cc text eol=lf
+*.h text eol=lf
+configs/**/*.yaml text eol=lf
+configs/**/*.json text eol=lf

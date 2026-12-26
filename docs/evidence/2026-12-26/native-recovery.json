@@ -1,0 +1,149 @@
+{
+  "scope": "single_gpu_lora_recovery_after_interrupt",
+  "model": "Qwen/Qwen3.5-4B",
+  "model_revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+  "model_manifest_sha256": "0c3129c0a669beca441f07bfa7bb9e11c7d9ee626419e40195a95de7461feee7",
+  "device": "H100 80GB",
+  "packages": {
+    "areal_source": "2.1.1",
+    "torch": "2.11.0+cu129",
+    "transformers": "5.8.1",
+    "peft": "0.19.1",
+    "sglang": "0.5.10.post1",
+    "vllm": "0.20.2+cu129",
+    "apache-tvm-ffi": "0.1.11",
+    "torch-memory-saver": "0.0.9",
+    "tilelang": "0.1.9",
+    "triton": "3.6.0",
+    "flash-linear-attention": "0.5.2",
+    "nvidia-cutlass-dsl": "4.9.0"
+  },
+  "deployment": {
+    "scheduler": "local",
+    "nodes": 1,
+    "gpus_per_node": 1,
+    "allocated_gpus": 1,
+    "actor": "fsdp:d1",
+    "rollout": "sglang:d1",
+    "max_concurrent_rollouts": 2,
+    "workers_per_gpu": 6
+  },
+  "seed": 812,
+  "native_extension_sha256": "a14cef26a96c47f9e0438daab4316e11ac896ad1f57478a8cdff3ed281ce453a",
+  "archive_line_endings": {
+    "python": "LF",
+    "native_cc_and_h": "CRLF"
+  },
+  "groups_per_update": 2,
+  "episodes_per_group": 3,
+  "interrupt": "SIGINT during sampling after the first recovery checkpoint",
+  "full": {
+    "commit": "d4d04fbf79221a9222ca200e6565e53b4f398cb8",
+    "source_sha256": "a569a2b58c2f1272cb8c08979f4f78445452f86b62e6ffcdc8b28e5c8bf1e936",
+    "experiment_sha256": "83f1047fe5370cd78812cd13d58dec846a061a7d347f393071f34b5f25927703",
+    "launches": [
+      {
+        "resumed_revision": 0,
+        "published_revisions": [
+          1
+        ],
+        "status": "failed"
+      },
+      {
+        "resumed_revision": 1,
+        "published_revisions": [
+          2,
+          3
+        ],
+        "status": "completed"
+      }
+    ],
+    "verified": true,
+    "policy_lag": {
+      "0": 6
+    },
+    "trained_episodes": 18,
+    "trained_tokens": 3838,
+    "policy_sha256": [
+      "2ebb10f00e24cf333940c2831dc645428801161e762b10401aa91b332127091f",
+      "e33aa877584c33745cbabd81cf95f13c5d0534092d508b686270945f620792a9",
+      "e0e10f94c4c1a1651e7ff2b31744dbf8526a66bf0e26a6ed8825118b0c74828e",
+      "d96d44039ab374667b8307b20eb1090836d3d44d47a566127185bae01ff7fc56"
+    ],
+    "last_dcp_payload_bytes": 10356702510,
+    "breakdown_bytes": {
+      "optimizer": 4249954,
+      "base": 10351071220,
+      "adapter": 1381336
+    },
+    "checkpoint_for_recover_s": [
+      28.05,
+      30.271,
+      22.349
+    ],
+    "median_checkpoint_for_recover_s": 28.05,
+    "proxy_join_timeout": [
+      true,
+      false
+    ],
+    "actor_teardown_error": [
+      true,
+      false
+    ],
+    "git_tree": "09c3e7fda5dc7ad2b61d3c25c0ccc81eceeec9eb"
+  },
+  "compact": {
+    "commit": "84c60d2d1e395ea6b990d4fe3dd34b4edaee3d41",
+    "source_sha256": "0c2f26f22b29f8c1c15e78eb05e19cf317d09e1f4ee7667a89353b312182793f",
+    "experiment_sha256": "83f1047fe5370cd78812cd13d58dec846a061a7d347f393071f34b5f25927703",
+    "launches": [
+      {
+        "resumed_revision": 0,
+        "published_revisions": [
+          1
+        ],
+        "status": "failed"
+      },
+      {
+        "resumed_revision": 1,
+        "published_revisions": [
+          2,
+          3
+        ],
+        "status": "completed"
+      }
+    ],
+    "verified": true,
+    "policy_lag": {
+      "0": 6
+    },
+    "trained_episodes": 18,
+    "trained_tokens": 5946,
+    "policy_sha256": [
+      "2ebb10f00e24cf333940c2831dc645428801161e762b10401aa91b332127091f",
+      "572d54c01e1f897f8a8dd2cc6f09c9a3742bb6f9403a27637e7e32d8d7a17666",
+      "b4cb8b927a455caf6e05ce4368a9590e659abfaa1db619244c33e6012ce042f7",
+      "acdace37a9b8ff0a311150aa126eaf1f388617413635a87ff3dd31a79b905dd1"
+    ],
+    "last_dcp_payload_bytes": 5631290,
+    "breakdown_bytes": {
+      "optimizer": 4249954,
+      "adapter": 1381336
+    },
+    "checkpoint_for_recover_s": [
+      7.2651,
+      7.6775,
+      7.9025
+    ],
+    "median_checkpoint_for_recover_s": 7.6775,
+    "proxy_join_timeout": [
+      false,
+      false
+    ],
+    "actor_teardown_error": [
+      false,
+      false
+    ],
+    "git_tree": "dc5f5aac1f1e9798a73644abdee14761f33889f5"
+  }
+}

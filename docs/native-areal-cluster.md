@@ -14,7 +14,7 @@
 | 代理与多模态 | 默认 [vLLM recorder](../roboareal/inference/recorder.py) 写调用记录。可选 [PinnedEngine](../roboareal/inference/areal_proxy.py) 使用上游 SGLang 和 OpenAIProxyWorkflow。 | [PinnedRobotWorkflow](../roboareal/rollout/pinned.py) 在每个推理 worker 内复用一个回环代理，用上游 OpenAIProxyWorkflow 生成独立会话。上游导出的交互直接进入组采样，省去训练前重读轨迹文件。普通自定义 `options` 仍走上游 `start_proxy` 和 [RobotAgent](../roboareal/rollout/cluster.py)。 |
 | 分组、奖励与损失 | [AgentActor](../roboareal/trainer/async_train.py) 继承 FSDPPPOActor，另做响应掩码、终止点截断、每局等权和训练分片。 | 缺样和全等分组被过滤。LIBERO 只保留终止前的模型调用，使用 [RobotActor](../roboareal/trainer/robot_actor.py) 在每组内按局计算样本标准差。跨 DP 汇总有效 token 和局数，按每局有效 token 数反向加权。每个调用独立前向，只投影响应位置。 |
 | 权重与版本 | 上游推理后端配合本仓库的版本注册表、摘要校验、路由、LoRA 磁盘发布或全参 XCCL。 | 上游发布权重并更新 SGLang 副本。记录共享盘 LoRA 文件的权重摘要，组内所有请求和重试使用同一个版本别名，逐 token 检查返回版本。训练侧检查策略滞后和同版本 logprob 偏差。文件摘要不能独立证明远端 GPU 常驻权重内容。 |
-| 恢复、监控和评测 | [RunJournal](../roboareal/backends/journal.py)、本地重启、策略校验、留出评测和配对实验已有各自的记录。 | 使用 AReaL saver、recover 和 stats_logger。示例每轮保存，恢复默认关闭。[ledger.py](../roboareal/rollout/ledger.py) 记录每组的去向、优化器更新和权重发布。每个已发布的 LoRA 按版本和摘要归档，可用 `evaluate` 做留出评测。恢复、Slurm 重排队和节点失效均未在真实 GPU 作业上验证。 |
+| 恢复、监控和评测 | [RunJournal](../roboareal/backends/journal.py)、本地重启、策略校验、留出评测和配对实验已有各自的记录。 | 使用 AReaL saver、recover 和 stats_logger。示例每轮保存，配对实验的两组训练每步保存恢复点。[ledger.py](../roboareal/rollout/ledger.py) 记录每组的去向、优化器更新和权重发布。每个已发布的 LoRA 按版本和摘要归档，可用 `evaluate` 做留出评测。已在单卡上验证中断恢复，Slurm 重排队和节点失效仍待实测。 |
 | 物理执行 | [ExternalRollouts](../roboareal/rollout/external.py) 管理应用进程、场景租约、工具网关、重置缓存、环境恢复和打分。[ElasticFleet](../roboareal/elastic.py) 能协调仿真资源。 | 两条路径共用场景和打分生命周期。每个 rollout 进程复用本地 ScenePool，工具密钥独立。仿真与推理共用该 worker 的第一张卡。没有跨机共享仿真池或自动迁移承诺。 |
 
 上游关键实现可对照 [RLTrainer](https://github.com/areal-project/AReaL/blob/v2.1.1/areal/trainer/rl_trainer.py)、[控制器](https://github.com/areal-project/AReaL/tree/v2.1.1/areal/infra/controller)、[调度器](https://github.com/areal-project/AReaL/tree/v2.1.1/areal/infra/scheduler)、[组采样](https://github.com/areal-project/AReaL/blob/v2.1.1/areal/infra/remote_inf_engine.py)、[代理工作流](https://github.com/areal-project/AReaL/blob/v2.1.1/areal/experimental/openai/proxy/workflow.py) 和 [VLM 示例](https://github.com/areal-project/AReaL/blob/v2.1.1/examples/vlm/geometry3k_agent_grpo.yaml)。
@@ -233,6 +233,8 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 
 对照前核对两个预检输出的 `preflight` 均为空且 `experiment_sha256` 一致。首次预检会读取底模权重、分词器和配置文件计算摘要。新实验请使用新目录。需要恢复时从首次启动起设置 `recover.mode=on +recover.freq_steps=1`，重启沿用相同的实验名、试验名和训练参数。控制器在 `run.json` 核对实验和仿真设置，拒绝复用不匹配的目录。
 
+LoRA 训练将可训练参数、持久缓冲区和优化器状态写入 PyTorch Distributed Checkpoint（DCP）。冻结参数直接来自通过摘要校验的原始模型。重启时要保留完整的试验目录、AReaL 检查点目录和同一份底模。单独复制 LoRA 归档只能用于评测。学习率、数据游标和最新完整检查点的发布仍由 AReaL 管理。参见[单卡中断恢复记录](evidence/2026-12-26/native-recovery.md)。
+
 两份原生 LIBERO 配置均启用 `stop_ura_on_terminal`。URA 在收到已终止的动作结果或确认 `finish_task` 后调用 SDK 的取消接口。单独收到成功标志不会中断，奖励仍取自仿真。SDK 关闭连接时可能报告 `TransportClosedError`，报告中的 `ura_transport_closed` 单列这类退出。旧版单机配对训练和 Qwen Code 沿用各自原来的退出行为。对比时两组应使用相同的退出设置。
 
 在已安装 URA 和 Codex SDK 的环境中，以下测试通过本机模拟服务验证真实进程退出，不需要 GPU。
@@ -243,7 +245,7 @@ ROBOAREAL_TEST_URA=1 python -m unittest discover -s tests -p test_ura_terminal.p
 
 ## 验证范围和扩容标准
 
-在隔离的 Linux 环境分别检查模型、分布式通信和仿真。只有真实模型更新和跨机测量才能说明扩展效率。旧的 3.30× 为 `fused` 物理回放结果，不能外推到默认 `integrated` 集群训练。
+在隔离的 Linux 环境分别检查模型、分布式通信和仿真。只有真实模型更新和跨机测量才能说明扩展效率。[732 局物理回放](evidence/2026-12-18/libero-execution.md)中，`fused` 吞吐为参考组的 3.33 倍，`integrated` 为 3.29 倍。回放没有执行在线推理和优化器更新。
 
 在装有上游代理依赖与本地 Qwen3.5 processor 的隔离环境复现测试。
 
@@ -261,7 +263,9 @@ ROBOAREAL_TEST_PROCESSOR="$MODEL" ROBOAREAL_TEST_NATIVE=1 \
 
 [训练语义测试](../tests/test_cluster_semantics.py) 用旧训练器逐项对照掩码、行为 logprob、分组优势和奖励。两个 CPU Gloo 进程执行 AReaL 打包和前后向循环，用小型测试模型检查不等长分片、模态缺失及同步拒绝错误批次。Qwen3.5-4B 在 meta 设备上验证 12 个 LoRA 投影和 24 个可训练张量。真实仿真测试使用脚本化 Agent 执行重复动作，核对预取、重置图像复用和转移缓存。
 
-[记录测试](../tests/test_training_ledger.py)、[试验标识测试](../tests/test_trial_identity.py) 和 [配对测试](../tests/test_native_study.py) 不需要 AReaL，用模拟事件覆盖中断、恢复、残缺文件和混合策略。[一键实验测试](../tests/test_native_paired_study.py) 启动真实子进程，注入崩溃、信号、强制终止、残留目录和配置漂移。训练、推理和 `nvidia-smi` 均由替身提供。[接口测试](../tests/test_cluster_contracts.py) 核对所依赖的 AReaL 2.1.1 接口。未启动真实 SGLang 推理、CUDA Graph 捕获或多机 GPU 优化器更新。
+[记录测试](../tests/test_training_ledger.py)、[试验标识测试](../tests/test_trial_identity.py) 和 [配对测试](../tests/test_native_study.py) 不需要 AReaL，用模拟事件覆盖中断、恢复、残缺文件和混合策略。[一键实验测试](../tests/test_native_paired_study.py) 启动真实子进程，注入崩溃、信号、强制终止、残留目录和配置漂移。训练、推理和 `nvidia-smi` 均由替身提供。[接口测试](../tests/test_cluster_contracts.py) 核对所依赖的 AReaL 2.1.1 接口。真实 SGLang 推理与显存切换在下文单卡实验中单独验证。
+
+[双进程 FSDP 测试](../tests/test_native_update.py)在 CPU 上分别读取原始和精简 DCP，校验冻结的共享权重、持久缓冲区和下一步 AdamW 更新。两种格式恢复后的参数都与连续训练逐元素相同。下列三项仍需独立的多卡实测。
 
 1. **两卡闭环**。用独立资源跑三步，核对首个有效梯度、LoRA v0 到 v1 加载和后续采样版本。记录实际 URA、Qwen Code 工具调用、图像及终止位置，排查全等分组和空响应。
 2. **跨机 16 卡**。核对每个 rank 的主机和设备、每副本版本、共享盘发布耗时、队列等待和仿真槽利用率。单独做一次失败和恢复演练，检查数据游标、优化器及版本连续性。

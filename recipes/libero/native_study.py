@@ -98,12 +98,26 @@ STAGES = dict(
     integrated=Stage("libero-robot.json", 32, (0, 12, 24, 32), tuple(range(16, 50))),
 )
 ARMS = ("reference", "integrated")
-ORDER = (("train", "smoke"), ("evaluate", "smoke"), *(("train", arm) for arm in ARMS),
-         *(("evaluate", arm) for arm in ARMS))
 
 
 class StudyError(RuntimeError):
     """The study cannot continue. Completed stages stay valid."""
+
+
+def _arms(plan):
+    """The launch order can change. Ratio direction always follows ARMS."""
+    first = plan.get("integrated_first", False)
+    if type(first) is not bool:
+        raise StudyError("Invalid study arm order")
+    return ARMS[::-1] if first else ARMS
+
+
+def _stage_order(plan):
+    yield "train", "smoke"
+    yield "evaluate", "smoke"
+    for action in ("train", "evaluate"):
+        for arm in _arms(plan):
+            yield action, arm
 
 
 class Interrupted(StudyError):
@@ -282,7 +296,7 @@ def _counts(root, trial, kind, action):
 def progress(root, plan, *, details=False):
     """The state of every stage in order, up to the first one that is not complete."""
     rows = []
-    for action, kind in ORDER:
+    for action, kind in _stage_order(plan):
         trial = _current(root, kind)
         status = (inspect_trial(trial, kind, plan) if action == "train"
                   else inspect_evaluation(_panel(root, trial), trial, kind, plan))
@@ -299,6 +313,7 @@ def status_snapshot(root):
     plan = load_study(root)
     rows = progress(root, plan, details=True)
     return dict(training_seed=plan["training_seed"], gpus=len(plan["gpus"]),
+                arm_order=list(_arms(plan)),
                 prox_logp_method=plan.get("prox_logp_method"), frozen_inputs=plan.get("frozen_inputs"),
                 source_sha256=plan["source_sha256"], stages=rows,
                 stages_complete=all(row["state"] == "complete" for row in rows),
@@ -319,7 +334,7 @@ def report(root):
     """Verify every stage offline, then compare the arms. Writes comparison.json once."""
     plan = load_study(root)
     trials = {kind: _current(root, kind) for kind in STAGES}
-    for action, kind in ORDER:
+    for action, kind in _stage_order(plan):
         trial = trials[kind]
         status = (inspect_trial(trial, kind, plan) if action == "train"
                   else settle_evaluation(_panel(root, trial), trial, kind, plan))
@@ -332,7 +347,7 @@ def report(root):
     unused = sorted(path.name for kind in STAGES for path in _attempts(root, kind)[:-1])
     result = json.loads(json.dumps(dict(
         study=dict(training_seed=plan["training_seed"], gpus=[gpu["name"] for gpu in plan["gpus"]],
-                   order=[trials[arm].name for arm in ARMS], discarded_attempts=unused), **result), allow_nan=False))
+                   order=[trials[arm].name for arm in _arms(plan)], discarded_attempts=unused), **result), allow_nan=False))
     # Older immutable reports predate this setting and must remain reproducible.
     for key in ("prox_logp_method", "frozen_inputs", "external_inputs"):
         if key in plan:
@@ -393,7 +408,7 @@ class Study:
     """The explicit choices of one study and the commands that carry it out."""
 
     def __init__(self, root, gpus, *, eval_python=None, training_seed=812, sampling_seed=731,
-                 target_hits=42, port=29992, reuse_train_logp=False, frozen_inputs=False):
+                 target_hits=42, port=29992, reuse_train_logp=False, frozen_inputs=False, integrated_first=False):
         self.root = Path(root).resolve()
         self.indices = devices.select(gpus, os.environ.get("CUDA_VISIBLE_DEVICES"))
         if len(gpus) not in PROFILES:
@@ -409,6 +424,7 @@ class Study:
         self.eval_python = eval_python or sys.executable
         self.prox_logp_method = "reuse_train_logp" if reuse_train_logp else "recompute"
         self.frozen_inputs = frozen_inputs
+        self.integrated_first = integrated_first
         self.seed, self.sampling, self.target, self.port = training_seed, schedule(sampling_seed), target_hits, port
         self.config = f"configs/cluster/libero-{len(gpus)}gpu.yaml"
         self.launched = False
@@ -525,6 +541,7 @@ class Study:
         plan = dict(
             schema=SCHEMA, gpus=[gpu.identity() for gpu in gpus], training_seed=self.seed, sampling=self.sampling,
             prox_logp_method=self.prox_logp_method, frozen_inputs=self.frozen_inputs,
+            integrated_first=self.integrated_first,
             target_hits=self.target, source_sha256=source_digest(), config=self.config,
             files={name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files},
             # Locations can be private, so only their identity is kept.
@@ -619,7 +636,7 @@ class Study:
         elif self.root.exists() and any(self.root.iterdir()):
             blockers.append(f"{self.root} is not empty and holds no study")
         commands = [self.train_command(kind, f"{kind}-1") if action == "train" else self.evaluate_command(kind, f"{kind}-1")
-                    for action, kind in ORDER]
+                    for action, kind in _stage_order(plan)]
         return dict(study=str(self.root), ready=not blockers, blockers=blockers, recorded_progress=stages,
                     budget={kind: dict(updates=stage.updates,
                                        trained_episodes=stage.updates * plan["stages"][kind]["samples_per_batch"],
@@ -646,7 +663,7 @@ class Study:
                 plan = load_study(self.root)
                 self._verify(plan, gpus)
                 (self.root / "areal/names").mkdir(parents=True, exist_ok=True)
-                for action, kind in ORDER:
+                for action, kind in _stage_order(plan):
                     if action == "train":
                         self._train(kind, plan, locks, replace)
                     else:
@@ -668,6 +685,8 @@ def main(argv=None):
                         help="Use AReaL's training forward for proximal log probabilities in all three training stages")
     parser.add_argument("--frozen-inputs", action="store_true",
                         help="Remove forced input gradients with non-reentrant LoRA checkpointing in all training stages")
+    parser.add_argument("--integrated-first", action="store_true",
+                        help="Train and evaluate Integrated before Reference, keeping Reference as the denominator for throughput")
     parser.add_argument("--new-attempt", choices=ARMS, action="append", default=[],
                         help="Keep an unusable attempt and train that arm again from update zero")
     mode = parser.add_mutually_exclusive_group()
@@ -677,8 +696,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if bool(args.gpus) == (args.report or args.status):
         parser.error("Specify --gpus, except with --report or --status")
-    if (args.reuse_train_logp or args.frozen_inputs) and (args.status or args.report):
-        parser.error("Actor options are for preflight and training only")
+    if (args.reuse_train_logp or args.frozen_inputs or args.integrated_first) and (args.status or args.report):
+        parser.error("Training and order options are for preflight and training only")
     if args.new_attempt and not args.run:
         parser.error("--new-attempt requires --run")
     try:
@@ -689,7 +708,8 @@ def main(argv=None):
         else:
             study = Study(args.output, args.gpus, eval_python=args.eval_python, training_seed=args.training_seed,
                           sampling_seed=args.sampling_seed, target_hits=args.target_hits, port=args.eval_port,
-                          reuse_train_logp=args.reuse_train_logp, frozen_inputs=args.frozen_inputs)
+                          reuse_train_logp=args.reuse_train_logp, frozen_inputs=args.frozen_inputs,
+                          integrated_first=args.integrated_first)
             result = study.run(args.new_attempt) if args.run else study.preview()
     except Interrupted as error:
         parser.exit(error.status, f"{error}\n")

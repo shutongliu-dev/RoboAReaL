@@ -111,6 +111,17 @@ python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report
 
 `--gpus` 接受 1、2、4 或 6 个 `nvidia-smi` 编号，并据此选择上表的配置。例如分配到一张卡且编号为 1 时用 `--gpus 1`。作业已有 `CUDA_VISIBLE_DEVICES` 时只能从中选取。计划列出预算、六条实际命令和阻碍启动的问题。有问题时返回非零状态。
 
+#### 交替运行顺序
+
+共享主机上的负载可能随时间变化。复测时可以让 Integrated 先运行，避免同一组总是在后一段时间占卡。冒烟和冒烟评测仍先执行，两组训练结束后再按相同顺序做留出评测。下面两轮只改变运行顺序和实验目录。
+
+```bash
+python -m recipes.libero.native_study runs/forward --gpus 1 --training-seed 812 --run
+python -m recipes.libero.native_study runs/reverse --gpus 1 --training-seed 812 --integrated-first --run
+```
+
+顺序保存在实验计划里，续跑时保留 `--integrated-first`。只读查询 `--status` 返回 `arm_order`，最终报告的 `study.order` 列出实际使用的试验名。两种顺序都以 Reference 为基线，`candidate` 都指 Integrated。一次正序和一次反序可以检查对主机时间段的敏感性，估计不同训练种子的波动还需要独立重复。
+
 #### 复用训练前向的对数概率
 
 默认使用 AReaL 的 `recompute`，在更新前单独执行一次前向。可在新实验中加 `--reuse-train-logp`，让 AReaL 使用同一次训练前向计算的对数概率并分离梯度。冒烟、Reference 和 Integrated 会统一设置 `actor.prox_logp_method=reuse_train_logp`。恢复时必须保留原来的选项。
@@ -262,7 +273,8 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 | `sampled_groups` | 每次派发使用独立标识。检查组大小、样本序号、策略版本与权重摘要。全等分数组计入完整组。只有部分记录到达时，组暂列为不完整。|
 | `by_agent.<agent>.tool_calls` | 统计每局记录的工具调用数，含总数、p50、p95、p99 和最大值。只统计有明细的 `reported_episodes` 局，空列表计为零。对照各 Agent 的时长分布可定位长尾。工具调用次数和送入训练的模型请求数可能不同。 |
 | `training_mix.by_agent` | 按实际启动的 Agent 统计已发布更新使用的组数与局数。对照 `by_agent` 查看采样后有多少局进入训练。全等分数组、过期样本和已回滚更新不计入。若某个训练组的局记录不完整、Agent 不一致或策略摘要不符，计入 `training_mix.unattributed_groups`。训练账本缺失或不可信时 `training_mix` 为 `null`。 |
-| `overall.terminal_tail` | 从终止动作到 Agent 进程退出的累计秒数和占比。并发进程的时间可重叠，不能直接换算为节省的墙钟时间。|
+| `overall.terminal_tail`、`by_agent.<agent>.terminal_tail` | 从终止动作到 Agent 进程退出的累计秒数及其占有终止时间记录的局总时长的比例。并发进程的时间可重叠，不能直接换算为节省的墙钟时间。|
+| `by_agent.<agent>.ura_stops` | 分别统计仿真终止、Agent 主动结束和达到回合上限。只有记录了停止原因的 URA 局会计入。|
 | `workers` | 查看本机渲染卡编号、p50 和 p95、槽位与图像复用、动作缓存命中。不同主机可以有相同卡号。|
 | `imbalance` | 各 worker 局数和忙碌时长的最大值与均值之比。值为 1 表示均衡。|
 
@@ -351,5 +363,5 @@ ROBOAREAL_TEST_CPU_MODEL=1 python -m unittest -v test_native_checkpoint_cpu
 
 - [视觉位置](../tests/test_native_visual.py) 用小型 Qwen3.5 比较 AReaL 打包后的响应 logits 和原始多模态前向。每个微批只有一次完整调用。对带图像的 Qwen3.5 请求，让模型按图像网格和模态标记计算三维位置。沿用线性文本位置会改变结果。
 - [分片更新](../tests/test_native_update.py) 用两个 Gloo 进程、真实 FSDP2 和小型策略做两次 PPO 更新。各进程的调用数、令牌数不同，每步都用独立的逐局损失核对完整参数。单独重算和复用前向得到逐元素相同的权重。测试还向一个进程注入错误行为概率，核对两边的权重均未改变。
-- [冻结输入](../tests/test_native_update.py) 将微型 Qwen3.5 的第一个解码层完全冻结，第二层安装 LoRA。用 AReaL 的 RPC 编解码器传递配置，两个 Gloo 进程分别处理不同图像。在 FSDP2 下连续两次更新，启用和关闭优化时的梯度与权重必须逐元素相同。
+- [冻结输入](../tests/test_native_update.py) 将微型 Qwen3.5 的第一个解码层完全冻结，第二层安装 LoRA。用 AReaL 的 RPC 编解码器传递配置，两个 Gloo 进程每步分别处理 2 个和 3 个图像请求。请求少的一侧额外做一次权重为零的同步计算。复用前向并连续做两次 FSDP2 PPO 更新，启用和关闭冻结输入时的梯度与权重必须逐元素相同。
 - [完整权重](../tests/test_native_checkpoint_cpu.py) 用同一张合成图像和三个单令牌回答，核对行为对数概率、优势计算、一次 LoRA 更新、梯度和策略归档摘要。单进程使用 CPU AdamW，绕过 GPU 初始化。单独重算、复用训练前向、复用前向并移除输入钩子三种模式独立加载 Qwen3.5-4B，优化器收到的梯度和导出的 LoRA 摘要必须完全相同。这个检查不涉及在线采样、学习曲线或吞吐测量。

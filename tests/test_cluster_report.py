@@ -63,6 +63,9 @@ class ClusterReportTests(unittest.TestCase):
                          {"reported_episodes": 1, "affected_episodes": 1, "calls": 2})
         self.assertEqual(overall["slot_reuse"], {"reported": 3, "reused": 1, "rate": 0.333333})
         self.assertEqual(report["workers"]["worker-1"]["wall_s"], 4.0)
+        self.assertEqual(report["by_agent"]["planner"]["terminal_tail"],
+                         {"episodes": 2, "total_s": 2.0, "duration_fraction": 0.1})
+        self.assertEqual(report["by_agent"]["critic"]["terminal_tail"]["total_s"], 0.)
         self.assertEqual(report["by_agent"]["planner"]["simulator_success"],
                          {"reported": 2, "successes": 1, "rate": 0.5})
         self.assertIsNone(report["by_agent"]["critic"]["simulator_success"]["rate"])
@@ -82,6 +85,15 @@ class ClusterReportTests(unittest.TestCase):
         self.assertEqual(report["by_agent"]["other"]["tool_calls"],
                          dict(reported_episodes=0, total=0, maximum=None, p50=None, p95=None, p99=None))
         self.assertNotIn("private-tool", json.dumps(report))
+
+    def test_ura_turn_limits_are_recorded_separately_from_voluntary_stops(self):
+        for i, reason in enumerate(["max_turns", "agent_finished", "private"]):
+            self.write(A, i, receipt(metrics=dict(ura_stop=reason, truncated=reason == "max_turns")))
+        report = self.report()
+        self.assertEqual(report["overall"]["ura_stops"], dict(max_turns=1, agent_finished=1))
+        self.assertEqual(report["by_agent"]["planner"]["truncated"], 1)
+        self.assertEqual(report["by_agent"]["planner"]["terminal_tail"],
+                         dict(episodes=0, total_s=None, duration_fraction=None))
 
     def test_partial_and_malformed_run(self):
         bad = ["{", "[]", "{}", '{"reward": NaN}', '{"reward": true}']

@@ -145,6 +145,7 @@ class PairedStudyTests(StudyCase):
             self.assertFalse(self.root.exists())
 
     def test_invalid_choices_are_refused(self):
+        self.main("--integrated-first", "--status", gpus=None, status=2)
         self.main("--frozen-inputs", "--report", gpus=None, status=2)
         self.main("--reuse-train-logp", "--status", gpus=None, status=2)
         self.main("--status", status=2)
@@ -228,6 +229,28 @@ class PairedStudyTests(StudyCase):
         for flag in ("actor.prox_logp_method=reuse_train_logp", "+actor.frozen_inputs=true"):
             self.assertEqual([flag in cmd for cmd in plan["commands"]], [True, False, True, True, False, False])
         self.assertFalse(self.root.exists())
+
+    def test_reversed_launch_order_survives_resume_and_keeps_the_comparison_direction(self):
+        option = "--integrated-first"
+        plan = self.main(option)
+        self.assertTrue(plan["plan"]["integrated_first"])
+        self.assertIn("trial_name=integrated-1", plan["commands"][2])
+        self.assertIn("trial_name=reference-1", plan["commands"][3])
+        self.script(cluster__reference_1="crash")
+        self.main(option, "--run", status=1)
+        self.assertEqual(self.names(), ["cluster smoke-1", "evaluate smoke-1",
+                                        "cluster integrated-1", "cluster reference-1"])
+        status = self.main("--status", gpus=None)
+        self.assertEqual(status["arm_order"], ["integrated", "reference"])
+        self.assertEqual(status["stages"][-1]["stage"], "train reference-1")
+        self.main("--run", status=1)
+        self.assertIn("Changed: integrated_first", self.error)
+        self.assertEqual(self.names(), [])
+        result = self.main("--run", option)
+        self.assertEqual(self.names(), ["cluster reference-1", "evaluate integrated-1", "evaluate reference-1"])
+        self.assertEqual(result["study"]["order"], ["integrated-1", "reference-1"])
+        self.assertEqual((result["reference"]["arm"], result["candidate"]["arm"]), ("reference", "integrated"))
+        self.assertEqual(self.main("--report", gpus=None), result)
 
     def test_every_failure_stops_and_the_same_command_continues(self):
         self.script(cluster__smoke_1="crash")

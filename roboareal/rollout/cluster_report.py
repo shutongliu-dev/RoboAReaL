@@ -124,7 +124,8 @@ def _load(path: Path, worker: str) -> _Sample | None:
         digest=digest if isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest) else None,
         dispatch=dispatch,
         gpu=_natural(row.get("render_gpu")),
-        stop=metrics.get("ura_stop") if metrics.get("ura_stop") in ("environment_terminal", "agent_finished") else None,
+        stop=metrics.get("ura_stop") if metrics.get("ura_stop") in (
+            "environment_terminal", "agent_finished", "max_turns") else None,
         transport_closed=metrics.get("ura_transport_closed") is True,
         rejected_tool_calls=_natural(metrics.get("ura_rejected_tool_calls")),
         tool_calls=len(row["tool_calls"]) if isinstance(row.get("tool_calls"), list) else None,
@@ -219,11 +220,18 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
 def _outcomes(samples: list[_Sample]) -> dict:
     """Rewards, simulator success and nearest-rank duration percentiles."""
     seconds = sorted(_durations(samples))
+    tailed = [s for s in samples if s.span and s.tail_ns is not None]
+    tail = sum(s.tail_ns for s in tailed) / 1e9
     graded = [s.success for s in samples if s.success is not None]
     rejected = [s.rejected_tool_calls for s in samples if s.rejected_tool_calls is not None]
     tools = [s.tool_calls for s in samples if s.tool_calls is not None]
     return {
         "sampled_episodes": len(samples),
+        "terminal_tail": {
+            "episodes": len(tailed),
+            "total_s": round(tail, 6) if tailed else None,
+            "duration_fraction": _ratio(tail, sum(_durations(tailed))),
+        },
         "tool_calls": dict(reported_episodes=len(tools), total=sum(tools), maximum=max(tools, default=None),
                            **percentiles(tools)),
         "ura_stops": dict(Counter(s.stop for s in samples if s.stop)),
@@ -247,8 +255,6 @@ def _outcomes(samples: list[_Sample]) -> dict:
 def _summary(samples: list[_Sample], issues: Counter) -> dict:
     timed = [s for s in samples if s.span]
     wall = (max(s.span[1] for s in timed) - min(s.span[0] for s in timed)) / 1e9 if timed else 0
-    tailed = [s for s in timed if s.tail_ns is not None]
-    tail = sum(s.tail_ns for s in tailed) / 1e9
     known = [s.reused for s in samples if s.reused is not None]
     cache: Counter = Counter()
     for sample in samples:
@@ -261,11 +267,6 @@ def _summary(samples: list[_Sample], issues: Counter) -> dict:
         "wall_s": round(wall, 6) if timed else None,
         "sampled_episodes_per_s": _ratio(len(timed), wall),
         "mean_concurrency": _ratio(sum(_durations(timed)), wall),
-        "terminal_tail": {
-            "episodes": len(tailed),
-            "total_s": round(tail, 6) if tailed else None,
-            "duration_fraction": _ratio(tail, sum(_durations(tailed))),
-        },
         "policy_revisions": dict(Counter(
             "unrecorded" if s.revision is None else str(s.revision) for s in samples)),
         "slot_reuse": {"reported": len(known), "reused": sum(known), "rate": _ratio(sum(known), len(known))},

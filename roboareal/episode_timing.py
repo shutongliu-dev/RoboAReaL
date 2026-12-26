@@ -27,27 +27,31 @@ def _read_legacy(run, episode):
         yield call_timing(row)
 
 
+def resource_spans(events, slot, span, context):
+    """Project decoded gateway events without retaining payloads in a trace."""
+    for row in events:
+        kind = row.get("kind")
+        if kind == "tool.call":
+            span(8, slot, "tool", row["started_ns"], row["ended_ns"], **context,
+                 tool=_name(row["tool"]), ok=bool(row["ok"]))
+        elif kind == "environment.step":
+            receipt = row.get("transition") or {}
+            span(9, slot, "reuse" if receipt.get("reused") else "physics",
+                 row["started_ns"], row["ended_ns"], **context, terminal=bool(row.get("terminal")),
+                 source=_name(receipt.get("source", "direct")))
+        elif kind == "environment.prefix":
+            end = row["time_ns"]
+            span(10, slot, "prefix", end - round(row["ms"] * 1e6), end, **context,
+                 source=_name(row["source"]), actions=int(row["actions"]))
+        elif kind == "environment.continuation":
+            event, end = row["event"], row["time_ns"]
+            span(11, slot, "recover" if event["kind"] == "recovered" else "snapshot",
+                 end-event["elapsed_ns"], end, **context, replayed=event.get("replayed", 0))
+
+
 def _tool_events(trace, slot, span, context):
     with trace.open(encoding="utf-8") as events:
-        for line in events:
-            row = json.loads(line)
-            kind = row.get("kind")
-            if kind == "tool.call":
-                span(8, slot, "tool", row["started_ns"], row["ended_ns"], **context,
-                     tool=_name(row["tool"]), ok=bool(row["ok"]))
-            elif kind == "environment.step":
-                receipt = row.get("transition") or {}
-                span(9, slot, "reuse" if receipt.get("reused") else "physics",
-                     row["started_ns"], row["ended_ns"], **context, terminal=bool(row.get("terminal")),
-                     source=_name(receipt.get("source", "direct")))
-            elif kind == "environment.prefix":
-                end = row["time_ns"]
-                span(10, slot, "prefix", end - round(row["ms"] * 1e6), end, **context,
-                     source=_name(row["source"]), actions=int(row["actions"]))
-            elif kind == "environment.continuation":
-                event, end = row["event"], row["time_ns"]
-                span(11, slot, "recover" if event["kind"] == "recovered" else "snapshot",
-                     end-event["elapsed_ns"], end, **context, replayed=event.get("replayed", 0))
+        resource_spans(map(json.loads, events), slot, span, context)
 
 
 def episode_spans(run, folder, group, episode, number, span, *, legacy):

@@ -287,12 +287,16 @@ vLLM 0.20.2 的 `qwen3_coder` 解析器在同一流式增量中收到多个控�
 
 ```bash
 roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
+roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6" --rollout-timing
 ```
 
 将 `local6` 换成实际的 `trial_name`。这个命令只读单个实验的机器人记录，不启动模型和仿真服务。报告按 worker 和 Agent 汇总局数、奖励和成功率。各主机需要校时。整体吞吐按有时间记录的局数除以首个 Agent 开始到最后一个 Agent 结束的秒数，包含期间的空闲间隔。每局时长不含排队和仿真初始化。
 
 | 字段 | 如何解读 |
 |---|---|
+| `rollout_timing` | 加上 `--rollout-timing` 后，读取单机网关轨迹，按每次已发布更新的采样等待区间裁剪并合并并发事件。包含等分组以及有完整轨迹的失败组。要求控制器与 worker 共用时钟。多机、缺少部署信息或没有可信发布记录时返回 `unavailable`。|
+| `rollout_timing.environment_fraction_of_wait` | 等待采样期间，至少一个环境请求活跃的时间占比。包含前缀恢复、步进（含缓存命中）、快照和恢复。`step_s` 已包含 `reuse_s`。工具、环境、模型可能重叠，各项不能相加或直接换算为提速。查看 `by_update` 定位慢批次。|
+| `rollout_timing.traces` | 全部本机原生局目录中的已读、缺失和无效或未完成轨迹数。缺失和无效轨迹不计时，因此部分记录下的活跃时长是下界。|
 | `sampled_groups` | 每次派发使用独立标识。检查组大小、样本序号、策略版本与权重摘要。全等分数组计入完整组。只有部分记录到达时，组暂列为不完整。|
 | `by_agent.<agent>.tool_calls` | 统计每局记录的工具调用数，含总数、p50、p95、p99 和最大值。只统计有明细的 `reported_episodes` 局，空列表计为零。对照各 Agent 的时长分布可定位长尾。工具调用次数和送入训练的模型请求数可能不同。 |
 | `training_mix.by_agent` | 按实际启动的 Agent 统计已发布更新使用的组数与局数。对照 `by_agent` 查看采样后有多少局进入训练。全等分数组、过期样本和已回滚更新不计入。若某个训练组的局记录不完整、Agent 不一致或策略摘要不符，计入 `training_mix.unattributed_groups`。训练账本缺失或不可信时 `training_mix` 为 `null`。 |

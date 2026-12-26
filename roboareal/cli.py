@@ -169,6 +169,8 @@ def main(argv=None):
     audit.add_argument("--finalize", action="store_true", help="Recover verified scores and missing summaries offline")
     workers = commands.add_parser("cluster-report", help="Summarize sampled episodes from native AReaL workers")
     workers.add_argument("root", type=Path, help="Robot receipt directory for one trial")
+    workers.add_argument("--rollout-timing", action="store_true",
+                         help="Measure overlapping gateway activity during rollout waits on one host")
     workers.add_argument("--require-updates", type=int, metavar="N",
                          help="Fail unless the trial finished with verified records and at least N updates")
     trials = commands.add_parser("cluster-compare", help="Compare two native trials of the same experiment offline")
@@ -196,7 +198,7 @@ def main(argv=None):
         from .rollout.cluster_report import cluster_report
         if not cli.root.is_dir():
             parser.error("Expected a robot trial directory")
-        result = cluster_report(cli.root)
+        result = cluster_report(cli.root, rollout_timing=cli.rollout_timing)
         print(json.dumps(result, indent=2, allow_nan=False))
         if cli.require_updates is not None:
             from .rollout.training_report import shortfall

@@ -341,7 +341,7 @@ def _imbalance(loads: Collection[float]) -> dict:
     return {"n": len(loads), "max_over_mean": _ratio(max(loads, default=0) * len(loads), sum(loads))}
 
 
-def cluster_report(root: Path) -> dict:
+def cluster_report(root: Path, *, rollout_timing=False) -> dict:
     """Summarize ``root/<worker-id>/<episode-id>/episode.json`` without modifying it.
 
     * Counts and rewards cover sampled episodes. ``accepted_groups`` and ``updates``
@@ -364,6 +364,8 @@ def cluster_report(root: Path) -> dict:
     * Render ordinals are host-local. Pools may share a device. Slot imbalance covers
       only slots seen in receipts. Equal-reward groups are a subset of complete groups.
     * ``cache`` holds raw counts, or None if no receipt reports cache metrics.
+    * With ``rollout_timing``, intersect gateway activity with controller waits
+      on one host. Overlapping phases do not add up to the elapsed time.
 
     Workers get ordinal labels in directory order, which can shift as workers join.
     Agent names that are not short plain labels are grouped under ``other``.
@@ -391,8 +393,14 @@ def cluster_report(root: Path) -> dict:
     trial = load_trial(root)
     training = summarize_trial(trial)
     sampled_groups, training_mix, sampling_by_policy = _groups(samples, trial)
+    extra = {}
+    if rollout_timing:
+        from .trace_time import rollout_activity
+
+        extra["rollout_timing"] = rollout_activity(Path(root), trial)
     return {
         "scope": "sampled_episodes",
+        **extra,
         "accepted_groups": training.get("trained_groups") if training else None,
         "updates": training.get("updates") if training else None,
         "training": training,

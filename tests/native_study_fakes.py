@@ -100,6 +100,7 @@ def cluster(argv):
     out = sys.stdout if args.dry_run else open(os.devnull, "w")
     print("(AReaL) a log line before the plan", file=out)
     optimizations = dict(arm=arm, frozen_inputs=options.get("actor.frozen_inputs") == "true",
+                         pack_prefix_calls=options.get("actor.pack_prefix_calls") == "true",
                          prox_logp_method=options["actor.prox_logp_method"])
     print(json.dumps(dict(deployment, rollout_gpus=replicas, samples_per_batch=24, optimizations=optimizations,
                           trial=str(root), experiment_sha256=record["experiment_sha256"], preflight=[]), indent=2), file=out)

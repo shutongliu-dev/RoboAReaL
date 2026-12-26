@@ -112,22 +112,24 @@ def exercise_frozen_lora(rank, mesh, config, root):
     import torch
     import torch.distributed as dist
     from areal.infra.rpc.serialization import deserialize_value, serialize_value
-    from areal.utils.data import RolloutGroup
+    from test_native_prefixes import visual_group
     from torch.distributed.fsdp import fully_shard
     from transformers import AutoModelForImageTextToText
     from roboareal.trainer.robot_actor import RobotActor
     from roboareal.trainer.robot_config import RobotActorConfig
     from test_native_visual import small_qwen_config
 
-    def steps(frozen):
+    def steps(frozen, packed=False):
         torch.manual_seed(41)
         cfg = copy.deepcopy(config)
         cfg.frozen_inputs = frozen
+        cfg.pack_prefix_calls = packed
         cfg.prox_logp_method = "reuse_train_logp"
         cfg.target_modules = ["layers.1.self_attn.q_proj", "layers.1.self_attn.v_proj"]
         # Exercise the same RPC boundary as TrainController.create_engine.
         cfg = deserialize_value(json.loads(json.dumps(serialize_value({"config": cfg}))))["config"]
         assert isinstance(cfg, RobotActorConfig) and cfg.frozen_inputs is frozen
+        assert cfg.pack_prefix_calls is packed
         actor = RobotActor(cfg)
         actor._initialized = True
         actor.rank = actor.dp_rank = rank
@@ -160,21 +162,18 @@ def exercise_frozen_lora(rank, mesh, config, root):
         actor.optimizer.register_step_pre_hook(collect)
         for step in range(2):
             actor.set_version(step)
-            # Rank zero must join a third visual forward and backward with zero weight.
-            calls = 2 + rank
-            ids = torch.tensor([[2, 11, 10, 10, 10, 10, 12, 3 + rank, 4 + step, 5 + i] for i in range(calls)])
-            mask = torch.zeros_like(ids)
-            mask[:, -1] = 1
-            group = dict(input_ids=ids, mm_token_type_ids=(ids == 10).long(),
-                         attention_mask=torch.ones_like(ids, dtype=torch.bool), loss_mask=mask,
-                         multi_modal_input=[dict(pixel_values=torch.randn(16, 1536) + rank,
-                                                 image_grid_thw=torch.tensor([[1, 4, 4]])) for _ in range(calls)],
-                         versions=torch.where(mask.bool(), step, -1),
-                         rollout_group=RolloutGroup((1, calls - 1), (0., 1.)),
-                         robot_dispatch=[dict(id=f"{2 * step + rank:032x}", revision=step)] * calls)
+            # Only the independent path needs an extra dummy visual forward on rank zero.
+            group = visual_group(rank, step, packed)
+            mask = group["loss_mask"]
+            assert mask.sum() == 2 + rank
+            assert len(mask) == (2 if packed else 2 + rank)
             logp, = actor.compute_logp([group])
             group["logprobs"] = logp.reshape_as(mask).roll(1, -1)
-            data = actor.compute_advantages([group], max_lag=1, ledger=root / f"visual-{frozen}.jsonl")
+            data = actor.compute_advantages([group], max_lag=1, ledger=root / f"visual-{frozen}-{packed}.jsonl")
+            if packed:
+                last = actor.receipt["groups"][-1]
+                assert (last["calls"], last["learner_rows"]) == (3, 2)
+                assert (last["unpacked_input_tokens"], last["input_tokens"]) == (33, 23)
             actor.ppo_update(data)
             values.append(torch.cat([p.detach().full_tensor().reshape(-1) for p in params]))
         if rank == 0:
@@ -182,7 +181,9 @@ def exercise_frozen_lora(rank, mesh, config, root):
         assert len(values) == 4
         return values
 
-    torch.testing.assert_close(steps(False), steps(True), rtol=0, atol=0)
+    independent = steps(False)
+    torch.testing.assert_close(independent, steps(True), rtol=0, atol=0)
+    torch.testing.assert_close(independent, steps(True, packed=True), rtol=1e-5, atol=1e-6)
 
 
 def exercise_actor(rank, world_size, folder, method):

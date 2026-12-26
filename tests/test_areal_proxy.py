@@ -120,6 +120,7 @@ class UpstreamProxyTests(unittest.TestCase):
         image = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
 
         class StaticSource:
+            answer = "complete"
             config = InferenceEngineConfig(
                 backend="sglang:d1", tokenizer_path=model, experiment_name="test", trial_name="proxy",
                 use_lora=True, lora_name="robot", agent=AgentConfig(
@@ -131,7 +132,7 @@ class UpstreamProxyTests(unittest.TestCase):
                 return 99
 
             async def agenerate(self, req):
-                answer = req.tokenizer.encode("complete", add_special_tokens=False)
+                answer = req.tokenizer.encode(self.answer, add_special_tokens=False)
                 answer.append(req.tokenizer.eos_token_id)
                 await asyncio.sleep(.01)
                 return ModelResponse(input_tokens=req.input_ids, input_images=req.image_data, output_tokens=answer,
@@ -168,8 +169,39 @@ class UpstreamProxyTests(unittest.TestCase):
                 self.assertEqual(load_trace(path)["vision"]["image_grid_thw"].shape[0], 1)
             return digest
 
-        with TemporaryDirectory() as tmp, serve_proxy(Bound()) as proxy, ThreadPoolExecutor(2) as pool:
+        def history(url, key):
+            import time
+
+            start = time.time_ns()
+            tool = dict(type="function", function=dict(name="inspect_scene", description="Read a scene",
+                                                        parameters=dict(type="object", properties={})))
+            messages = [dict(role="user", content=[dict(type="text", text="Inspect the robot twice."),
+                                                     dict(type="image_url", image_url={"url": image})])]
+            for _ in range(2):
+                reply = requests.post(url + "/chat/completions", headers={"Authorization": "Bearer " + key},
+                                      json=dict(model="robot-v5", max_tokens=64, tools=[tool], messages=messages),
+                                      timeout=60)
+                reply.raise_for_status()
+                message = reply.json()["choices"][0]["message"]
+                call, = message["tool_calls"]
+                messages.extend([message, dict(role="tool", content="OK", tool_call_id=call["id"])])
+            end = time.time_ns()
+            return dict(reward=1., timing=dict(start_ns=start, terminal_ns=end, end_ns=end))
+
+        engine = Bound()
+        with TemporaryDirectory() as tmp, serve_proxy(engine) as proxy, ThreadPoolExecutor(2) as pool:
             self.assertEqual(len(set(pool.map(collect, [3, 4]))), 2)
+            from roboareal.rollout.pinned import select_interactions
+
+            engine.answer = "<tool_call>\n<function=inspect_scene>\n</function>\n</tool_call>"
+            exports, capture, outcome = asyncio.run(proxy.interactions(history, 5))
+            self.assertEqual(len(exports), 2)
+            before = sum(int(x.to_tensor_dict()["loss_mask"].sum()) for x in exports.values())
+            packed = select_interactions(exports, capture, outcome, dispatch="e" * 32, prefix_budget=64)
+            self.assertEqual(len(packed), 1)
+            final = next(iter(packed.values())).to_tensor_dict()
+            self.assertEqual(int(final["loss_mask"].sum()), before)
+            self.assertEqual(set(final["turn_ids"].flatten().tolist()), {-1, 0, 1})
             self.assertFalse(proxy.routes.keys)
             self.assertFalse(proxy.server._session_cache)
             self.assertEqual(len(list((Path(tmp) / "features").glob("*.pt"))), 1)

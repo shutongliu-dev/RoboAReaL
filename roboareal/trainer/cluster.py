@@ -66,6 +66,16 @@ def libero_settings(config, robot):
         raise ValueError("Use fixed batches of robot groups so that every update sees the same number of episodes")
     if config.rollout.agent.chat_template_type != "hf":
         raise ValueError("Use independent HF responses to exclude post-terminal calls")
+    pack_prefix_calls = getattr(actor, "pack_prefix_calls", False)
+    # AReaL ranks M2PO errors within each microbatch. Combining responses
+    # would change which tokens receive a gradient.
+    if pack_prefix_calls and actor.m2_threshold is not None:
+        raise ValueError("Prefix packing requires actor.m2_threshold=null because M2PO filters per microbatch")
+    if pack_prefix_calls and (
+        not actor.disable_dropout or actor.importance_sampling_level != "token"
+        or (actor.rejection_sampling is not None and actor.rejection_sampling.level != "token")
+    ):
+        raise ValueError("Prefix packing requires disabled dropout and token-level weighting and rejection")
     if actor.enable_tree_training or actor.mb_spec.granularity != 1 or actor.mb_spec.n_mbs_divisor != 1:
         raise ValueError("Use one independent call per microbatch with response projection")
     if config.rollout.max_head_offpolicyness + 2 > serving.max_loaded_loras:
@@ -77,7 +87,7 @@ def libero_settings(config, robot):
                 transition_cache_bytes=opts.get("transition_cache_bytes", 0),
                 lora_layers=lora["layers"], response_logits=True, pinned=True,
                 frozen_inputs=getattr(actor, "frozen_inputs", False), prox_logp_method=actor.prox_logp_method,
-                cuda_graph=not serving.disable_cuda_graph)
+                pack_prefix_calls=pack_prefix_calls, cuda_graph=not serving.disable_cuda_graph)
 
 
 def plan(config, robot):
@@ -100,6 +110,8 @@ def plan(config, robot):
     actor, rollout = config.actor, config.rollout
     if getattr(actor, "frozen_inputs", False) and "libero_arm" not in robot:
         raise ValueError("Frozen inputs require the pinned LIBERO RobotActor")
+    if getattr(actor, "pack_prefix_calls", False) and "libero_arm" not in robot:
+        raise ValueError("Prefix packing requires the pinned LIBERO RobotActor")
     if actor.kl_ctl or actor.optimizer is None:
         raise ValueError("Robot GRPO requires kl_ctl=0 and a trainable actor")
     if actor._version != "v1" or rollout._version != "v1" or not rollout.agent or rollout.agent.mode != "inline":
@@ -260,6 +272,7 @@ def _train(config, robot, root, ledger, learner_path):
         if workflow == PINNED:
             kwargs["update_path"] = trainer.weight_update_meta.path
             kwargs["controller_managed"] = True
+            kwargs["pack_prefix_calls"] = settings["pack_prefix_calls"]
             kwargs["generation"] = dict(max_new_tokens=config.gconfig.max_new_tokens,
                                         context_window=config.rollout.agent.engine_max_tokens)
             if recovering(config):

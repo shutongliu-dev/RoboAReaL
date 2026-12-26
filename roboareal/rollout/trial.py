@@ -94,9 +94,10 @@ def option_digests(adapter_options: dict, *, libero: bool) -> dict[str, str]:
 def trial_record(config, robot: dict, plan: dict) -> dict:
     learning = {key: value for key, value in _flatten(asdict(config))
                 if not _DEPLOYMENT.fullmatch(key) and not _SECRET.search(key)}
-    if learning.get("actor.frozen_inputs") is False:
-        # The default preserves older experiment identities for manual recovery.
-        del learning["actor.frozen_inputs"]
+    # Disabled options preserve older experiment identities for manual recovery.
+    for key in ("actor.frozen_inputs", "actor.pack_prefix_calls"):
+        if learning.get(key) is False:
+            del learning[key]
     options = robot["options"]
     adapter = options.get("adapter_options", {})
     treatment = dict(arm=robot.get("libero_arm"), prefetch=robot.get("prefetch", False),

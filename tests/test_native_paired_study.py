@@ -147,6 +147,7 @@ class PairedStudyTests(StudyCase):
     def test_invalid_choices_are_refused(self):
         self.main("--integrated-first", "--status", gpus=None, status=2)
         self.main("--frozen-inputs", "--report", gpus=None, status=2)
+        self.main("--pack-prefix-calls", "--status", gpus=None, status=2)
         self.main("--reuse-train-logp", "--status", gpus=None, status=2)
         self.main("--status", status=2)
         self.main("--status", "--report", gpus=None, status=2)
@@ -185,6 +186,7 @@ class PairedStudyTests(StudyCase):
         self.assertEqual(result["study"]["discarded_attempts"], [])
         self.assertEqual(result["study"]["prox_logp_method"], "recompute")
         self.assertFalse(result["study"]["frozen_inputs"])
+        self.assertFalse(result["study"]["pack_prefix_calls"])
         self.assertEqual(result["study"]["external_inputs"], {"demonstrations": "a" * 64})
         self.assertNotIn(str(self.tmp), json.dumps(result))
 
@@ -223,10 +225,12 @@ class PairedStudyTests(StudyCase):
         self.assertIn("evaluate integrated-1 is unusable", self.error)
 
     def test_actor_options_are_fixed_for_both_arms_and_the_smoke_run(self):
-        plan = self.main("--reuse-train-logp", "--frozen-inputs")
+        plan = self.main("--reuse-train-logp", "--frozen-inputs", "--pack-prefix-calls")
         self.assertEqual(plan["plan"]["prox_logp_method"], "reuse_train_logp")
         self.assertTrue(plan["plan"]["frozen_inputs"])
-        for flag in ("actor.prox_logp_method=reuse_train_logp", "+actor.frozen_inputs=true"):
+        self.assertTrue(plan["plan"]["pack_prefix_calls"])
+        for flag in ("actor.prox_logp_method=reuse_train_logp", "+actor.frozen_inputs=true",
+                     "+actor.pack_prefix_calls=true"):
             self.assertEqual([flag in cmd for cmd in plan["commands"]], [True, False, True, True, False, False])
         self.assertFalse(self.root.exists())
 
@@ -410,11 +414,13 @@ class NativePlanTests(unittest.TestCase):
             os.environ.pop("CUDA_VISIBLE_DEVICES", None)
             for count in native_study.PROFILES:
                 study = native_study.Study(Path(tmp) / "study", list(range(count)),
-                                           frozen_inputs=count in (1, 6), reuse_train_logp=count == 1)
+                                           frozen_inputs=count in (1, 6), reuse_train_logp=count == 1,
+                                           pack_prefix_calls=count in (1, 6))
                 kinds = native_study.STAGES if count == 6 else ("reference",)
                 stages = {kind: study._resolve(kind)[0] for kind in kinds}
                 self.assertEqual(stages["reference"]["allocated_gpus"], count)
                 self.assertEqual(stages["reference"]["optimizations"]["frozen_inputs"], count in (1, 6))
+                self.assertEqual(stages["reference"]["optimizations"]["pack_prefix_calls"], count in (1, 6))
                 self.assertEqual(stages["reference"]["samples_per_batch"], 24)
                 self.assertFalse(set(native_study._PLACEMENT) - stages["reference"].keys())
             self.assertEqual(stages["reference"]["experiment_sha256"], stages["integrated"]["experiment_sha256"])

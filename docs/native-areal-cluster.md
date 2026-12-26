@@ -12,7 +12,7 @@
 | 资源分配 | [native.py](../roboareal/trainer/native.py) 固定 FSDP 数据并行，TP、CP 为 1。[launch.py](../roboareal/inference/launch.py) 按本机 GPU 列表和回环端口起服务。 | `ModelAllocation.from_str` 解析每个角色。训练和采样分卡，上游 `TrainController` 与 `RolloutController` 创建进程、处理 RPC 和派发数据。无需在每个节点复制控制器。 |
 | 训练循环与批次 | [AgentTrainer](../roboareal/trainer/async_train.py) 继承 `PPOTrainer.train`，自行初始化、使用空数据加载器和单组消费。控制进程广播组信息，训练 rank 从轨迹做本地切分。 | 任务索引组成 Hugging Face Dataset。原生 StatefulDataLoader、组采样、异步队列、策略滞后控制和数据并行分发共同决定批次。机器人端没有全局广播或第二套队列。 |
 | 代理与多模态 | 默认 [vLLM recorder](../roboareal/inference/recorder.py) 写调用记录。可选 [PinnedEngine](../roboareal/inference/areal_proxy.py) 使用上游 SGLang 和 OpenAIProxyWorkflow。 | [PinnedRobotWorkflow](../roboareal/rollout/pinned.py) 在每个推理 worker 内复用一个回环代理，用上游 OpenAIProxyWorkflow 生成独立会话。上游导出的交互直接进入组采样，省去训练前重读轨迹文件。普通自定义 `options` 仍走上游 `start_proxy` 和 [RobotAgent](../roboareal/rollout/cluster.py)。 |
-| 分组、奖励与损失 | [AgentActor](../roboareal/trainer/async_train.py) 继承 FSDPPPOActor，另做响应掩码、终止点截断、每局等权和训练分片。 | 缺样和全等分组被过滤。LIBERO 只保留终止前的模型调用，使用 [RobotActor](../roboareal/trainer/robot_actor.py) 在每组内按局计算样本标准差。跨 DP 汇总有效 token 和局数，按每局有效 token 数反向加权。每个调用独立前向，只投影响应位置。 |
+| 分组、奖励与损失 | [AgentActor](../roboareal/trainer/async_train.py) 继承 FSDPPPOActor，另做响应掩码、终止点截断、每局等权和训练分片。 | 缺样和全等分组被过滤。LIBERO 只保留终止前的模型调用，使用 [RobotActor](../roboareal/trainer/robot_actor.py) 在每组内按局计算样本标准差。跨 DP 汇总有效 token 和局数，按每局有效 token 数反向加权。默认每个调用独立前向，可选[合并同一局的重复历史](#合并同一局的重复历史)。两种方式都只投影响应位置。 |
 | 权重与版本 | 上游推理后端配合本仓库的版本注册表、摘要校验、路由、LoRA 磁盘发布或全参 XCCL。 | 上游发布权重并更新 SGLang 副本。记录共享盘 LoRA 文件的权重摘要，组内所有请求和重试使用同一个版本别名，逐 token 检查返回版本。训练侧检查策略滞后和同版本 logprob 偏差。文件摘要不能独立证明远端 GPU 常驻权重内容。 |
 | 恢复、监控和评测 | [RunJournal](../roboareal/backends/journal.py)、本地重启、策略校验、留出评测和配对实验已有各自的记录。 | 使用 AReaL saver、recover 和 stats_logger。示例每轮保存，配对实验的两组训练每步保存恢复点。[ledger.py](../roboareal/rollout/ledger.py) 记录每组的去向、优化器更新和权重发布。每个已发布的 LoRA 按版本和摘要归档，可用 `evaluate` 做留出评测。已在单卡上验证中断恢复，Slurm 重排队和节点失效仍待实测。 |
 | 物理执行 | [ExternalRollouts](../roboareal/rollout/external.py) 管理应用进程、场景租约、工具网关、重置缓存、环境恢复和打分。[ElasticFleet](../roboareal/elastic.py) 能协调仿真资源。 | 两条路径共用场景和打分生命周期。每个 rollout 进程复用本地 ScenePool，工具密钥独立。仿真与推理共用该 worker 的第一张卡。没有跨机共享仿真池或自动迁移承诺。 |
@@ -144,7 +144,24 @@ python -m recipes.libero.native_study runs/pair-fast --gpus 1 --frozen-inputs --
 python -m recipes.libero.native_study runs/pair-fast --gpus 1 --frozen-inputs --reuse-train-logp --run
 ```
 
-手动运行 `roboareal cluster` 时对应 Hydra 覆盖项为 `+actor.frozen_inputs=true`。仅支持原生 LIBERO LoRA 配置，要求开启梯度检查点。训练进程会验证所有启用的检查点都使用相同的非重入设置、输入钩子可移除且只有 LoRA 参数可训练。条件不满足时拒绝启动。预检列出两项优化的设置，重启和两组对照都要保持一致。
+手动运行 `roboareal cluster` 时对应 Hydra 覆盖项为 `+actor.frozen_inputs=true`。仅支持原生 LIBERO LoRA 配置，要求开启梯度检查点。训练进程会验证所有启用的检查点都使用相同的非重入设置、输入钩子可移除且只有 LoRA 参数可训练。条件不满足时拒绝启动。预检列出各项优化的设置，重启和两组对照都要保持一致。
+
+#### 合并同一局的重复历史
+
+一个 Agent 可能连续调用模型数十次，每次都带着之前的工具对话。训练这些调用时，前面几轮的输入会被反复计算。新实验可以开启 `--pack-prefix-calls`，手动运行时设置 `+actor.pack_prefix_calls=true`。该选项默认关闭，能与上面两项优化组合使用。
+
+```bash
+python -m recipes.libero.native_study runs/pair-pack --gpus 1 --pack-prefix-calls
+python -m recipes.libero.native_study runs/pair-pack --gpus 1 --pack-prefix-calls --run
+```
+
+1. 继续使用 AReaL 的独立 HF 导出。先逐条核对采样令牌、行为概率、版本和终止时间，再[检查相邻调用](../roboareal/rollout/prefixes.py)。
+2. 前一次的完整输入和真实回答必须逐令牌出现在下一次提示的开头。模态位置、像素和图像网格也必须相同。历史被改写、图像变化、回答被截断或出现未知字段时，保留独立行。两段回答之间至少需要一个未监督令牌。
+3. 用较长的原始序列训练。每段回答保留各自的版本和采样概率，只计一次损失。提示和工具返回保持屏蔽。每行合计监督令牌数受 `gconfig.max_new_tokens` 限制，避免把词表投影集中到一个过大的微批。要求关闭 dropout，重要性权重和拒绝采样都按令牌计算。
+
+AReaL 的 M2PO 会在微批内按概率误差筛选令牌。合并两段回答可能改变筛选结果，因此只有 `actor.m2_threshold=null` 时才能使用该选项。
+
+例如两次请求分别包含 10 和 13 个令牌，第二次保留了第一次的全部历史。合并后仍记录 2 次调用，训练 1 行、13 个输入令牌。此选项只减少训练侧的重复输入。它不会减少 Agent 请求、改变动作解析和奖励，或修改留出评测。
 
 #### 推理环境检查
 
@@ -290,7 +307,8 @@ roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/local6"
 |---|---|
 | `updates`、`accepted_groups` | 按成功执行优化并完成发布的更新及其训练组计数。恢复时回滚的更新单独列入 `training.superseded_updates`。 |
 | `training.expired_in_queue`、`training.policy_lag` | 分别统计排队期间过期并被替换的组数，以及进入更新的组采样时落后的版本数。 |
-| `training.workload` | 已发布且保留的更新中，模型调用行数 `calls`、包含提示和回答的有效输入令牌数 `input_tokens`、计算损失的响应令牌数 `response_tokens`。不含填充和 FSDP 同步用的额外前向计算。按 Agent 的明细见 `training_mix.by_agent`。 |
+| `training.workload` | 已发布且保留的更新中，原始模型调用数 `calls`、包含提示和回答的实际训练输入令牌数 `input_tokens`、计算损失的响应令牌数 `response_tokens`。不含填充和 FSDP 同步用的额外前向计算。按 Agent 的明细见 `training_mix.by_agent`。 |
+| `training.workload.learner_rows`、`training.workload.unpacked_input_tokens` | 启用历史合并时，分别表示合并后的训练行数和独立处理各次调用所需的令牌总数。用 `1 - input_tokens / unpacked_input_tokens` 计算减少的输入比例。实际吞吐还要看训练时间、采样长尾和各进程的工作量。 |
 | `training.workload.rank_peak_over_mean` | 对每步、每种计数，先算最忙训练进程的工作量除以各进程均值，再对更新取平均。即使负载最大的进程轮换，也能看到单步不平衡。单卡为 1。新旧账本混用时省略整项工作量。计数和各进程的响应令牌总量冲突时，报告标记为不可信。 |
 | `training.logp_error` | `current_groups` 是以当前策略采样并完成一致性核对的训练组数。对每组的响应令牌，先算训练与采样对数概率的绝对差，再取均值和 95 分位数。`max_group_mean` 和 `max_group_p95` 分别取所有训练进程、所有保留更新中这两项的最大值，可能来自不同组。没有当前策略的训练组或有旧账本缺测时省略整项。 |
 | `training.gpu_hours_per_update` | 各次启动的控制器时长乘分配卡数，求和后除以保留的更新数。强制退出时只能计到最后一条日志。 |
@@ -368,7 +386,8 @@ python -m unittest -v test_native_visual test_native_update
 ROBOAREAL_TEST_CPU_MODEL=1 python -m unittest -v test_native_checkpoint_cpu
 ```
 
-- [视觉位置](../tests/test_native_visual.py) 用小型 Qwen3.5 比较 AReaL 打包后的响应 logits 和原始多模态前向。每个微批只有一次完整调用。对带图像的 Qwen3.5 请求，让模型按图像网格和模态标记计算三维位置。沿用线性文本位置会改变结果。
+- [视觉位置](../tests/test_native_visual.py) 用小型 Qwen3.5 比较 AReaL 打包后的响应 logits 和原始多模态前向。此测试每个微批只有一次完整调用。对带图像的 Qwen3.5 请求，让模型按图像网格和模态标记计算三维位置。沿用线性文本位置会改变结果。
+- [历史合并](../tests/test_native_prefixes.py) 校验响应边界、工具掩码、图像变化和版本。另用[真实 HTTP 代理](../tests/test_areal_proxy.py)和固定生成内容验证两次带图像的工具请求。双进程视觉 FSDP 测试比较合并前后每一步的梯度和权重，相对误差容限为 `1e-5`，绝对误差容限为 `1e-6`。
 - [分片更新](../tests/test_native_update.py) 用两个 Gloo 进程、真实 FSDP2 和小型策略做两次 PPO 更新。各进程的调用数、令牌数不同，每步都用独立的逐局损失核对完整参数。单独重算和复用前向得到逐元素相同的权重。测试还向一个进程注入错误行为概率，核对两边的权重均未改变。
 - [冻结输入](../tests/test_native_update.py) 将微型 Qwen3.5 的第一个解码层完全冻结，第二层安装 LoRA。用 AReaL 的 RPC 编解码器传递配置，两个 Gloo 进程每步分别处理 2 个和 3 个图像请求。请求少的一侧额外做一次权重为零的同步计算。复用前向并连续做两次 FSDP2 PPO 更新，启用和关闭冻结输入时的梯度与权重必须逐元素相同。
 - [完整权重](../tests/test_native_checkpoint_cpu.py) 用同一张合成图像和三个单令牌回答，核对行为对数概率、优势计算、一次 LoRA 更新、梯度和策略归档摘要。单进程使用 CPU AdamW，绕过 GPU 初始化。单独重算、复用训练前向、复用前向并移除输入钩子三种模式独立加载 Qwen3.5-4B，优化器收到的梯度和导出的 LoRA 摘要必须完全相同。这个检查不涉及在线采样、学习曲线或吞吐测量。

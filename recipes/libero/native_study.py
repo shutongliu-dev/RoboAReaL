@@ -315,6 +315,7 @@ def status_snapshot(root):
     return dict(training_seed=plan["training_seed"], gpus=len(plan["gpus"]),
                 arm_order=list(_arms(plan)),
                 prox_logp_method=plan.get("prox_logp_method"), frozen_inputs=plan.get("frozen_inputs"),
+                pack_prefix_calls=plan.get("pack_prefix_calls", False),
                 source_sha256=plan["source_sha256"], stages=rows,
                 stages_complete=all(row["state"] == "complete" for row in rows),
                 comparison_saved=(root / "comparison.json").is_file())
@@ -349,7 +350,7 @@ def report(root):
         study=dict(training_seed=plan["training_seed"], gpus=[gpu["name"] for gpu in plan["gpus"]],
                    order=[trials[arm].name for arm in _arms(plan)], discarded_attempts=unused), **result), allow_nan=False))
     # Older immutable reports predate this setting and must remain reproducible.
-    for key in ("prox_logp_method", "frozen_inputs", "external_inputs"):
+    for key in ("prox_logp_method", "frozen_inputs", "pack_prefix_calls", "external_inputs"):
         if key in plan:
             result["study"][key] = plan[key]
     path = root / "comparison.json"
@@ -408,7 +409,8 @@ class Study:
     """The explicit choices of one study and the commands that carry it out."""
 
     def __init__(self, root, gpus, *, eval_python=None, training_seed=812, sampling_seed=731,
-                 target_hits=42, port=29992, reuse_train_logp=False, frozen_inputs=False, integrated_first=False):
+                 target_hits=42, port=29992, reuse_train_logp=False, frozen_inputs=False, integrated_first=False,
+                 pack_prefix_calls=False):
         self.root = Path(root).resolve()
         self.indices = devices.select(gpus, os.environ.get("CUDA_VISIBLE_DEVICES"))
         if len(gpus) not in PROFILES:
@@ -424,6 +426,7 @@ class Study:
         self.eval_python = eval_python or sys.executable
         self.prox_logp_method = "reuse_train_logp" if reuse_train_logp else "recompute"
         self.frozen_inputs = frozen_inputs
+        self.pack_prefix_calls = pack_prefix_calls
         self.integrated_first = integrated_first
         self.seed, self.sampling, self.target, self.port = training_seed, schedule(sampling_seed), target_hits, port
         self.config = f"configs/cluster/libero-{len(gpus)}gpu.yaml"
@@ -447,10 +450,10 @@ class Study:
     def train_command(self, kind, trial):
         stage = STAGES[kind]
         recover = ["recover.mode=on", "+recover.freq_steps=1"] if stage.resumable else []
-        hooks = ["+actor.frozen_inputs=true"] if self.frozen_inputs else []
+        overrides = [f"+actor.{key}=true" for key in ("frozen_inputs", "pack_prefix_calls") if getattr(self, key)]
         return [sys.executable, *CLI, "cluster", "--config", str(ROOT / self.config), f"trial_name={trial}",
                 f"seed={self.seed}", f"+total_train_steps={stage.updates}", f"train_dataset.path={stage.robot}",
-                f"actor.prox_logp_method={self.prox_logp_method}", *hooks, *recover]
+                f"actor.prox_logp_method={self.prox_logp_method}", *overrides, *recover]
 
     def evaluate_command(self, kind, trial):
         stage, gpu = STAGES[kind], self.indices[0]
@@ -513,6 +516,7 @@ class Study:
                 or arm != ("reference" if kind == "reference" else "integrated")):
             raise StudyError(f"The {kind} configuration resolved to other GPUs, paths or simulator settings")
         if (plan["optimizations"].get("frozen_inputs") is not self.frozen_inputs
+                or plan["optimizations"].get("pack_prefix_calls") is not self.pack_prefix_calls
                 or plan["optimizations"].get("prox_logp_method") != self.prox_logp_method):
             raise StudyError(f"The {kind} configuration resolved to different actor optimizations")
         return plan, problems
@@ -541,6 +545,7 @@ class Study:
         plan = dict(
             schema=SCHEMA, gpus=[gpu.identity() for gpu in gpus], training_seed=self.seed, sampling=self.sampling,
             prox_logp_method=self.prox_logp_method, frozen_inputs=self.frozen_inputs,
+            pack_prefix_calls=self.pack_prefix_calls,
             integrated_first=self.integrated_first,
             target_hits=self.target, source_sha256=source_digest(), config=self.config,
             files={name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files},
@@ -685,6 +690,8 @@ def main(argv=None):
                         help="Use AReaL's training forward for proximal log probabilities in all three training stages")
     parser.add_argument("--frozen-inputs", action="store_true",
                         help="Remove forced input gradients with non-reentrant LoRA checkpointing in all training stages")
+    parser.add_argument("--pack-prefix-calls", action="store_true",
+                        help="Share verified token and image prefixes within each training episode")
     parser.add_argument("--integrated-first", action="store_true",
                         help="Train and evaluate Integrated before Reference, keeping Reference as the denominator for throughput")
     parser.add_argument("--new-attempt", choices=ARMS, action="append", default=[],
@@ -696,7 +703,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if bool(args.gpus) == (args.report or args.status):
         parser.error("Specify --gpus, except with --report or --status")
-    if (args.reuse_train_logp or args.frozen_inputs or args.integrated_first) and (args.status or args.report):
+    if (args.reuse_train_logp or args.frozen_inputs or args.integrated_first or args.pack_prefix_calls) and (
+            args.status or args.report):
         parser.error("Training and order options are for preflight and training only")
     if args.new_attempt and not args.run:
         parser.error("--new-attempt requires --run")
@@ -709,6 +717,7 @@ def main(argv=None):
             study = Study(args.output, args.gpus, eval_python=args.eval_python, training_seed=args.training_seed,
                           sampling_seed=args.sampling_seed, target_hits=args.target_hits, port=args.eval_port,
                           reuse_train_logp=args.reuse_train_logp, frozen_inputs=args.frozen_inputs,
+                          pack_prefix_calls=args.pack_prefix_calls,
                           integrated_first=args.integrated_first)
             result = study.run(args.new_attempt) if args.run else study.preview()
     except Interrupted as error:

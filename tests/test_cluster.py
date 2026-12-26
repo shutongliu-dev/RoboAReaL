@@ -203,10 +203,16 @@ class NativeTests(unittest.TestCase):
         self.assertIn("arm", changed)
         self.assertIn("execution.fused_osc", changed)
         self.assertNotIn("actor.frozen_inputs", local["experiment"]["learning"])
+        self.assertNotIn("actor.pack_prefix_calls", local["experiment"]["learning"])
+        for invalid in ("+actor.importance_sampling_level=sequence", "+actor.rejection_sampling.level=sequence",
+                        "actor.disable_dropout=false", "+actor.m2_threshold=0.2"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Prefix packing requires"):
+                record("libero-6gpu.yaml", "+actor.pack_prefix_calls=true", invalid)
         with self.assertRaisesRegex(ValueError, "Frozen inputs require"):
             record("libero-6gpu.yaml", "+actor.frozen_inputs=true", "actor.gradient_checkpointing=false")
         for override, key in [("actor.optimizer.lr=0.001", "learning.actor.optimizer.lr"), ("seed=1", "learning.seed"),
                               ("+actor.frozen_inputs=true", "learning.actor.frozen_inputs"),
+                              ("+actor.pack_prefix_calls=true", "learning.actor.pack_prefix_calls"),
                               ("train_dataset.batch_size=4", "learning.train_dataset.batch_size"),
                               ("+total_train_steps=2", "learning.total_train_steps")]:
             other = record("libero-6gpu.yaml", override)

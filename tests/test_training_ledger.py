@@ -267,6 +267,27 @@ class TrainingReportTests(unittest.TestCase):
         t.finish()
         self.assertEqual(self.report()["workload"]["calls"], 16)
 
+    def test_prefix_sharing_tracks_logical_calls_and_physical_rows(self):
+        t = self.trial
+        t.launch()
+        groups = [t.settle(0), t.settle(0)]
+        t.take(0, groups)
+        receipt = [dict(dispatch=token(index), revision=rev, rank=j, episodes=3, tokens=14,
+                        calls=6, input_tokens=100, learner_rows=(3, 6)[j], unpacked_input_tokens=(160, 100)[j])
+                   for j, (index, rev) in enumerate(groups)]
+        t.write(t.learner, "step", 3, version=0, revision=1, applied=True, groups=receipt, rank_tokens=[14, 14])
+        t.publish(1)
+        t.finish()
+        work = self.report()["workload"]
+        self.assertEqual((work["calls"], work["learner_rows"]), (12, 9))
+        self.assertEqual((work["unpacked_input_tokens"], work["input_tokens"]), (260, 200))
+        self.assertEqual(work["rank_peak_over_mean"]["learner_rows"], 1.333333)
+        from roboareal.rollout.training_report import _group_work
+        for rows, inputs in ((2, 160), (7, 160), (6, 160), (3, 99), (3, None), (True, 160), (3, 100)):
+            first = dict(receipt[0], learner_rows=rows, unpacked_input_tokens=inputs)
+            with self.subTest(rows=rows, inputs=inputs), self.assertRaisesRegex(ValueError, "prefix"):
+                _group_work(dict(groups=[first], rank_tokens=[14]))
+
     def test_logp_extrema_exclude_stale_groups_and_rolled_back_steps(self):
         t = self.trial
         t.launch()

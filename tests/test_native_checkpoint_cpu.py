@@ -20,6 +20,39 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(reference, self.visual_update("reuse_train_logp"))
         self.assertEqual(reference, self.visual_update("reuse_train_logp", frozen=True))
 
+    def check_shared_history(self, model, params, prompt, payload):
+        """Compare independent and shared causal histories on the restored BF16 adapter."""
+        import torch
+
+        first = prompt + [17]
+        second = first + [19, 21, 22]
+        targets = [len(first) - 1, len(second) - 1]
+        model.train()
+
+        def compute(groups):
+            model.zero_grad(set_to_none=True)
+            scores = []
+            for tokens, columns in groups:
+                ids = torch.tensor([tokens])
+                labels = torch.tensor(columns)
+                logits = model(input_ids=ids, mm_token_type_ids=(ids == prompt[2]).long(), use_cache=False,
+                               logits_to_keep=labels - 1, **payload).logits[0].float()
+                logp = logits.log_softmax(-1).gather(-1, ids[:, labels].T).flatten()
+                scores.append(logp.detach())
+                (-logp.sum() / len(targets)).backward()
+            gradients = torch.cat([p.grad.float().flatten() for p in params])
+            return torch.cat(scores), gradients
+
+        separate, expected = compute([(first, targets[:1]), (second, targets[1:])])
+        shared, actual = compute([(second, targets)])
+        model.zero_grad(set_to_none=True)
+        self.assertGreater(expected.norm().item(), 0.)
+        relative = float((actual - expected).norm() / expected.norm())
+        print("shared history BF16 max logp gap", float((shared - separate).abs().max()),
+              "relative gradient error", relative, flush=True)
+        torch.testing.assert_close(shared, separate, rtol=0., atol=.15)
+        self.assertLess(relative, .03)
+
     def visual_update(self, method, frozen=False):
         import torch
         import torch.distributed as dist
@@ -196,6 +229,8 @@ class CheckpointTests(unittest.TestCase):
                     flush=True,
                 )
                 self.assertEqual(len(gradients), 1)
+                if frozen:
+                    self.check_shared_history(actor.model, params, prompt, payload)
                 return digest, gradients[0]
             finally:
                 dist.destroy_process_group()

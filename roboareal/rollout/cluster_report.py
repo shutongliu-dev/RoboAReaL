@@ -18,7 +18,7 @@ from typing import Any
 
 from roboareal.metrics import percentiles, truncated_outcomes
 
-from .training_report import WORK_FIELDS, Trial, load_trial, summarize_trial
+from .training_report import Trial, load_trial, summarize_trial, work_fields
 
 _NATIVE_ID = re.compile(r"[0-9a-f]{32}")
 _AGENT_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,23}")
@@ -216,8 +216,8 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
 
     # A sampled group can be filtered, queued, expired or superseded during
     # recovery. Start from the updates that survived, never from sample counts.
-    measured = bool(trial.updates) and all(update.work for update in trial.updates)
-    agents = {name: dict(groups=0, episodes=0, **dict.fromkeys(WORK_FIELDS if measured else (), 0))
+    fields = work_fields(trial.updates)
+    agents = {name: dict(groups=0, episodes=0, **dict.fromkeys(fields, 0))
               for name in sorted({s.agent for s in samples})}
     published = defaultdict(list)
     missing = 0
@@ -234,9 +234,8 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
             published[rows[0].agent].extend(rows)
             owner["groups"] += 1
             owner["episodes"] += len(rows)
-            if measured:
-                for key in WORK_FIELDS:
-                    owner[key] += update.work[token][key]
+            for key in fields:
+                owner[key] += update.work[token][key]
     for agent, rows in published.items():
         agents[agent].update(_program_activity(rows))
     return counts, dict(by_agent=agents, unattributed_groups=missing)

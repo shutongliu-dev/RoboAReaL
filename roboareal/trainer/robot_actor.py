@@ -23,6 +23,7 @@ from roboareal.rollout.consumption import ReadyGroups, group_ticket
 from roboareal.rollout.groups import reject_ready_group
 from roboareal.rollout.ledger import Ledger
 from roboareal.rollout.policies import archive_policy
+from roboareal.rollout.prefixes import prefix_counts
 from roboareal.trajectory import group_advantages
 from .frozen import install_lora
 from .logprob_parity import TrainingLogprobs, check_logprobs, maxima
@@ -113,7 +114,7 @@ def episode_advantages(data, version, max_lag, cpu_group=None):
     return batches
 
 
-def batch_receipt(batches, version, cpu_group):
+def batch_receipt(batches, version, cpu_group, *, packed=False):
     """Every group of one update across data-parallel ranks. Removes the identities
     from the batches so that only model inputs reach packing and the loss."""
     local, error = [], None
@@ -121,11 +122,11 @@ def batch_receipt(batches, version, cpu_group):
         for batch in batches:
             token, revision = group_ticket(batch)
             del batch["robot_dispatch"]
+            counts = prefix_counts(batch) if packed else dict(calls=len(batch["input_ids"]))
             local.append(dict(dispatch=token, revision=revision, episodes=len(batch["rollout_group"].rewards),
-                              parity=batch.pop("robot_logp_stats", None),
-                              calls=len(batch["input_ids"]), input_tokens=int(batch["attention_mask"].sum()),
-                              tokens=int(batch["loss_mask"].sum())))
-    except (KeyError, TypeError, ValueError) as exc:
+                              parity=batch.pop("robot_logp_stats", None), **counts,
+                              input_tokens=int(batch["attention_mask"].sum()), tokens=int(batch["loss_mask"].sum())))
+    except (KeyError, TypeError, ValueError, RuntimeError) as exc:
         # Join the gather first. Raising here would leave the other ranks blocked.
         local, error = None, exc
     shards = [None] * dist.get_world_size(cpu_group)
@@ -319,7 +320,8 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
     def compute_advantages(self, data, *, max_lag, ledger):
         version = self.get_version()
         batches = episode_advantages(data, version, max_lag, self.cpu_group)
-        self.receipt = batch_receipt(batches, version, self.cpu_group)
+        self.receipt = batch_receipt(batches, version, self.cpu_group,
+                                     packed=getattr(self.config, "pack_prefix_calls", False))
         if dist.get_rank() == 0 and self.ledger is None:
             self.ledger = Ledger(Path(ledger), "learner", durable=True)
             self.trial = Path(ledger).parents[1]

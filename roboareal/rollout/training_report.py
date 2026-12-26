@@ -17,6 +17,7 @@ from .ledger import LOGP_ERROR_LIMITS, WORKER_FILE, launches, read_ledger, role_
 
 _REASONS = ("equal_reward", "stale", "failed", "cancelled")
 WORK_FIELDS = ("calls", "input_tokens", "response_tokens")
+_PREFIX_FIELDS = ("learner_rows", "unpacked_input_tokens")
 _PLACEMENT = ("scheduler", "nodes", "gpus_per_node", "allocated_gpus", "actor", "rollout", "max_concurrent_rollouts",
               "workers_per_gpu")
 
@@ -72,7 +73,8 @@ def _load(path: Path, problems: Counter, label: str) -> list[dict]:
 def _group_work(step: dict) -> dict | None:
     """Read all ranks of a measured step, accepting legacy steps without measurements."""
     groups = step["groups"]
-    if not any({"rank", "calls", "input_tokens"}.intersection(row) for row in groups):
+    packed = any(key in row for row in groups for key in _PREFIX_FIELDS)
+    if not packed and not any({"rank", "calls", "input_tokens"}.intersection(row) for row in groups):
         return None
     counts = step.get("rank_tokens")
     if not isinstance(counts, list) or not counts or any(type(n) is not int or n < 1 for n in counts):
@@ -87,18 +89,35 @@ def _group_work(step: dict) -> dict | None:
             raise ValueError("Invalid rank or token counts")
         observed[rank] += responses
         work[row["dispatch"]] = dict(rank=rank, calls=calls, input_tokens=inputs, response_tokens=responses)
+        if packed:
+            rows, unpacked = (row.get(k) for k in _PREFIX_FIELDS)
+            if (type(rows) is not int or type(unpacked) is not int or not row["episodes"] <= rows <= calls
+                    or not inputs <= unpacked <= inputs * (calls - rows + 1)
+                    or (rows == calls) != (inputs == unpacked)):
+                raise ValueError("Inconsistent prefix sharing counters")
+            work[row["dispatch"]].update(learner_rows=rows, unpacked_input_tokens=unpacked)
     if observed != counts or len(work) != len(groups):
         raise ValueError("Training work disagrees with the rank totals")
     return work
 
 
+def work_fields(updates: list[Update]) -> tuple[str, ...]:
+    """Only surface measurements available throughout the published history."""
+    if not updates or not all(update.work for update in updates):
+        return ()
+    if all("learner_rows" in row for update in updates for row in update.work.values()):
+        return WORK_FIELDS + _PREFIX_FIELDS
+    return WORK_FIELDS
+
+
 def _workload(updates: list[Update]) -> dict | None:
     """Mean of per-update peak/mean ratios, so changing rank owners cannot hide skew."""
-    if not updates or not all(update.work for update in updates):
+    fields = work_fields(updates)
+    if not fields:
         return None
     totals, skew = Counter(), Counter()
     for update in updates:
-        for key in WORK_FIELDS:
+        for key in fields:
             ranks = Counter()
             for group in update.work.values():
                 ranks[group["rank"]] += group[key]

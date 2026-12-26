@@ -100,7 +100,7 @@ def read_policy(update_path, name, revision):
     return dict(record, alias=get_versioned_lora_name(name, revision), kind="lora")
 
 
-def select_interactions(records, capture, outcome, *, dispatch=None):
+def select_interactions(records, capture, outcome, *, dispatch=None, prefix_budget=None):
     """Validate each export against a unique provider call, then cut at termination."""
     selected = {}
     for key, interaction in records.items():
@@ -131,6 +131,10 @@ def select_interactions(records, capture, outcome, *, dispatch=None):
     capture.check()
     if not selected:
         raise ValueError("No model call before the terminal action")
+    if prefix_budget is not None:
+        from .prefixes import pack_prefix_calls
+
+        return pack_prefix_calls(selected, prefix_budget)
     return selected
 
 
@@ -142,11 +146,13 @@ def informative_group(data):
 class PinnedRobotWorkflow(RolloutWorkflow):
     """AReaL creates this once per submit and shares it among grouped samples."""
 
-    def __init__(self, *, robot, output, model_name, update_path, controller_managed=False, generation=None):
+    def __init__(self, *, robot, output, model_name, update_path, controller_managed=False, generation=None,
+                 pack_prefix_calls=False):
         self.robot, self.output, self.model_name = robot, output, model_name
         self.update_path = update_path
         self._controller_managed = controller_managed
         self.generation = generation
+        self.pack_prefix_calls = pack_prefix_calls
         self._failed = False
         self._task = self._binding = self._tally = self._policy = self._ledger = None
         # The dataset index repeats across epochs. Keep separate dispatches distinct.
@@ -220,4 +226,6 @@ class PinnedRobotWorkflow(RolloutWorkflow):
         records, capture, outcome = await proxy.interactions(invoke, revision, max_new_tokens=limit)
         if engine.get_version() - revision > engine.config.max_head_offpolicyness:
             return None, outcome["reward"]
-        return select_interactions(records, capture, outcome, dispatch=self._dispatch_id), outcome["reward"]
+        selected = select_interactions(records, capture, outcome, dispatch=self._dispatch_id,
+                                       prefix_budget=limit if self.pack_prefix_calls else None)
+        return selected, outcome["reward"]

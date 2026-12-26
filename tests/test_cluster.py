@@ -103,6 +103,16 @@ class NativeTests(unittest.TestCase):
             plan = driver.plan(cfg, robot)
             self.assertEqual((plan["allocated_gpus"], plan["actor_gpus"], plan["rollout_gpus"]), (1, 1, 1))
             self.assertEqual((plan["max_lag"], plan["samples_per_batch"]), (0, 24))
+            logical = cfg.rollout.agent.engine_max_tokens
+            self.assertEqual((logical, cfg.actor.mb_spec.max_tokens_per_mb), (24576, 24576))
+            self.assertEqual(plan["optimizations"]["engine_max_tokens"], logical)
+            self.assertEqual(plan["optimizations"]["sglang_context_length"], 24704)
+            for limit in (None, logical - 1, logical, logical + 5):
+                with (self.subTest(limit=limit), patch.object(cfg.sglang, "context_length", limit),
+                      self.assertRaisesRegex(ValueError, "sglang.context_length")):
+                    driver.plan(cfg, robot)
+            with patch.object(cfg.sglang, "context_length", logical + 6):
+                driver.plan(cfg, robot)
             self.assertTrue(cfg.actor.should_compute_prox_logp())
             with patch.object(cfg.actor, "prox_logp_method", "loglinear"):
                 self.assertFalse(cfg.actor.should_compute_prox_logp())
@@ -124,6 +134,7 @@ class NativeTests(unittest.TestCase):
             cmd = SGLangConfig.build_cmd_from_args(conf_as_dict(cfg.sglang))
             self.assertIn("--enable-memory-saver", cmd)
             self.assertIn("--enable-weights-cpu-backup", cmd)
+            self.assertEqual(int(cmd[cmd.index("--context-length") + 1]), 24704)
             strategy = cfg.rollout.scheduling_strategy
             for obj, key, value in ((cfg, "enable_offload", False), (cfg.sglang, "enable_memory_saver", False),
                                     (cfg.rollout, "max_head_offpolicyness", 1), (strategy, "target", "other"),

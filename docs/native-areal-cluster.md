@@ -271,6 +271,8 @@ roboareal cluster-compare "$trials/reference-1" "$trials/integrated-1" \
 
 原生 LIBERO 训练和评测共用 `gconfig.max_new_tokens` 和 `rollout.agent.engine_max_tokens`，分别限制每次生成的 token 数和上下文总长度。代理保留客户端或剩余上下文给出的更短上限。Qwen Code 只接收任务工具，关闭会触发额外请求的自动记忆功能。URA 通过启动参数接收生成上限。评测计划中的 `native_panel.agent_generation=training_limits_v1` 标识这套规则，旧面板需要换目录重跑。
 
+**SGLang 的服务窗口要留余量。** 在 SGLang 0.5.10.post1 上，23,617 个输入令牌加 959 个预留输出令牌正好达到 24,576，服务窗口同为 24,576 时会返回 HTTP 400。该版本调度器还会为最长输入预留位置。默认配置将 `sglang.context_length` 设为 24,704，预检要求它至少比 `rollout.agent.engine_max_tokens` 大 6。训练与评测的逻辑窗口仍是 24,576，单次生成最多 1,024。确认 KV 缓存容量也能容纳完整请求。
+
 原生 URA 关闭网关重试并检查每次模型请求是否完成。服务错误、未交付的响应、超时和中断会使该局无效，避免把故障当成任务失败或训练 Agent 没有收到的响应。正常达到回合上限时，仍按仿真器结果计分。执行终止动作或主动结束时，允许 SDK 主动关闭连接产生的 `TransportClosedError`。评测计划用 `require_complete_ura_requests` 记录此检查。
 
 vLLM 0.20.2 的 `qwen3_coder` 解析器在同一流式增量中收到多个控制标记时可能丢失工具参数。RoboAReaL 对使用自动工具选择且没有停止字符串的对应请求拆分标记，交给原解析器处理，再合并输出。其他版本和工具解析器保持原行为。

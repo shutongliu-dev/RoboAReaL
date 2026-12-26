@@ -49,8 +49,14 @@ def libero_settings(config, robot):
     check_robot_sampling(config.gconfig)
     context = config.rollout.agent.engine_max_tokens
     if (actor.temperature != 1 or actor.max_new_tokens != config.gconfig.max_new_tokens
-            or not context or context != serving.context_length or not 0 < config.gconfig.max_new_tokens < context):
-        raise ValueError("Match actor and rollout token limits within the same SGLang context window")
+            or not context or not 0 < config.gconfig.max_new_tokens < context):
+        raise ValueError("Match actor and rollout generation limits within the logical context window")
+    # SGLang 0.5.10 rejects prompt + completion >= context_length. Its TP
+    # worker also caps the request at context_length - 1 and rejects prompts
+    # at or above that cap minus five. The longest legal prompt has one
+    # token left to generate. Keep all of it, even when generation resumes.
+    if serving.context_length is None or serving.context_length < context + 6:
+        raise ValueError("Set sglang.context_length at least 6 tokens above rollout.agent.engine_max_tokens")
     if (not actor.use_lora or actor.lora_rank != lora["rank"] or actor.lora_alpha != lora["alpha"]
             or list(actor.target_modules) != lora["target_modules"]):
         raise ValueError("Match the LIBERO LoRA rank, alpha and projection suffixes")
@@ -87,7 +93,8 @@ def libero_settings(config, robot):
                 transition_cache_bytes=opts.get("transition_cache_bytes", 0),
                 lora_layers=lora["layers"], response_logits=True, pinned=True,
                 frozen_inputs=getattr(actor, "frozen_inputs", False), prox_logp_method=actor.prox_logp_method,
-                pack_prefix_calls=pack_prefix_calls, cuda_graph=not serving.disable_cuda_graph)
+                pack_prefix_calls=pack_prefix_calls, cuda_graph=not serving.disable_cuda_graph,
+                engine_max_tokens=context, sglang_context_length=serving.context_length)
 
 
 def plan(config, robot):

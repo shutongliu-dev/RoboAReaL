@@ -114,7 +114,9 @@ sglang:
   model_path: ${actor.path}
   random_seed: ${seed}
   dtype: ${actor.dtype}
-  context_length: 24576
+  # SGLang 0.5.10 requires headroom for requests at the logical 24576 limit.
+  # Keep the physical window aligned and leave the client and learner limits unchanged.
+  context_length: 24704
   max_running_requests: 8
   mem_fraction_static: 0.6
   enable_multimodal: true

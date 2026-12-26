@@ -116,6 +116,14 @@ class ServingTests(unittest.TestCase):
             after = self.round_trip(endpoint, updated["alias"], tokenizer, gpu)
             self.assertNotEqual(before, after, "No measurable effect of the first LoRA update on this prompt")
             self.assertEqual(sample(endpoint, initial["alias"], tokenizer), before)
+            # Replay the lengths of a real rejected request without storing its contents.
+            # Prove both admission and generation, since a scheduler can clip an
+            # accepted request below the requested token count.
+            info = json.loads(request(endpoint, "/generate", dict(
+                input_ids=[42] * 23617, lora_path=initial["alias"], stream=False,
+                sampling_params=dict(max_new_tokens=959, temperature=0., ignore_eos=True),
+            ), timeout=180))["meta_info"]
+            self.assertEqual((info["prompt_tokens"], info["completion_tokens"]), (23617, 959))
 
     def round_trip(self, endpoint, alias, tokenizer, gpu):
         before = sample(endpoint, alias, tokenizer)

@@ -78,9 +78,10 @@ cd RoboAReaL
 python -m pip install -e .
 roboareal --help
 python -S docs/evidence/2026-12-18/verify.py
+python -S docs/evidence/2026-12-26/verify.py
 ```
 
-The last command checks the archived replay records and prints throughput per log. It needs no GPU, simulator or model weights. Look for `recorded-60` and `recorded-62` to see the two inputs to the pooled result.
+Both checks run offline with the Python standard library. The first prints replay throughput for each log (`recorded-60` and `recorded-62`). The second checks the held-out diagnostic cases, counts the episodes used in training and includes the failed launch when computing [throughput after recovery](docs/evidence/2026-12-26/native-recovery.md#recovering-a-timed-out-publication).
 
 <details>
 <summary><strong>Try state reuse in Python with no simulator</strong></summary>

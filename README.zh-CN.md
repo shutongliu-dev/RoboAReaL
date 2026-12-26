@@ -77,9 +77,10 @@ cd RoboAReaL
 python -m pip install -e .
 roboareal --help
 python -S docs/evidence/2026-12-18/verify.py
+python -S docs/evidence/2026-12-26/verify.py
 ```
 
-最后一条命令只用 Python 标准库即可核验归档数据，无需 GPU、仿真器或模型权重。查看输出中的 `recorded-60` 和 `recorded-62`，可以看到合并统计前两份日志各自的吞吐。
+最后两条命令只用 Python 标准库即可离线核验归档数据。第一条分别输出两份日志（`recorded-60` 和 `recorded-62`）的回放吞吐。第二条核对留出诊断案例和实际参与训练的局数，并把失败那次启动的耗时计入[恢复后的训练吞吐](docs/evidence/2026-12-26/native-recovery.md#recovering-a-timed-out-publication)。
 
 <details>
 <summary><strong>在本机试一下状态复用</strong></summary>

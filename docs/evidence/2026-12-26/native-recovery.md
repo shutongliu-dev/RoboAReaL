@@ -18,6 +18,10 @@ AReaL recovered a Qwen3.5-4B LIBERO run after an interrupt during sampling. Both
 
 These snapshots were archived on Windows. The four native C++ source and header files used CRLF line endings. The recorded source hashes include those exact bytes. The Git tree IDs identify the original LF blobs. Later archives use LF on both platforms.
 
+### Check the archived results offline
+
+From the repository root, run `python -S docs/evidence/2026-12-26/verify.py`. The [script](verify.py) recomputes the DCP byte totals and median save times. It checks that the failed launch contributes to the time through publication 17 and that the abandoned update contributes no trained tokens. It also checks the [diagnostic panel](native-smoke.md#small-held-out-diagnostic) by case index. These checks use the published JSON files. Verifying weight contents or replaying the trajectories requires the original run artifacts.
+
 ## What survived the interrupt
 
 Each first launch recorded a failure after SIGINT. We waited for shutdown and restarted with the same configuration. The two ledgers report `recovered=1`, followed by publications 2 and 3. All four adapter revisions including the initial one passed the digest checks. Both runs passed the controller, learner and rollout consistency checks.

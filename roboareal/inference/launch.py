@@ -73,6 +73,15 @@ def sglang_text_dimensions(config):
     return {k: text[k] for k in fields if k not in config and k in text}
 
 
+def sglang_lora_env(env):
+    """Register the Qwen3.5 LoRA hook before the server imports SGLang."""
+    key = "SGLANG_EXTERNAL_MODEL_PACKAGE"
+    package = "roboareal.inference.sglang_models"
+    if env.get(key, os.environ.get(key)) not in (None, "", package):
+        raise ValueError(f"{key} conflicts with the Qwen3.5 LoRA model package")
+    return {key: package}
+
+
 def sglang_options(args, options):
     words = list(options.get("sglang_options", []))
     if options.get("sglang_text_dimensions"):
@@ -165,6 +174,11 @@ def serve_policy(args, logs, traces, registry, binding):
         env.pop("PYTHONPATH", None)
         env.pop("VIRTUAL_ENV", None)
         env["PATH"] = str(Path(command[0]).parent) + os.pathsep + env["PATH"]
+        if args.backend_options.get("sglang_text_dimensions"):
+            model = json.loads((Path(args.model) / "config.json").read_text(encoding="utf-8"))
+            if model.get("model_type") == "qwen3_5":
+                env.update(sglang_lora_env(env))
+                env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
     elif getattr(args, "external_capture", False):
         env["ROBOAREAL_EXTERNAL_CAPTURE"] = "1"
         if getattr(args, "scoped_capture", False):

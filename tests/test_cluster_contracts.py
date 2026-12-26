@@ -19,6 +19,21 @@ def names(function):
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_gated_query_needs_a_larger_lora_buffer_but_output_does_not(self):
+        def linear(inputs, outputs):
+            return SimpleNamespace(in_features=inputs, out_features=outputs)
+
+        layer = SimpleNamespace(q_proj=linear(2560, 8192), k_proj=linear(2560, 1024),
+                                v_proj=linear(2560, 1024), o_proj=linear(4096, 2560))
+        dims = dict(qkv_proj=(2560, 6144), o_proj=(4096, 2560))
+        with self.assertRaisesRegex(RuntimeError, "qkv_proj.*10240.*6144"):
+            native_runtime.check_lora_shapes(layer, dims.get)
+        dims["qkv_proj"] = (2560, 10240)
+        native_runtime.check_lora_shapes(layer, dims.get)
+        dims["o_proj"] = (8192, 2560)
+        with self.assertRaisesRegex(RuntimeError, "o_proj"):
+            native_runtime.check_lora_shapes(layer, dims.get)
+
     def test_compiler_probe_builds_only_an_object_and_reports_missing_cxx20(self):
         def compile_command(command, **kwargs):
             source = Path(command[command.index("-c") + 1])

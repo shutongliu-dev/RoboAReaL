@@ -211,9 +211,9 @@ def _train(config, robot, root, ledger, learner_path):
     from areal.infra.utils.http import DEFAULT_ADMIN_API_KEY
     from datasets import Dataset
 
-    from .sglang import server_config
+    from .sglang import configure_server
 
-    config.sglang = server_config(config.sglang)
+    configure_server(config)
     # One shared credential per launch, before AReaL forks the proxy workers.
     agent = config.rollout.agent
     if not agent.admin_api_key or agent.admin_api_key == DEFAULT_ADMIN_API_KEY:

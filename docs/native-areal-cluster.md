@@ -107,11 +107,14 @@ python -m recipes.libero.native_study /shared/robo-experiments/pair-812 --report
 
 [推理环境检查](../recipes/libero/native_runtime.py) 在隐藏 GPU 的子进程中解析 AReaL 生成的 SGLang 参数，加载内核、HTTP 服务、Qwen3.5 和 OpenAI 代理，核对调度器与 CUTLASS 的延迟调用，并用 `nvcc` 编译一个 C++20 对象文件。通过预检后仍需在 GPU 上验证加载、生成、训练和评测。直接从源码导入且没有安装元数据的 AReaL 使用 Python 源码摘要。
 
+Qwen3.5 的注意力门控和查询共用一个投影。SGLang 0.5.10.post1 默认按普通 QKV 分配 LoRA 缓冲区。原生入口为使用 Qwen3.5 LoRA 的 rollout worker 设置 `SGLANG_EXTERNAL_MODEL_PACKAGE=roboareal.inference.sglang_models`，通过 [SGLang 模型钩子](../roboareal/inference/sglang_models/qwen3_5.py) 提供 QKV 的完整宽度。其他投影仍由上游计算。预检会在 `meta` 设备上构造 Transformers 注意力层，核对实际注册类的 QKV 和输出投影尺寸。若已有其他模型注册包，启动前会报告冲突。无需修改权重或替换安装目录里的库文件。
+
 | 失败位置 | 检查项 |
 | --- | --- |
 | 采样子进程导入失败 | AReaL 2.1.1 调用七参数 `configure_scheduler`。SGLang 0.5.11 已改接口，可用上游锁定的 0.5.10.post1，并核对内核与 PyTorch、CUDA 的链接。 |
 | CUTLASS 构建失败 | CUTLASS DSL 4.9 需要支持 `map_dataclass_to_tuple` 的 TVM-FFI。已验证 0.1.16 提供该接口。 |
 | 首次生成报缺少 `<concepts>` | 检查 worker 的 `CUDA_HOME`、`NVCC_CCBIN`、`CXX` 和 `PATH`。CUDA 12.8 配 G++ 10.5 能编译 H100 的 SGLang `resolve_future_token_ids` 内核。 |
+| 已注册适配器，生成时报 `LoRA buffer shape` | Qwen3.5-4B 的 QKV 输出是 10,240 行，O 投影输入是 4,096 列。若 QKV 缓冲区只有 6,144 行，检查 rollout worker 的 `PYTHONPATH` 是否能导入本仓库，以及上述模型注册变量是否在服务启动前生效。 |
 
 本地训练启动失败时，训练器通过本次作业的 LocalScheduler 回收已注册的残留 worker。初始策略、每次更新和恢复时，控制器核对各 SGLang 副本 `/v1/models` 中的 LoRA 别名与路径。缺失、重复或指向其他路径都会阻止继续训练。
 

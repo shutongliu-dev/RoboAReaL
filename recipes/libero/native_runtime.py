@@ -66,17 +66,54 @@ def check_compiler():
             ) from error
 
 
+def check_lora_shapes(attention, dimensions):
+    """Compare the actor's unpacked projections to the serving pool's (in, out) sizes."""
+    expected = {
+        "qkv_proj": (attention.q_proj.in_features, sum(layer.out_features for layer in
+                                                      (attention.q_proj, attention.k_proj, attention.v_proj))),
+        "o_proj": (attention.o_proj.in_features, attention.o_proj.out_features),
+    }
+    for name, shape in expected.items():
+        actual = dimensions(name)
+        if actual != shape:
+            raise RuntimeError(f"LoRA {name} dimensions differ between actor {shape} and SGLang {actual}")
+
+
+def check_qwen_lora(path):
+    # SGLang ignores import errors for external model classes. Probe the class
+    # selected by its registry and the exact helper used to allocate the pool.
+    import torch
+    from sglang.srt.lora.utils import get_hidden_dim
+    from sglang.srt.models.registry import ModelRegistry
+    from transformers import AutoConfig
+    from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5Attention
+
+    cfg = AutoConfig.from_pretrained(path)
+    cls, _ = ModelRegistry.resolve_model_cls(cfg.architectures)
+    model = cls.__new__(cls)
+    torch.nn.Module.__init__(model)
+    model.config = cfg.text_config
+    model.model = None
+    layer = model.config.layer_types.index("full_attention")
+    with torch.device("meta"):
+        attention = Qwen3_5Attention(model.config, layer)
+    check_lora_shapes(attention, lambda name: get_hidden_dim(name, model.config, model, layer))
+
+
 def check(profile):
     if os.environ.get("CUDA_VISIBLE_DEVICES") != "":
         raise RuntimeError("Run this check in a fresh process with CUDA_VISIBLE_DEVICES=''")
     from areal.api.cli_args import GRPOConfig, SGLangConfig, parse_cli_args, to_structured_cfg
     from omegaconf import OmegaConf
-    from roboareal.trainer.sglang import server_config
-    from sglang.srt.server_args import ServerArgs
+    from roboareal.trainer.sglang import configure_server
 
     raw, _ = parse_cli_args(["--config", profile])
     config = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
-    command = SGLangConfig.build_cmd(server_config(config.sglang), tp_size=1, base_gpu_id=0,
+    extra = configure_server(config)
+    os.environ.update(extra)
+    from sglang.srt.server_args import ServerArgs
+
+    command = SGLangConfig.build_cmd(config.sglang, tp_size=1, base_gpu_id=0,
                                     host="127.0.0.1", port=23333)
     parser = argparse.ArgumentParser(allow_abbrev=False)
     ServerArgs.add_cli_args(parser)
@@ -94,6 +131,8 @@ def check(profile):
         "areal.experimental.openai.proxy.proxy_rollout_server",
     ):
         import_module(module)
+    if extra:
+        check_qwen_lora(config.sglang.model_path)
 
 
 if __name__ == "__main__":

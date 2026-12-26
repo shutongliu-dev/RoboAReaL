@@ -1,7 +1,7 @@
 """Qwen3.5 LoRA serving and registration through the native AReaL controller."""
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 from pathlib import Path
 
@@ -9,7 +9,7 @@ from areal.api.cli_args import SGLangConfig
 from areal.api.io_struct import get_versioned_lora_name
 
 from roboareal.backends.publication import verify_model_path
-from roboareal.inference.launch import sglang_text_dimensions
+from roboareal.inference.launch import sglang_lora_env, sglang_text_dimensions
 
 
 @dataclass
@@ -24,9 +24,23 @@ def server_config(config):
     if isinstance(config, _ServerConfig) or not config.enable_lora or not path.is_file():
         return config
     model = json.loads(path.read_text(encoding="utf-8"))
-    if model.get("model_type") != "qwen3_5" or not (dims := sglang_text_dimensions(model)):
+    if model.get("model_type") != "qwen3_5":
         return config
+    dims = sglang_text_dimensions(model)
     return _ServerConfig(**asdict(config), json_model_override_args=json.dumps(dims, separators=(",", ":")))
+
+
+def configure_server(config):
+    """Apply the Qwen3.5 hook only to AReaL's rollout workers, never the actor."""
+    config.sglang = server_config(config.sglang)
+    if not isinstance(config.sglang, _ServerConfig):
+        return {}
+    # AReaL copies the first scheduling spec to each replica. LIBERO profiles
+    # inherit this from the actor, so avoid modifying either shared object.
+    worker, *others = config.rollout.scheduling_spec
+    extra = sglang_lora_env(worker.env_vars)
+    config.rollout.scheduling_spec = (replace(worker, env_vars={**worker.env_vars, **extra}), *others)
+    return extra
 
 
 def verify_replicas(rollout, name, revision, path):

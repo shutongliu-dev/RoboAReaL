@@ -206,8 +206,9 @@ class NativeTests(unittest.TestCase):
                     driver.check_local_devices(6)
 
     def test_sglang_lora_dimensions(self):
-        from areal.api.cli_args import SGLangConfig, conf_as_dict
-        from roboareal.trainer.sglang import server_config
+        from areal.api.cli_args import SchedulingSpec, SGLangConfig, conf_as_dict
+        from types import SimpleNamespace
+        from roboareal.trainer.sglang import configure_server, server_config
 
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "config.json"
@@ -218,6 +219,23 @@ class NativeTests(unittest.TestCase):
             cmd = SGLangConfig.build_cmd_from_args(conf_as_dict(cfg))
             self.assertEqual(json.loads(cmd[cmd.index("--json-model-override-args") + 1]), {"head_dim": 8})
             self.assertEqual(json.loads(path.read_text()), model)
+            actor = SchedulingSpec(env_vars={"WORKER": "kept"})
+            rollout = SimpleNamespace(scheduling_spec=(actor,))
+            job = SimpleNamespace(rollout=rollout, sglang=cfg)
+            key = "SGLANG_EXTERNAL_MODEL_PACKAGE"
+            env = configure_server(job)
+            self.assertEqual(env[key], "roboareal.inference.sglang_models")
+            self.assertEqual(rollout.scheduling_spec[0].env_vars, {"WORKER": "kept", **env})
+            self.assertEqual(actor.env_vars, {"WORKER": "kept"})
+            self.assertEqual(configure_server(job), env)
+            rollout.scheduling_spec[0].env_vars[key] = "user_package"
+            with self.assertRaisesRegex(ValueError, key):
+                configure_server(job)
+            job.sglang = SGLangConfig(model_path=root, enable_lora=False)
+            self.assertEqual(configure_server(job), {})
+            path.write_text(json.dumps(dict(model, model_type="another_model")))
+            job.sglang = SGLangConfig(model_path=root, enable_lora=True)
+            self.assertEqual(configure_server(job), {})
 
     def test_native_controller_reaches_actor_start(self):
         from areal import PPOTrainer

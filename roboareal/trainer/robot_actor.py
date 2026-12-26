@@ -24,6 +24,7 @@ from roboareal.rollout.groups import reject_ready_group
 from roboareal.rollout.ledger import Ledger
 from roboareal.rollout.policies import archive_policy
 from roboareal.trajectory import group_advantages
+from .frozen import install_lora
 from .logprob_parity import TrainingLogprobs, check_logprobs
 from .partition import order_modalities
 from .response_logits import ResponseLogits
@@ -203,6 +204,7 @@ class _LoRARecoveryState(DCPState):
 
 class RobotActor(ResponseLogits, FSDPPPOActor):
     response_logits = True
+    removed_input_hooks = 0
     _training_logprobs = None
     ledger = receipt = trial = None
 
@@ -245,6 +247,10 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         for target in self.config.target_modules:
             if sum(n == target or n.endswith("." + target) for n in names) != 1:
                 raise ValueError(f"Expected exactly one LoRA projection matching {target}")
+        if getattr(self.config, "frozen_inputs", False):
+            result, self.removed_input_hooks = install_lora(self.model, super()._apply_peft_wrapper)
+            self.logger.info(f"Removed {self.removed_input_hooks} input gradient hooks for LoRA")
+            return result
         return super()._apply_peft_wrapper()
 
     def _save_lora_to_hf(self, path):

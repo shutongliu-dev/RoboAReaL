@@ -60,6 +60,8 @@ def libero_settings(config, robot):
         raise ValueError("RobotActor needs raw group rewards, token_mean and one decoupled PPO minibatch")
     if actor.prox_logp_method == "reuse_train_logp" and not actor.disable_dropout:
         raise ValueError("Reusing training log probabilities requires actor.disable_dropout=true")
+    if getattr(actor, "frozen_inputs", False) and (not actor.gradient_checkpointing or actor.peft_type != "lora"):
+        raise ValueError("Frozen inputs require LoRA and actor.gradient_checkpointing=true")
     if config.dynamic_bs:
         raise ValueError("Use fixed batches of robot groups so that every update sees the same number of episodes")
     if config.rollout.agent.chat_template_type != "hf":
@@ -74,6 +76,7 @@ def libero_settings(config, robot):
                 reset_images=opts.get("reset_cache_images", False), prefetch=robot.get("prefetch", False),
                 transition_cache_bytes=opts.get("transition_cache_bytes", 0),
                 lora_layers=lora["layers"], response_logits=True, pinned=True,
+                frozen_inputs=getattr(actor, "frozen_inputs", False), prox_logp_method=actor.prox_logp_method,
                 cuda_graph=not serving.disable_cuda_graph)
 
 
@@ -95,6 +98,8 @@ def plan(config, robot):
     if config.allocation_mode or any((config.critic, config.teacher, config.mopd, config.ref, config.valid_dataset)):
         raise ValueError("Use actor and rollout backends only for this reference-free robot GRPO entry point")
     actor, rollout = config.actor, config.rollout
+    if getattr(actor, "frozen_inputs", False) and "libero_arm" not in robot:
+        raise ValueError("Frozen inputs require the pinned LIBERO RobotActor")
     if actor.kl_ctl or actor.optimizer is None:
         raise ValueError("Robot GRPO requires kl_ctl=0 and a trainable actor")
     if actor._version != "v1" or rollout._version != "v1" or not rollout.agent or rollout.agent.mode != "inline":
@@ -266,14 +271,16 @@ def _train(config, robot, root, ledger, learner_path):
 
 
 def launch(argv, *, dry_run=False):
-    from areal.api.cli_args import GRPOConfig, load_expr_config, parse_cli_args, to_structured_cfg
+    from areal.api.cli_args import load_expr_config, parse_cli_args, to_structured_cfg
     from omegaconf import OmegaConf
+
+    from .robot_config import RobotGRPOConfig
 
     if dry_run:
         raw, path = parse_cli_args(argv)
-        config = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
+        config = OmegaConf.to_object(to_structured_cfg(raw, RobotGRPOConfig))
     else:
-        config, path = load_expr_config(argv, GRPOConfig)
+        config, path = load_expr_config(argv, RobotGRPOConfig)
     robot = load_robot(Path(path).parent / config.train_dataset.path)
     resolved = plan(config, robot)
     record = trial_record(config, robot, resolved)

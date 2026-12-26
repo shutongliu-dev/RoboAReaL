@@ -6,27 +6,34 @@ import unittest
 from unittest.mock import patch
 
 
+def small_qwen_config():
+    from transformers import AutoConfig
+
+    cfg = AutoConfig.from_pretrained(os.environ["ROBOAREAL_TEST_PROCESSOR"])
+    if cfg.model_type != "qwen3_5":
+        raise unittest.SkipTest("requires Qwen3.5")
+    cfg.image_token_id, cfg.vision_start_token_id, cfg.vision_end_token_id = 10, 11, 12
+    text, vision = cfg.text_config, cfg.vision_config
+    text.vocab_size, text.hidden_size, text.intermediate_size = 64, 64, 128
+    text.pad_token_id, text.eos_token_id, text.bos_token_id = 0, 1, 2
+    text.num_attention_heads, text.num_key_value_heads, text.head_dim = 2, 1, 32
+    text.rope_parameters.update(mrope_section=[2, 1, 1])
+    text.num_hidden_layers, text.layer_types = 2, ["full_attention"] * 2
+    vision.depth, vision.hidden_size, vision.intermediate_size = 1, 32, 64
+    vision.num_heads, vision.out_hidden_size, vision.num_position_embeddings = 2, 64, 16
+    return cfg
+
+
 @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_PROCESSOR"), "requires AReaL and Qwen3.5")
 class VisualPositionTests(unittest.TestCase):
     def test_response_logits_match_unpacked_multimodal_forward(self):
         import torch
         import torch.distributed as dist
         from areal.api.cli_args import MicroBatchSpec
-        from transformers import AutoConfig, AutoModelForImageTextToText
+        from transformers import AutoModelForImageTextToText
         from roboareal.trainer.robot_actor import RobotActor
 
-        cfg = AutoConfig.from_pretrained(os.environ["ROBOAREAL_TEST_PROCESSOR"])
-        if cfg.model_type != "qwen3_5":
-            self.skipTest("requires Qwen3.5")
-        cfg.image_token_id, cfg.vision_start_token_id, cfg.vision_end_token_id = 10, 11, 12
-        text, vision = cfg.text_config, cfg.vision_config
-        text.vocab_size, text.hidden_size, text.intermediate_size = 64, 64, 128
-        text.pad_token_id, text.eos_token_id, text.bos_token_id = 0, 1, 2
-        text.num_attention_heads, text.num_key_value_heads, text.head_dim = 2, 1, 32
-        text.rope_parameters.update(mrope_section=[2, 1, 1])
-        text.num_hidden_layers, text.layer_types = 2, ["full_attention"] * 2
-        vision.depth, vision.hidden_size, vision.intermediate_size = 1, 32, 64
-        vision.num_heads, vision.out_hidden_size, vision.num_position_embeddings = 2, 64, 16
+        cfg = small_qwen_config()
         with torch.random.fork_rng(devices=[]), torch.no_grad():
             torch.manual_seed(42)
             model = AutoModelForImageTextToText.from_config(cfg, attn_implementation="eager").eval()

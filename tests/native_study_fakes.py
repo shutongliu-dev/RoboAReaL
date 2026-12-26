@@ -99,7 +99,9 @@ def cluster(argv):
     root = Path(os.environ["AREAL_ROOT"]) / "robot/robo_libero" / name
     out = sys.stdout if args.dry_run else open(os.devnull, "w")
     print("(AReaL) a log line before the plan", file=out)
-    print(json.dumps(dict(deployment, rollout_gpus=replicas, samples_per_batch=24, optimizations=dict(arm=arm),
+    optimizations = dict(arm=arm, frozen_inputs=options.get("actor.frozen_inputs") == "true",
+                         prox_logp_method=options["actor.prox_logp_method"])
+    print(json.dumps(dict(deployment, rollout_gpus=replicas, samples_per_batch=24, optimizations=optimizations,
                           trial=str(root), experiment_sha256=record["experiment_sha256"], preflight=[]), indent=2), file=out)
     resume = options.get("recover.mode") == "on"
     check_trial(root, record, resume=resume)

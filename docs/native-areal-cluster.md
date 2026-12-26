@@ -124,6 +124,17 @@ python -m recipes.libero.native_study runs/pair-reuse --gpus 1 --reuse-train-log
 
 两种模式的 [CPU 测试](#用-cpu-验证数值和策略发布)得到相同的更新。`timeperf/recompute_logp` 只记录单独前向的开销。要判断吞吐收益，需在相同设备和预算下比较完整作业的有效更新数与耗时。
 
+#### 减少冻结层的反向计算
+
+LIBERO 的 LoRA 只训练第 19、23、27、31 层的指定投影。AReaL 和 Transformers 会在安装适配器和启用梯度检查点时给输入注册梯度钩子。新实验可加 `--frozen-inputs`，复用原来本地训练入口的 [install_lora](../roboareal/trainer/frozen.py) 清理这些钩子，让 autograd 跳过不依赖任何可训练参数的计算。第一个 LoRA 层之后仍正常反向传播。该选项默认关闭，能和 `--reuse-train-logp` 单独或组合使用。
+
+```bash
+python -m recipes.libero.native_study runs/pair-fast --gpus 1 --frozen-inputs --reuse-train-logp
+python -m recipes.libero.native_study runs/pair-fast --gpus 1 --frozen-inputs --reuse-train-logp --run
+```
+
+手动运行 `roboareal cluster` 时对应 Hydra 覆盖项为 `+actor.frozen_inputs=true`。仅支持原生 LIBERO LoRA 配置，要求开启梯度检查点。训练进程会验证所有启用的检查点都使用相同的非重入设置、输入钩子可移除且只有 LoRA 参数可训练。条件不满足时拒绝启动。预检列出两项优化的设置，重启和两组对照都要保持一致。
+
 #### 推理环境检查
 
 [推理环境检查](../recipes/libero/native_runtime.py) 在隐藏 GPU 的子进程中解析 AReaL 生成的 SGLang 参数，加载内核、HTTP 服务、Qwen3.5 和 OpenAI 代理，核对调度器与 CUTLASS 的延迟调用，并用 `nvcc` 编译一个 C++20 对象文件。通过预检后仍需在 GPU 上验证加载、生成、训练和评测。直接从源码导入且没有安装元数据的 AReaL 使用 Python 源码摘要。
@@ -324,4 +335,5 @@ ROBOAREAL_TEST_CPU_MODEL=1 python -m unittest -v test_native_checkpoint_cpu
 
 - [视觉位置](../tests/test_native_visual.py) 用小型 Qwen3.5 比较 AReaL 打包后的响应 logits 和原始多模态前向。每个微批只有一次完整调用。对带图像的 Qwen3.5 请求，让模型按图像网格和模态标记计算三维位置。沿用线性文本位置会改变结果。
 - [分片更新](../tests/test_native_update.py) 用两个 Gloo 进程、真实 FSDP2 和小型策略做两次 PPO 更新。各进程的调用数、令牌数不同，每步都用独立的逐局损失核对完整参数。单独重算和复用前向得到逐元素相同的权重。测试还向一个进程注入错误行为概率，核对两边的权重均未改变。
-- [完整权重](../tests/test_native_checkpoint_cpu.py) 用同一张合成图像和三个单令牌回答，核对行为对数概率、优势计算、一次 LoRA 更新、梯度和策略归档摘要。单进程使用 CPU AdamW，绕过 GPU 初始化。两种模式独立加载 Qwen3.5-4B，导出的 LoRA 摘要必须完全相同。这个检查不涉及在线采样、学习曲线或吞吐测量。
+- [冻结输入](../tests/test_native_update.py) 将微型 Qwen3.5 的第一个解码层完全冻结，第二层安装 LoRA。用 AReaL 的 RPC 编解码器传递配置，两个 Gloo 进程分别处理不同图像。在 FSDP2 下连续两次更新，启用和关闭优化时的梯度与权重必须逐元素相同。
+- [完整权重](../tests/test_native_checkpoint_cpu.py) 用同一张合成图像和三个单令牌回答，核对行为对数概率、优势计算、一次 LoRA 更新、梯度和策略归档摘要。单进程使用 CPU AdamW，绕过 GPU 初始化。单独重算、复用训练前向、复用前向并移除输入钩子三种模式独立加载 Qwen3.5-4B，优化器收到的梯度和导出的 LoRA 摘要必须完全相同。这个检查不涉及在线采样、学习曲线或吞吐测量。

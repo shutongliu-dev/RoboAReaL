@@ -1,5 +1,6 @@
 """Optional full-checkpoint CPU test for native Qwen3.5 robot learning."""
 
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -15,18 +16,21 @@ from unittest.mock import patch
 )
 class CheckpointTests(unittest.TestCase):
     def test_visual_update_and_adapter_export(self):
-        self.assertEqual(self.visual_update("recompute"), self.visual_update("reuse_train_logp"))
+        reference = self.visual_update("recompute")
+        self.assertEqual(reference, self.visual_update("reuse_train_logp"))
+        self.assertEqual(reference, self.visual_update("reuse_train_logp", frozen=True))
 
-    def visual_update(self, method):
+    def visual_update(self, method, frozen=False):
         import torch
         import torch.distributed as dist
         from torch.distributed.device_mesh import init_device_mesh
         from transformers import AutoModelForImageTextToText
-        from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
+        from areal.api.cli_args import parse_cli_args, to_structured_cfg
         from areal.utils.data import RolloutGroup
         from omegaconf import OmegaConf
         from roboareal.trainer.cluster import libero_settings, load_robot
         from roboareal.trainer.robot_actor import RobotActor
+        from roboareal.trainer.robot_config import RobotGRPOConfig
         from roboareal.rollout.ledger import read_ledger
         from roboareal.rollout.policies import policy_path
         from roboareal.backends.publication import adapter_digest
@@ -50,8 +54,8 @@ class CheckpointTests(unittest.TestCase):
             )
             try:
                 raw, _ = parse_cli_args(["--config", str(configs / "libero-2gpu.yaml"),
-                                         f"actor.prox_logp_method={method}"])
-                cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
+                                         f"actor.prox_logp_method={method}", f"+actor.frozen_inputs={frozen}"])
+                cfg = OmegaConf.to_object(to_structured_cfg(raw, RobotGRPOConfig))
                 robot = load_robot(configs / cfg.train_dataset.path)
                 layers = libero_settings(cfg, robot)["lora_layers"]
                 cfg.actor.target_modules = [
@@ -77,12 +81,26 @@ class CheckpointTests(unittest.TestCase):
                     dtype=torch.bfloat16,
                     local_files_only=True,
                 )
+                # Match the upstream FSDP initialization order.
+                actor.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
                 actor._apply_peft_wrapper()
+                self.assertEqual(actor.removed_input_hooks > 0, frozen)
+                self.assertEqual(actor.model.get_input_embeddings()(torch.tensor([1])).requires_grad, not frozen)
                 params = [p for p in actor.model.parameters() if p.requires_grad]
                 self.assertEqual(len(params), 2 * len(cfg.actor.target_modules))
                 actor.optimizer = torch.optim.AdamW(
                     params, lr=cfg.actor.optimizer.lr, weight_decay=0.0
                 )
+                gradients = []
+
+                def save_gradients(*_):
+                    digest = hashlib.sha256()
+                    for param in params:
+                        self.assertIsNotNone(param.grad)
+                        digest.update(param.grad.contiguous().view(torch.uint8).numpy().tobytes())
+                    gradients.append(digest.hexdigest())
+
+                actor.optimizer.register_step_pre_hook(save_gradients)
                 actor.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(
                     actor.optimizer, lambda _: 1.0
                 )
@@ -175,6 +193,7 @@ class CheckpointTests(unittest.TestCase):
                     digest,
                     flush=True,
                 )
-                return digest
+                self.assertEqual(len(gradients), 1)
+                return digest, gradients[0]
             finally:
                 dist.destroy_process_group()

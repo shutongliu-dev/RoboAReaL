@@ -103,15 +103,68 @@ def exercise_recovery(actor, mesh, root):
         torch.testing.assert_close(advance(6), expected, rtol=0, atol=0)
 
 
+def exercise_frozen_lora(rank, mesh, config):
+    """Freeze one whole FSDP block before the first trainable attention projection."""
+    import copy
+    import json
+    import torch
+    from areal.infra.rpc.serialization import deserialize_value, serialize_value
+    from torch.distributed.fsdp import fully_shard
+    from transformers import AutoModelForImageTextToText
+    from roboareal.trainer.robot_actor import RobotActor
+    from roboareal.trainer.robot_config import RobotActorConfig
+    from test_native_visual import small_qwen_config
+
+    def steps(frozen):
+        torch.manual_seed(41)
+        cfg = copy.deepcopy(config)
+        cfg.frozen_inputs = frozen
+        cfg.target_modules = ["layers.1.self_attn.q_proj", "layers.1.self_attn.v_proj"]
+        # Exercise the same RPC boundary as TrainController.create_engine.
+        cfg = deserialize_value(json.loads(json.dumps(serialize_value({"config": cfg}))))["config"]
+        assert isinstance(cfg, RobotActorConfig) and cfg.frozen_inputs is frozen
+        actor = RobotActor(cfg)
+        actor.rank = rank
+        actor.logger = logging.getLogger(__name__)
+        base = AutoModelForImageTextToText.from_config(small_qwen_config(), attn_implementation="eager")
+        base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        actor.model = base
+        actor._apply_peft_wrapper()
+        assert (actor.removed_input_hooks > 0) is frozen
+        for layer in base.model.language_model.layers:
+            fully_shard(layer, mesh=mesh)
+        model = fully_shard(actor.model, mesh=mesh).train()
+        params = [p for p in model.parameters() if p.requires_grad]
+        assert len(params) == 4
+        optimizer = torch.optim.SGD(params, lr=.1)
+        values = []
+        for step in range(2):
+            optimizer.zero_grad(set_to_none=True)
+            ids = torch.tensor([[2, 11, 10, 10, 10, 10, 12, 3 + rank, 4 + step]])
+            logits = model(input_ids=ids, mm_token_type_ids=(ids == 10).long(),
+                           pixel_values=torch.randn(16, 1536) + rank, image_grid_thw=torch.tensor([[1, 4, 4]]),
+                           use_cache=False, logits_to_keep=1).logits
+            loss = -logits.float().log_softmax(-1)[0, 0, 5 + rank]
+            loss.backward()
+            grads = torch.cat([p.grad.full_tensor().reshape(-1) for p in params])
+            assert grads.norm() > 0
+            optimizer.step()
+            values.append((grads, torch.cat([p.detach().full_tensor().reshape(-1) for p in params])))
+        return values
+
+    torch.testing.assert_close(steps(False), steps(True), rtol=0, atol=0)
+
+
 def exercise_actor(rank, world_size, folder, reuse=False):
     import torch
     import torch.distributed as dist
     from torch.distributed.device_mesh import init_device_mesh
     from torch.distributed.fsdp import fully_shard
-    from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
+    from areal.api.cli_args import parse_cli_args, to_structured_cfg
     from omegaconf import OmegaConf
 
     from roboareal.trainer.robot_actor import RobotActor
+    from roboareal.trainer.robot_config import RobotGRPOConfig
 
     # FSDP registers its backward hooks on tensors in a pytree, as with HF ModelOutput.
     Output = namedtuple("Output", ["logits"])
@@ -132,7 +185,7 @@ def exercise_actor(rank, world_size, folder, reuse=False):
         cfg = Path(__file__).resolve().parents[1] / "configs/cluster/libero-6gpu.yaml"
         options = ["actor.prox_logp_method=reuse_train_logp"] if reuse else []
         raw, _ = parse_cli_args(["--config", str(cfg), *options])
-        actor = RobotActor(OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig)).actor)
+        actor = RobotActor(OmegaConf.to_object(to_structured_cfg(raw, RobotGRPOConfig)).actor)
         assert actor.config.should_compute_prox_logp() is not reuse
         actor._initialized = True
         actor.rank = actor.dp_rank = rank
@@ -190,6 +243,7 @@ def exercise_actor(rank, world_size, folder, reuse=False):
             actor.ledger.close()
         if not reuse:
             exercise_recovery(actor, mesh["dp_sp"], root)
+            exercise_frozen_lora(rank, mesh["dp_sp"], actor.config)
     finally:
         dist.destroy_process_group()
 

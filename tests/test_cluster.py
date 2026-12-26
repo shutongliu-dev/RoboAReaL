@@ -161,7 +161,8 @@ class NativeTests(unittest.TestCase):
                     driver.plan(cfg, robot)
 
     def test_trial_identity_separates_learning_arm_and_placement(self):
-        from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
+        from areal.api.cli_args import parse_cli_args, to_structured_cfg
+        from roboareal.trainer.robot_config import RobotGRPOConfig
         from omegaconf import OmegaConf
         from roboareal.rollout.trial import differences, trial_record
 
@@ -173,7 +174,7 @@ class NativeTests(unittest.TestCase):
                 LIBERO_DATA=root, LIBERO_PYTHON=sys.executable,
             ):
                 raw, _ = parse_cli_args(["--config", str(configs / name), *overrides])
-                cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
+                cfg = OmegaConf.to_object(to_structured_cfg(raw, RobotGRPOConfig))
                 cfg.rollout.agent.admin_api_key = "private-admin-value"
                 robot = driver.load_robot(configs / cfg.train_dataset.path)
                 result = trial_record(cfg, robot, driver.plan(cfg, robot))
@@ -197,7 +198,11 @@ class NativeTests(unittest.TestCase):
         changed = differences(reference["treatment"], local["treatment"])
         self.assertIn("arm", changed)
         self.assertIn("execution.fused_osc", changed)
+        self.assertNotIn("actor.frozen_inputs", local["experiment"]["learning"])
+        with self.assertRaisesRegex(ValueError, "Frozen inputs require"):
+            record("libero-6gpu.yaml", "+actor.frozen_inputs=true", "actor.gradient_checkpointing=false")
         for override, key in [("actor.optimizer.lr=0.001", "learning.actor.optimizer.lr"), ("seed=1", "learning.seed"),
+                              ("+actor.frozen_inputs=true", "learning.actor.frozen_inputs"),
                               ("train_dataset.batch_size=4", "learning.train_dataset.batch_size"),
                               ("+total_train_steps=2", "learning.total_train_steps")]:
             other = record("libero-6gpu.yaml", override)

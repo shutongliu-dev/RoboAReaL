@@ -14,7 +14,8 @@ from roboareal.backends.worker import worker_command
 
 class JournalTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
+        # A version-like parent name must not identify the checkpoint.
+        self.temporary = tempfile.TemporaryDirectory(prefix="journal-v6-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
         self.journal = RunJournal(self.root)
@@ -44,6 +45,7 @@ class JournalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No committed"):
             self.journal.verify()
         dirs = []
+        identities = {}
         version = self.initial
         for rev in (6, 7):
             previous = version
@@ -51,6 +53,7 @@ class JournalTests(unittest.TestCase):
             directory = self.journal.checkpoint(rev)
             files = directory / "adapter"
             dirs.append(files)
+            identities[files] = identities[Path(version["adapter"])] = version["weight_sha256"]
             for name in ("lr_scheduler.pt", "optim_world_size_1_rank_0.pt", "rng-rank-0.pt"):
                 (files / name).write_bytes(b"weights")
             store_json(directory / "native-update.json",
@@ -60,9 +63,7 @@ class JournalTests(unittest.TestCase):
                             exported_optimizer_sha256=optimizer_fingerprints(files)))
             self.commit(version)
 
-        def identity(folder):
-            return ("6" if "v6" in str(folder) else "7")*64
-        with patch("roboareal.backends.publication.adapter_digest", side_effect=identity):
+        with patch("roboareal.backends.publication.adapter_digest", side_effect=identities.__getitem__):
             self.assertEqual(self.journal.verify(all_versions=True)["verified"], [6, 7])
             (dirs[0]/"lr_scheduler.pt").write_bytes(b"changed")
             self.assertEqual(self.journal.verify()["verified"], [7])

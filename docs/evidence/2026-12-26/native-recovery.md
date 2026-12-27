@@ -84,3 +84,5 @@ We intersected environment activity from 1,683 gateway traces with those wait wi
 ```bash
 python -m roboareal.cli cluster-report "$AREAL_ROOT/robot/robo_libero/$trial" --rollout-timing
 ```
+
+The [follow-up through revision 20](../2026-12-27/native-restart.md) separates controller timeouts from agent timeouts. It also reports an H100 test of text and image rejection followed by a successful adapter unload.

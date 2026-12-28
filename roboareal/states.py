@@ -24,7 +24,13 @@ def digest(obj):
 
 
 def validate(frame, key):
-    if not isinstance(frame, dict) or digest(frame) != key or frame.get("schema") != 1:
+    if digest(frame) != key:
+        raise ValueError("Invalid state digest or schema")
+    validate_frame(frame)
+
+
+def validate_frame(frame):
+    if not isinstance(frame, dict) or frame.get("schema") != 1:
         raise ValueError("Invalid state digest or schema")
     for field in ("context", "rng", "physical", "tools", "contract", "node", "parent"):
         if field not in frame:
@@ -93,8 +99,7 @@ class StateStore:
             rng=rng,
             parent=parent,
         )
-        # Optional layers keep the original schema-1 frame digest unchanged when
-        # omitted and let PhysicalStateVirtualizer persist complete Level 2 state.
+        # Omitting absent layers preserves legacy checkpoint keys.
         for key, value in (
             ("controller", controller),
             ("pending_ops", pending_ops),
@@ -105,13 +110,14 @@ class StateStore:
         ):
             if value is not None:
                 frame[key] = value
+        validate_frame(frame)
         with self.lock:
             if parent and self.load(parent)["contract"] != contract:
                 raise ValueError("Cannot change environment within a prefix")
             return self._put(frame, digest(frame))
 
     def _put(self, frame, key):
-        validate(frame, key)
+        """Persist a frame already checked by save or ingest."""
         try:
             metadata = frame
             if self.dedup == "pages":
@@ -314,16 +320,18 @@ class StateStore:
         if not isinstance(path, list) or not path:
             raise ValueError("Empty transfer")
         cursor = key
+        verified = []
         for row in path:
             validate(row, cursor)
+            verified.append((cursor, row))
             if row["contract"] != path[0]["contract"]:
                 raise ValueError("Cross-environment transfer")
             cursor = row["parent"]
         if cursor:
             if not self.path(cursor).exists() or self.load(cursor)["contract"] != path[0]["contract"]:
                 raise ValueError("Missing or incompatible destination ancestor")
-        for row in reversed(path):
-            self._put(row, digest(row))
+        for frame_key, row in reversed(verified):
+            self._put(row, frame_key)
         return key
 
     def quarantine(self, key, reason):

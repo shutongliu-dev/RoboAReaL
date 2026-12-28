@@ -66,15 +66,8 @@ class TransitionCache:
         self.options = TransitionOptions.parse(options)
 
     def check(self, offer):
-        if callable(offer):
-            offer = offer()
-        if isinstance(offer, dict):
-            offer = CapabilityOffer.from_dict(offer)
-        if (
-            not isinstance(offer, CapabilityOffer)
-            or not offer.replay_safe
-            or offer.metadata.get("deterministic_transitions") is not True
-        ):
+        offer = CapabilityOffer.resolve(offer)
+        if not offer.replay_safe or offer.metadata.get("deterministic_transitions") is not True:
             raise CapabilityError("Transition reuse requires a deterministic isolated simulator")
         for enabled, feature in (
             (self.options.terminal, "terminal_restore"),

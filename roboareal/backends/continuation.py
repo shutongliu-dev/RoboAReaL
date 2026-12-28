@@ -21,11 +21,7 @@ class Recovery:
 
 
 def _isolated(worker):
-    offer = worker.capabilities
-    if callable(offer):
-        offer = offer()
-    if isinstance(offer, dict):
-        offer = CapabilityOffer.from_dict(offer)
+    offer = CapabilityOffer.resolve(worker.capabilities)
     if not offer.replay_safe:
         raise CapabilityError("Recovery requires a replay-safe, isolated simulator with complete snapshots")
     return offer

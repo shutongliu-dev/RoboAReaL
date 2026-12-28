@@ -69,6 +69,12 @@ class GatewayCleanupTests(unittest.TestCase):
 
 
 class CapabilityTests(unittest.TestCase):
+    def test_manifest_levels_are_not_truncated_or_coerced_from_flags(self):
+        for value in (True, False, 2.5, "unknown"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                CapabilityOffer.from_dict({"level": value})
+        self.assertEqual(CapabilityOffer.resolve(lambda: {"level": "2"}), CapabilityOffer(2))
+
     def test_level2_requires_every_recoverable_layer(self):
         env = CapabilityOffer(
             level=2,
@@ -112,6 +118,34 @@ class CapabilityTests(unittest.TestCase):
 
 
 class StateBundleTests(unittest.TestCase):
+    def test_save_uses_store_key_without_reading_the_snapshot_back(self):
+        from roboareal.states import digest
+
+        with TemporaryDirectory() as tmp:
+            for mode in (False, True, "pages"):
+                store = StateStore(Path(tmp) / str(mode), dedup=mode, cache_bytes=0)
+                bundle = StateBundle("s", "env", {"camera": "image" * 1000})
+                handle = PhysicalStateVirtualizer(store).save(bundle)
+                self.assertEqual(store.misses, 0)
+                frame = store.load(handle.key)
+                self.assertEqual(handle.digest, digest(frame))
+                self.assertEqual(
+                    frame,
+                    {
+                        "schema": 1,
+                        "node": "s",
+                        "contract": "env",
+                        "physical": bundle.environment,
+                        "tools": {},
+                        "context": None,
+                        "rng": {},
+                        "parent": None,
+                        "metadata": {},
+                        "observations": [],
+                        "pending_ops": [],
+                    },
+                )
+
     def test_save_load_fork_and_migrate_complete_bundle(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

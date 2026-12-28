@@ -1,11 +1,4 @@
-"""Optional capability negotiation for opaque, observable and checkpointable agents.
-
-Level 0 — Opaque: only episode-level parallelism and complete trajectory capture.
-Level 1 — Resource-observable: the agent reaches models/environments/tools through
-           proxies, enabling heterogeneous scheduling and cross-session visibility.
-Level 2 — Checkpointable: snapshot/restore/fork/migration are negotiated per layer;
-           a simulator snapshot alone is never treated as a complete agent state.
-"""
+"""Capability levels for opaque, observable and checkpointable agents."""
 
 from __future__ import annotations
 
@@ -43,14 +36,6 @@ _LEVEL1_OPTIMIZATIONS = (
     "dynamic-batching",
     "load-balancing",
     "backpressure",
-)
-_LEVEL2_OPTIMIZATIONS = (
-    "snapshot",
-    "restore",
-    "fork",
-    "prefix-reuse",
-    "state-cache",
-    "migration",
 )
 
 
@@ -100,14 +85,20 @@ class CapabilityOffer:
             raise CapabilityError("Capability manifest must be a JSON object")
         level = data.get("level", 0)
         if isinstance(level, str):
-            names = {e.name.lower(): int(e) for e in CapabilityLevel}
-            level = names.get(level.lower(), level)
+            level = int(level) if level.isdecimal() else CapabilityLevel.__members__.get(level.upper())
         return cls(
-            level=int(level),
+            level=level,
             features=frozenset(data.get("features", [])),
             contract=str(data.get("contract", "generic-v1")),
             metadata=dict(data.get("metadata", {})),
         )
+
+    @classmethod
+    def resolve(cls, offer):
+        """Adapters expose capabilities as an object, a manifest or a method."""
+        if callable(offer):
+            offer = offer()
+        return offer if isinstance(offer, cls) else cls.from_dict(offer)
 
     @classmethod
     def discover(cls, *, env=None, manifest=None):
@@ -157,88 +148,54 @@ def default_offer(level=0, **features):
 
 
 def negotiate_capabilities(agent=None, environment=None, tools=None, *, requested_level=2, stateful_tools=()):
-    """Take the weakest sufficient level and return a safe optimization set.
-
-    A proof of *complete* state recovery requires agent context, environment,
-    tool state, controller state, RNG and no pending asynchronous operation.
-    Missing layers cause an explicit downgrade, never an implicit assumption.
-    """
-    if isinstance(agent, dict):
-        agent = CapabilityOffer.from_dict(agent)
+    """Enable checkpointing only when every stateful participant can resume."""
+    agent = CapabilityOffer() if agent is None else CapabilityOffer.resolve(agent)
     if environment is None:
-        environment = CapabilityOffer(
-            level=1, features=frozenset({"snapshot", "restore"}), contract="environment-proxy"
-        )
-    if isinstance(environment, dict):
-        environment = CapabilityOffer.from_dict(environment)
-    agent = agent or CapabilityOffer()
-    tool_map = {
-        name: (v if isinstance(v, CapabilityOffer) else CapabilityOffer.from_dict(v))
-        for name, v in (tools or {}).items()
-    }
-    reasons = []
-    level = min(1, int(requested_level)) if requested_level >= 0 else 0
-    # Every external agent can be observed at the resource proxy boundary even
-    # without cooperating with hooks; an explicitly requested Level 0 stays old
-    # episode-parallel-only semantics.
-    if requested_level <= 0:
-        level = 0
-        reasons.append("Level 0 requested: episode-level execution only")
+        environment = CapabilityOffer(level=1, features={"snapshot", "restore"}, contract="environment-proxy")
     else:
-        reasons.append("resource proxy boundary enables Level 1 observation")
-    if level == 1 and requested_level >= 2:
-        level2 = True
+        environment = CapabilityOffer.resolve(environment)
+    tool_map = {name: CapabilityOffer.resolve(v) for name, v in (tools or {}).items()}
+
+    level = 1 if requested_level > 0 else 0
+    reasons = [
+        "resource proxy boundary enables Level 1 observation"
+        if level
+        else "Level 0 requested: episode-level execution only"
+    ]
+    optimizations = list(_LEVEL1_OPTIMIZATIONS) if level else ["episode-parallelism"]
+    if requested_level >= 2:
+        features = agent.features | environment.features
+        missing = []
         if agent.level < 2:
-            level2 = False
-            reasons.append("agent does not offer Level 2 checkpointing")
+            missing.append("agent does not offer Level 2 checkpointing")
         if environment.level < 2:
-            level2 = False
-            reasons.append("environment does not offer Level 2 snapshot/restore")
-        if not {"snapshot", "restore"}.issubset(environment.features):
-            level2 = False
-            reasons.append("environment missing snapshot/restore features")
-        if not {"agent_context"}.issubset(agent.features):
-            level2 = False
-            reasons.append("agent context is not serializable")
-        missing_controller = not ({"controller_state"} <= (agent.features | environment.features))
-        if missing_controller:
-            level2 = False
-            reasons.append("controller state is not serializable")
-        if not ({"rng"} <= (agent.features | environment.features)):
-            level2 = False
-            reasons.append("RNG state is not included")
+            missing.append("environment does not offer Level 2 snapshot/restore")
+        if not {"snapshot", "restore"} <= environment.features:
+            missing.append("environment missing snapshot/restore features")
+        if "agent_context" not in agent.features:
+            missing.append("agent context is not serializable")
+        if "controller_state" not in features:
+            missing.append("controller state is not serializable")
+        if "rng" not in features:
+            missing.append("RNG state is not included")
         for name in sorted(set(stateful_tools) - {"stateless"}):
             offer = tool_map.get(name)
             if offer is None or offer.level < 2 or "tool_state" not in offer.features:
-                level2 = False
-                reasons.append(f"tool {name} is not checkpointable")
-        if not ({"pending_ops"} <= (agent.features | environment.features)):
-            level2 = False
-            reasons.append("pending asynchronous operations cannot be proven quiescent")
-        if level2:
+                missing.append(f"tool {name} is not checkpointable")
+        if "pending_ops" not in features:
+            missing.append("pending asynchronous operations cannot be proven quiescent")
+        if missing:
+            reasons.extend(missing)
+            reasons.append("fallback: fresh episode replay (no state shortcut)")
+        else:
             level = 2
-    optimizations = list(_LEVEL1_OPTIMIZATIONS) if level >= 1 else ["episode-parallelism"]
-    if level == 2:
-        for feature, optimization in (
-            ("snapshot", "snapshot"),
-            ("restore", "restore"),
-            ("fork", "fork"),
-            ("migrate", "migration"),
-            ("serialize", "state-cache"),
-        ):
-            if feature in (agent.features | environment.features):
-                optimizations.append(optimization)
-    if level == 2 and "fork" in optimizations and environment.metadata.get("strategy") != "verified_replay":
-        optimizations.append("prefix-reuse")
-    # Deduplicate while preserving readability.
-    optimizations = tuple(dict.fromkeys(optimizations))
-    if requested_level >= 2 and level < 2:
-        reasons.append("fallback: fresh episode replay (no state shortcut)")
-    return CapabilityNegotiation(
-        level=level,
-        agent=agent,
-        environment=environment,
-        tools=tool_map,
-        optimizations=optimizations,
-        reasons=tuple(reasons),
-    )
+            optimizations.extend(("snapshot", "restore"))
+            if "fork" in features:
+                optimizations.append("fork")
+            if "migrate" in features:
+                optimizations.append("migration")
+            if "serialize" in features:
+                optimizations.append("state-cache")
+            if "fork" in features and environment.metadata.get("strategy") != "verified_replay":
+                optimizations.append("prefix-reuse")
+    return CapabilityNegotiation(level, agent, environment, tool_map, tuple(optimizations), tuple(reasons))

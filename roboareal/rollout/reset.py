@@ -121,11 +121,7 @@ class ResetPrefetch:
             if self.worker is None:
                 self.worker = self.factory()
             worker = self.worker
-            offer = worker.capabilities
-            if callable(offer):
-                offer = offer()
-            if isinstance(offer, dict):
-                offer = CapabilityOffer.from_dict(offer)
+            offer = CapabilityOffer.resolve(worker.capabilities)
             if not offer.portable_simulator:
                 raise ValueError("The preparation worker cannot share its state")
             if self.images:

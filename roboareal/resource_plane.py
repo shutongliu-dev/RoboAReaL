@@ -191,13 +191,9 @@ class EnvironmentProxy:
 
     def capabilities(self, adapter):
         offer = getattr(adapter, "capabilities", None)
-        if callable(offer):
-            offer = offer()
         if offer is None:
-            offer = CapabilityOffer(
-                level=1, features=frozenset({"snapshot", "restore"}), contract="environment-proxy"
-            )
-        return offer if isinstance(offer, CapabilityOffer) else CapabilityOffer.from_dict(offer)
+            return CapabilityOffer(level=1, features={"snapshot", "restore"}, contract="environment-proxy")
+        return CapabilityOffer.resolve(offer)
 
     def open(self, profile, owner, *, seed=None, options=None, metadata=None):
         if profile not in self.factories:
@@ -685,13 +681,12 @@ class ResourceGateway:
         }
 
     def negotiate(self, agent_offer=None, *, environment_session=None, requested_level=2, stateful_tools=()):
-        offer = agent_offer or CapabilityOffer()
         env = CapabilityOffer(level=1)
         if environment_session is not None:
             env = CapabilityOffer.from_dict(self.sessions.get(environment_session).capabilities)
         tools = {name: spec.capabilities for name, spec in self.tools.tools.items()}
         return negotiate_capabilities(
-            offer,
+            agent_offer,
             env,
             tools,
             requested_level=requested_level,

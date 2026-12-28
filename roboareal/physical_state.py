@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import time
 from typing import Any
 
-from .states import StateStore, digest, validate
+from .states import StateStore, validate_frame
 
 
 @dataclass
@@ -65,10 +65,8 @@ class StateBundle:
                 raise ValueError(f"Incomplete Level 2 state bundle: missing {missing}")
         return self
 
-    def frame(self):
-        self.validate()
-        frame = dict(
-            schema=1,
+    def _fields(self):
+        return dict(
             contract=self.contract,
             node=self.session_id,
             physical=self.environment,
@@ -82,13 +80,15 @@ class StateBundle:
             policy_revision=self.policy_revision,
             trajectory_ref=self.trajectory_ref,
             metadata=dict(self.metadata),
-            state_schema=2,
         )
-        return frame
+
+    def frame(self):
+        self.validate()
+        return dict(schema=1, state_schema=2, **self._fields())
 
     @classmethod
     def from_frame(cls, frame):
-        validate(frame, digest(frame))
+        validate_frame(frame)
         return cls(
             session_id=frame["node"],
             contract=frame["contract"],
@@ -126,24 +126,10 @@ class PhysicalStateVirtualizer:
 
     def save(self, bundle: StateBundle, *, complete=False):
         bundle.validate(complete=complete)
-        key = self.store.save(
-            contract=bundle.contract,
-            node=bundle.session_id,
-            physical=bundle.environment,
-            context=bundle.agent_context,
-            tools=bundle.tool_state,
-            rng=bundle.rng,
-            parent=bundle.parent,
-            controller=bundle.controller_state,
-            pending_ops=bundle.pending_ops,
-            observations=bundle.observations,
-            policy_revision=bundle.policy_revision,
-            trajectory_ref=bundle.trajectory_ref,
-            metadata=bundle.metadata,
-        )
+        key = self.store.save(**bundle._fields())
         return StateHandle(
             key=key,
-            digest=digest(self.store.load(key)),
+            digest=key,
             session_id=bundle.session_id,
             policy_revision=bundle.policy_revision,
         )
@@ -153,19 +139,13 @@ class PhysicalStateVirtualizer:
 
     def fork(self, parent_key, session_id, *, controller_state=None, rng=None, metadata=None, complete=False):
         parent = self.load(parent_key)
-        child = StateBundle(
+        child = replace(
+            parent,
             session_id=session_id,
-            contract=parent.contract,
-            environment=dict(parent.environment),
-            agent_context=parent.agent_context,
-            tool_state=dict(parent.tool_state),
-            controller_state=parent.controller_state if controller_state is None else controller_state,
-            rng=dict(parent.rng if rng is None else rng),
-            observations=list(parent.observations),
-            policy_revision=parent.policy_revision,
-            trajectory_ref=parent.trajectory_ref,
-            metadata={**parent.metadata, **(metadata or {})},
             parent=parent_key,
+            controller_state=parent.controller_state if controller_state is None else controller_state,
+            rng=parent.rng if rng is None else rng,
+            metadata={**parent.metadata, **(metadata or {})},
         )
         return self.save(child, complete=complete)
 

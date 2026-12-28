@@ -90,7 +90,7 @@ LoRA retains old aliases by design; do not apply the full-weight fence to LoRA.
 python -m unittest discover -s tests -q
 
 # AReaL compatibility probe on the H100
-PYTHONPATH=$PWD:$PYTHONPATH \
+PYTHONPATH="$PWD:$PYTHONPATH" \
   python -m roboareal.areal_bridge
 
 # real simulator gateway smoke (ManiSkill python required)

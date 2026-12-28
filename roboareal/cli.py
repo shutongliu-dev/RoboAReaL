@@ -121,6 +121,7 @@ def job_plan(job, *, resume=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, prog="roboareal")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("demo", help="Fork a scripted pick and place task offline on CPU")
     cluster = commands.add_parser("cluster", allow_abbrev=False,
                                   help="Use AReaL's native single-controller trainer and scheduler")
     cluster.add_argument("--config", required=True, help="Native GRPO YAML pointing to a robot job")
@@ -189,6 +190,10 @@ def main(argv=None):
                          help="Compare a second set of panels with the same task-level draw schedule")
     compare.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     cli = parser.parse_args(argv)
+    if cli.command == "demo":
+        from .demo import run
+        print(json.dumps(run(), indent=2, allow_nan=False))
+        return
     if cli.command == "panel-status":
         from .rollout.panel_audit import finalize_panel, inspect_panel
         result = finalize_panel(cli.panel) if cli.finalize else inspect_panel(cli.panel)

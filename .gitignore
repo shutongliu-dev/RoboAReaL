@@ -2,6 +2,11 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.venv-alpha/
+.env
+.env.*
+*.local.json
+.ruff_cache/
 .native-deps/
 .pytest_cache/
 dist/

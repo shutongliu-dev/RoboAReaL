@@ -5,6 +5,8 @@
   <a href="README.md">English</a> · <a href="#实测结果">实测结果</a> · <a href="#核心能力">核心能力</a> · <a href="#快速开始">快速开始</a> · <a href="#原生分布式训练">原生分布式训练</a> · <a href="#接入指南">接入指南</a>
 </p>
 
+**v0.1.0 Alpha · 研究预览版** · [体验 CPU 示例](#快速开始) · [安装与支持范围](docs/alpha.md) · [更新记录](CHANGELOG.md) · [Apache-2.0](LICENSE)
+
 <img align="right" src="docs/assets/roboareal.svg" alt="机械臂抓取方块" width="140">
 
 **保留智能体原有的规划流程和工具，用仿真结果训练背后的语言模型或视觉语言模型。** RoboAReaL 记录智能体每次看到了什么、生成了哪些指令、调用了哪些工具，以及任务最终是否成功，再把轨迹送给 [AReaL](https://github.com/areal-project/AReaL) 异步训练。
@@ -69,11 +71,21 @@
 
 ## 快速开始
 
-使用 Python 3.11 或更高版本。核心包没有第三方运行时依赖。示例、仿真配方和实验记录随源码提供。
+用 CPython 3.11–3.13 体验 CPU 示例，无需 GPU、模型、API 密钥或仿真器。安装脚本新建 `.venv-alpha`、校验依赖哈希，再从仓库外运行已安装的命令。
 
 ```bash
 git clone https://github.com/shutongliu-dev/RoboAReaL.git
 cd RoboAReaL
+python scripts/install_alpha.py
+```
+
+看到 `replay_matches` 为 3 即表示三条分支都与从头重放的结果一致。机械臂共享接近和抓取步骤后，执行动作从 **12 次减少到 8 次**，三条分支的奖励分别为 `[1, 0, 0]`。这是用脚本演示状态复用与奖励分配的例子，不加载模型，也不更新权重。
+
+已有源码时，执行 `python -S -m roboareal.cli demo` 即可离线体验。Docker、离线安装与 GPU 环境见 [Alpha 指南](docs/alpha.md)。
+
+开发时，在单独激活的环境中从仓库根目录执行以下命令。核心包没有第三方运行时依赖。示例、仿真配方和实验记录随源码提供。
+
+```bash
 python -m pip install -e .
 roboareal --help
 python -S docs/evidence/2026-12-18/verify.py

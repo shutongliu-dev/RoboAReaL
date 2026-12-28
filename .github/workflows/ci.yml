@@ -32,13 +32,15 @@ jobs:
       - name: Lint and package
         run: |
           python -m pip install build ruff
-          ruff check --select F,E9 roboareal recipes examples tests
+          ruff check --select F,E9 roboareal recipes examples tests scripts
           python -m build
+          python -IS scripts/check_dist.py dist
           python -m pip install --no-deps dist/*.whl
       - name: Run the installed wheel outside the checkout
         working-directory: ${{ runner.temp }}
         run: |
           roboareal --help
+          roboareal demo
           python -I - <<'PY'
           from roboareal import RoboAReaL
           from roboareal.viewer import render
@@ -50,6 +52,33 @@ jobs:
           )
           assert client.plan()["actor_gpus"] == [0]
           assert not client.output.exists()
+          PY
+
+  alpha-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the locked client in a new environment
+        run: |
+          python -I scripts/install_alpha.py --venv "$RUNNER_TEMP/client"
+          "$RUNNER_TEMP/client/bin/python" -I -c "import yaml, msgpack, roboareal"
+          for script in recipes/rua/*.sh; do bash -n "$script"; done
+      - name: Run the CPU image without networking or persistent storage
+        run: |
+          docker build -t roboareal:ci .
+          docker run --rm --read-only --tmpfs /tmp --network none roboareal:ci > "$RUNNER_TEMP/demo.json"
+          python -I - "$RUNNER_TEMP/demo.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          result = json.loads(Path(sys.argv[1]).read_bytes())
+          assert result["replay_matches"] == 3
+          assert [row["reward"] for row in result["branches"]] == [1, 0, 0]
           PY
 
   cpu-collectives:

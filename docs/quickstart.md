@@ -4,6 +4,8 @@ RoboAReaL connects a process that calls an OpenAI-compatible model endpoint to a
 
 ## Install the client
 
+For a first run, use `python scripts/install_alpha.py` in the checkout. It installs the client into a new environment and runs a CPU-only example. See the [Alpha guide](alpha.md) for expected output and the offline and Docker commands. Use a separate development environment for the editable install below.
+
 Use Python 3.11 or newer. A source checkout includes the example projects, recipes and tests. The wheel contains only the framework. You can validate a job on a laptop without PyTorch or a model download.
 
 ```bash

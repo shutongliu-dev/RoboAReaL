@@ -1,0 +1,7 @@
+include LICENSE NOTICE README.md CHANGELOG.md requirements-alpha.txt
+prune tests
+prune recipes
+prune examples
+prune configs
+prune docs
+global-exclude *.py[cod] *.so *.pyd *.local.json

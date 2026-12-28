@@ -30,6 +30,8 @@
 
 ## 部署与运行
 
+单卡预跑记录的直接依赖版本见[训练约束](../recipes/libero/constraints-train-cu129.txt)与[评测约束](../recipes/libero/constraints-eval-cu129.txt)。分别在对应的 Python 3.11 环境中用 `pip -c` 约束安装过程，CUDA wheel 需要匹配的软件源。它们仅覆盖实测的关键包，不包含所有传递依赖。不要把 CPU 示例的依赖锁文件混入 GPU 环境。
+
 使用 Linux、Python 3.11 和与 [AReaL v2.1.1 的依赖声明](https://github.com/areal-project/AReaL/blob/v2.1.1/pyproject.toml) 匹配的 FSDP、Ray 或 Slurm、OpenAI Proxy 依赖以及 SGLang 0.5.10.post1。控制器生成服务参数时也会检查 SGLang 包版本。预先在各节点准备环境，确认 `python3` 指向同一套依赖。旧的 vLLM 环境不宜就地覆盖。
 
 在所有节点挂载同路径的代码、模型、LIBERO 数据和可写共享存储。在源码目录运行 `python -m pip install -e .`，将源码根目录加入 `PYTHONPATH`，因为 `examples` 和 `recipes` 没有打入 Python 包。仿真环境、演示文件与两个 Agent 的安装沿用 [LIBERO 运行指南](simulation-execution.md) 和 [Agent 指南](../examples/blackbox_agent/README.md)。将 `URA_ROOT`、`URA_PYTHON`、`QWEN_CLI`、`NODE_BIN` 设置在每个 rollout worker 的环境中，或显式写入调度配置的 `env_vars`。节点、worker 和 Agent 应可直接访问作业内网地址。

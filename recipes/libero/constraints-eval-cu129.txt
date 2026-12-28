@@ -1,0 +1,7 @@
+# Direct version constraints for the separate H100 evaluation environment.
+vllm==0.20.2+cu129
+torch==2.11.0+cu129
+transformers==5.8.1
+safetensors==0.8.0
+h5py==3.16.0
+msgpack==1.2.4

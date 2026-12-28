@@ -5,6 +5,8 @@
   <a href="README.zh-CN.md">中文</a> · <a href="#benchmarks">Benchmarks</a> · <a href="#how-it-works">How it works</a> · <a href="#quickstart">Quickstart</a> · <a href="#train-an-agent">Training</a> · <a href="#integrations">Integrations</a> · <a href="https://github.com/areal-project/AReaL">AReaL</a>
 </p>
 
+**v0.1.0 Alpha · Research preview** · [Try the CPU demo](#quickstart) · [Installation and scope](docs/alpha.md) · [Changelog](CHANGELOG.md) · [Apache-2.0](LICENSE)
+
 <img align="right" src="docs/assets/roboareal.svg" alt="Robot arm picking up a block" width="140">
 
 **Train the model behind your robot agent while keeping its planning loop and tools.** RoboAReaL connects an LLM or VLM to physics simulators, records which model responses led to each outcome, and sends those trajectories to [AReaL](https://github.com/areal-project/AReaL) for asynchronous training.
@@ -70,11 +72,21 @@ Agents without checkpoint hooks can start fresh episodes. Branching requires the
 
 ## Quickstart
 
-Use Python 3.11+ from a source checkout. The core has no third-party runtime dependencies. The wheel contains the framework, while examples, simulator recipes and evidence live in this repository.
+Try the CPU demo with CPython 3.11–3.13. It needs no GPU, model weights, API key or simulator. The installer creates a fresh `.venv-alpha`, checks the dependency hashes and runs the installed CLI outside the checkout.
 
 ```bash
 git clone https://github.com/shutongliu-dev/RoboAReaL.git
 cd RoboAReaL
+python scripts/install_alpha.py
+```
+
+Look for `replay_matches: 3`. A scripted gripper shares the approach and grasp across three continuations. The branches use **8 actions instead of 12** and reproduce all three fresh outcomes. The rewards are `[1, 0, 0]`. This is a deterministic state and credit assignment example. It runs no model or optimizer.
+
+Already have the source? Run `python -S -m roboareal.cli demo` offline. For [Docker, offline installation and GPU prerequisites](docs/alpha.md), see the Alpha guide.
+
+For development, run the following in a separate active environment from the repository root. The wheel contains the core framework. Training recipes, examples and benchmark records live in this checkout.
+
+```bash
 python -m pip install -e .
 roboareal --help
 python -S docs/evidence/2026-12-18/verify.py

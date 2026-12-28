@@ -84,7 +84,7 @@ A custom adapter can additionally own the task generator, reset plan, per-agent 
 
 ## Run a real training job
 
-On Linux, follow the [runtime setup](standalone.md#runtime-environments) for AReaL 2.1.1, vLLM 0.20.2, PyTorch, Transformers, PEFT, safetensors and an appropriate CUDA build. The tested recorder captures Qwen3.5 image inputs and OpenAI chat responses. A different VLM needs compatible token and image collation. The default adapter is a Qwen3.5 LoRA. See [parameterization](../training/parameterization-and-weight-sync.md) to select other layers or full training.
+On Linux, follow the [runtime setup](standalone.md#runtime-environments) for AReaL 2.1.1, vLLM 0.20.2 and a matching CUDA stack. The tested recorder captures Qwen3.5 image inputs and OpenAI chat responses. A different VLM needs compatible token and image collation. The default adapter is a Qwen3.5 LoRA. See [parameterization](../training/parameterization-and-weight-sync.md) to select other layers or full training.
 
 The checked-in [four-update recipe](../../configs/external-cube.json) uses real ManiSkill, Uni-Robot-Agent and Qwen Code. Set `MODEL` to a local Qwen3.5-9B checkpoint, `MANISKILL_PYTHON` to the simulator interpreter, `URA_ROOT` and `URA_PYTHON` to the Uni-Robot-Agent checkout and interpreter, and `QWEN_CLI` and `NODE_BIN` to the Qwen Code JavaScript entry and Node executable. Use a private directory with hard link support. Check GPU availability and port 29842.
 
@@ -108,7 +108,16 @@ roboareal compare "$OUT-eval"
 
 For a paired sampling schedule, add `--sampling-seed 731` to each vLLM evaluation. Run again with a new output folder and compare the two with `roboareal compare runs/repeat --against runs/first`. [Paired evaluation](../training/evaluation.md) describes what a matched request controls and how to inspect differences.
 
-On interruption, reuse the original configuration and directory with `train --resume`. Use `evaluate --resume` only with the same panel. In Python call `job.train(max_restarts=2)`, `job.status(summary=True)` and `job.verify(all_versions=True)`. The blocking training call returns the absolute output directory and raises `subprocess.CalledProcessError` when the launcher fails.
+## Resume a run
+
+For an interrupted local job, reuse the original configuration, output directory and environment. Check the latest committed update before resuming.
+
+```bash
+roboareal status "$OUT" --summary
+roboareal train --config configs/external-cube.json --resume --max-restarts 2
+```
+
+In Python, call `job.train(resume=True, max_restarts=2)`. Use `evaluate --resume` only with the same panel. For native LIBERO runs, repeat the [original study command](../training/native-areal-cluster.md#一条命令完成配对实验) from the same source revision.
 
 See [checkpoint retention](../training/checkpoints.md) to preview old payloads and protect versions needed for evaluation.
 

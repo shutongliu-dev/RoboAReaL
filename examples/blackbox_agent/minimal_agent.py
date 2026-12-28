@@ -37,8 +37,12 @@ def main():
         if distance <= 0.025:
             break
         step = [tcp[i] + (target[i] - tcp[i]) * min(1.0, 0.12 / distance) for i in range(3)]
-        state = tool("move_robot", {"target": step, "speed": 0.8, "steps": 1})
-    result = tool("finish_task", {"success": distance <= 0.025, "reason": "minimal example"})
+        observation = tool("move_robot", {"target": step, "speed": 0.8, "steps": 1})
+        if "error" in observation:
+            break
+        state = observation
+    reached = math.dist(state["tcp"], state["fixture"]) <= 0.025
+    result = tool("finish_task", {"success": reached, "reason": "minimal example"})
     print(json.dumps({"observed": state, "finish": result}, indent=2))
 
 

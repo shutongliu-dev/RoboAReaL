@@ -8,6 +8,8 @@ import re
 import sys
 from pathlib import Path
 
+from . import __version__
+
 
 def _expand(value):
     if isinstance(value, list):
@@ -31,7 +33,10 @@ def load_job(path, *, expand=True):
             import yaml
         except ImportError as error:
             raise ValueError("Install roboareal[yaml] or provide a JSON config") from error
-        config = yaml.safe_load(text)
+        try:
+            config = yaml.safe_load(text)
+        except yaml.YAMLError as error:
+            raise ValueError(f"Invalid YAML in {path}: {error}") from error
     else:
         config = json.loads(text)
     if not isinstance(config, dict):
@@ -120,6 +125,7 @@ def job_plan(job, *, resume=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, prog="roboareal")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("demo", help="Fork a scripted pick and place task offline on CPU")
     cluster = commands.add_parser("cluster", allow_abbrev=False,
@@ -190,63 +196,71 @@ def main(argv=None):
                          help="Compare a second set of panels with the same task-level draw schedule")
     compare.add_argument("--draws", type=int, default=5000, help="Paired seed bootstrap draws, zero disables")
     cli = parser.parse_args(argv)
+    if cli.command == "train":
+        return _train(cli, parser)
+    if cli.command == "cluster":
+        from .trainer.cluster import launch
+        try:
+            return launch(["--config", cli.config, *cli.overrides], dry_run=cli.dry_run)
+        except ModuleNotFoundError as error:
+            if error.name != "areal":
+                raise
+            parser.error("cluster requires AReaL 2.1.1. See docs/training/native-areal-cluster.md")
+    if cli.command == "evaluate":
+        from .rollout.evaluate import evaluate
+        evaluate(cli)
+        return
+
+    try:
+        result = _offline(cli, parser)
+    except (FileNotFoundError, NotADirectoryError, ValueError) as error:
+        parser.exit(1, f"roboareal {cli.command}: {error}\n")
+    print(json.dumps(result, indent=2, allow_nan=False))
+    if cli.command == "cluster-report" and cli.require_updates is not None:
+        from .rollout.training_report import shortfall
+        if reasons := shortfall(result["training"], cli.require_updates):
+            parser.exit(1, "Trial check failed: " + "; ".join(reasons) + "\n")
+
+
+def _offline(cli, parser):
     if cli.command == "demo":
         from .demo import run
-        print(json.dumps(run(), indent=2, allow_nan=False))
-        return
+        return run()
     if cli.command == "panel-status":
         from .rollout.panel_audit import finalize_panel, inspect_panel
-        result = finalize_panel(cli.panel) if cli.finalize else inspect_panel(cli.panel)
-        print(json.dumps(result, indent=2, allow_nan=False))
-        return
+        return finalize_panel(cli.panel) if cli.finalize else inspect_panel(cli.panel)
     if cli.command == "cluster-report":
         from .rollout.cluster_report import cluster_report
         if not cli.root.is_dir():
             parser.error("Expected a robot trial directory")
-        result = cluster_report(cli.root, rollout_timing=cli.rollout_timing)
-        print(json.dumps(result, indent=2, allow_nan=False))
-        if cli.require_updates is not None:
-            from .rollout.training_report import shortfall
-            if reasons := shortfall(result["training"], cli.require_updates):
-                parser.exit(1, "Trial check failed: " + "; ".join(reasons) + "\n")
-        return
+        return cluster_report(cli.root, rollout_timing=cli.rollout_timing)
     if cli.command == "cluster-compare":
         from .rollout.trial_compare import compare_trials
-        result = compare_trials(cli.reference, cli.candidate, reference_panels=cli.reference_panels,
-                                candidate_panels=cli.candidate_panels, target_hits=cli.target_hits, draws=cli.draws,
-                                gpu_hours=cli.gpu_hours)
-        print(json.dumps(result, indent=2, allow_nan=False))
-        return
-    if cli.command == "cluster":
-        from .trainer.cluster import launch
-        return launch(["--config", cli.config, *cli.overrides], dry_run=cli.dry_run)
+        return compare_trials(cli.reference, cli.candidate, reference_panels=cli.reference_panels,
+                              candidate_panels=cli.candidate_panels, target_hits=cli.target_hits,
+                              draws=cli.draws, gpu_hours=cli.gpu_hours)
     if cli.command == "report":
-        from .timeline import report as export_report
-        summary = export_report(cli.run, cli.output, legacy=cli.read_legacy_traces)
-        print(json.dumps(summary, indent=2))
-        return
+        from .timeline import report
+        return report(cli.run, cli.output, legacy=cli.read_legacy_traces)
     if cli.command == "compare":
-        from .rollout.compare import compare as compare_panels
-        print(json.dumps(compare_panels(cli.panels, cli.baseline, cli.draws, against=cli.against), indent=2))
-        return
+        from .rollout.compare import compare
+        return compare(cli.panels, cli.baseline, cli.draws, against=cli.against)
     if cli.command == "prune":
         from .backends.journal import RunJournal
         from .backends.retention import maintain
-        print(json.dumps(maintain(RunJournal(cli.run), cli.keep_last, pins=cli.pin, apply=cli.apply), indent=2))
-        return
+        if sys.platform == "win32":
+            parser.error("prune requires POSIX file locking. Run it on the Linux training host.")
+        return maintain(RunJournal(cli.run), cli.keep_last, pins=cli.pin, apply=cli.apply)
     if cli.command == "verify":
         from .backends.journal import RunJournal
-        print(json.dumps(RunJournal(cli.run).verify(all_versions=cli.all), indent=2))
-        return
-    if cli.command == "evaluate":
-        from .rollout.evaluate import evaluate as run_evaluation
-        run_evaluation(cli)
-        return
+        return RunJournal(cli.run).verify(all_versions=cli.all)
     if cli.command == "status":
         from .backends.run_report import run_metrics
         from .metrics import evidence
-        print(json.dumps(evidence(cli.run) if cli.summary else run_metrics(cli.run), indent=2))
-        return
+        return evidence(cli.run) if cli.summary else run_metrics(cli.run)
+
+
+def _train(cli, parser):
     if cli.max_restarts < 0:
         parser.error("--max-restarts must be nonnegative")
     try:

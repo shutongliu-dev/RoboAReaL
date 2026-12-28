@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Run the CLI directly from a checkout with `python -m roboareal` and check its version with `--version`.
+- Try an external agent over local HTTP with the [standard-library example](examples/blackbox_agent/README.md).
+- Reproduce the pooled LIBERO replay rates using the [offline checks](docs/README.md#benchmarks).
+
 ## v0.1.0-alpha.1
 
 First research preview. The Python distribution version is `0.1.0a1`.

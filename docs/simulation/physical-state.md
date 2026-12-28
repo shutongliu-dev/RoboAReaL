@@ -12,6 +12,26 @@ A simulator can expose identical positions and velocities and still give a diffe
 
 An agent owns the serialization of its context and RNG. The gateway cannot infer hidden memory from OpenAI messages. `gateway.negotiate(...)` lists eligible optimizations. A caller that requests a complete checkpoint must supply all agent layers even after successful negotiation. A simulator that rebuilds by replaying controls can offer fork semantics without a speedup from physical prefix reuse.
 
+## Try branching in Python
+
+Save two agent histories over the same physical state. Pinning one branch keeps its parent alive when the other branch is collected.
+
+```python
+from tempfile import TemporaryDirectory
+from roboareal.states import StateStore
+
+with TemporaryDirectory() as root:
+    states = StateStore(root, dedup=True)
+    scene = dict(contract="demo-v1", physical={"qpos": [0.2]}, tools={}, rng={})
+    start = states.save(**scene, node="ready", context=[])
+    left = states.save(**scene, node="plan", context=["left"], parent=start)
+    right = states.save(**scene, node="plan", context=["right"], parent=start)
+    with states.pin(left):
+        states.collect(retain=[])
+        assert states.load(left)["parent"] == start
+        assert not states.path(right).exists()
+```
+
 ## A checkpointable session
 
 Register the adapter once per profile. Each call to `make_env` must return a separate environment or an exclusive, independently releasable lease. For borrowed environments the pool owner remains responsible for shutting down the processes. Stateful tool callbacks take a **session ID**, so each branch can own independent memory.

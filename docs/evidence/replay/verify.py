@@ -3,7 +3,7 @@
 import argparse
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from math import isclose
 from pathlib import Path
 
@@ -87,7 +87,7 @@ def study(name, groups, *, profile=False):
         s = data["summary"][arm]
         if not profile:
             print(f"{name:12} {arm:12} {s['episodes_s']:.3f} ep/s  {s['throughput_ratio']:.3f}x")
-    return data["rows"]
+    return data
 
 
 def dynamics(version, suite):
@@ -189,8 +189,9 @@ def main():
     parser.add_argument("--data", type=Path, help="Also verify the six HDF5 inputs with h5py installed")
     check_inputs(parser.parse_args().data)
     source = json.loads(CHOICES.read_bytes())
-    singles = study("singles", source)
-    check(study("ssh", source) == singles, "SSH singles")
+    singles = study("singles", source)["rows"]
+    check(study("ssh", source)["rows"] == singles, "SSH singles")
+    pooled = defaultdict(list)
     for label, history in read("historical").items():
         groups = read(f"choices-{label}")
         check(len(groups) == history["completed_groups"] == int(label), label)
@@ -198,10 +199,13 @@ def main():
         check(history["environment_activity"] == activity, f"{label} overlap")
         check(len(history["intervals_us"]["train"]) == history["updates"] == 36, label)
         check(len(history["intervals_us"]["model"]) == history["calls"]["sampled_calls"], label)
-        recorded = study(f"recorded-{label}", groups)
+        local = study(f"recorded-{label}", groups)
+        for arm, trials in local["trials"].items():
+            pooled[arm].extend(trials)
         if label == "60":
-            check(study("ssh-60", groups) == recorded, "SSH recorded")
-            check(study("profile", groups, profile=True) == recorded, "Profiled replay")
+            recorded = local["rows"]
+            check(study("ssh-60", groups)["rows"] == recorded, "SSH recorded")
+            check(study("profile", groups, profile=True)["rows"] == recorded, "Profiled replay")
             plain = json.loads(json.dumps(groups))
             for group in plain:
                 for episode in group["episodes"]:
@@ -210,6 +214,10 @@ def main():
             check(all(a["physical"] == b["physical"] for a, b in zip(singles, recorded, strict=True)), label)
     check_versions()
     check_calls()
+    for arm, row in summarize(pooled).items():
+        check(row["episodes"] == 732, f"{arm} pooled workload")
+        print(f"Local replay {arm:12} {row['episodes']} episodes in {row['seconds']:.2f}s  "
+              f"{row['throughput_ratio']:.2f}x")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,4 @@
-"""Run the third-party Qwen Code CLI as a true black-box RUA agent.
-
-RoboAReaL only supplies: an OpenAI-compatible model address, an HTTP MCP
-resource gateway, a session id and a reward callback. Qwen Code keeps its own
-system prompt, planning loop, tool-call format and execution semantics.
-"""
+"""Run a scripted agent, Qwen Code or Uni-Robot-Agent against a local tool gateway."""
 from __future__ import annotations
 
 import argparse
@@ -15,14 +10,13 @@ from pathlib import Path
 import secrets
 import sys
 import time
-from urllib.request import Request, urlopen
 
+from examples.blackbox_agent.clients import launch_spec
+from examples.blackbox_agent.goal_env import Goal2DAdapter
+from recipes.rua.env_adapter import ManiSkillWorkerAdapter
 from roboareal.blackbox import run_external_agent
-from clients import launch_spec
 from roboareal.resource_http import serve_gateway
 from roboareal.resource_plane import ResourceGateway
-from recipes.rua.env_adapter import ManiSkillWorkerAdapter
-from goal_env import Goal2DAdapter
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,24 +28,15 @@ SYSTEM = """You are a robot-use agent. You may only call the provided roboareal 
 Do not use shell, file, search or any other tool. Call observe_robot first. The task is to move the TCP to the fixture point returned by observe_robot (within 3 cm). Use small target moves, re-observe, and finish_task when done."""
 
 
-def post(url, payload, token=None, timeout=30):
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = Request(url, json.dumps(payload).encode(), headers)
-    with urlopen(req, timeout=timeout) as response:
-        return json.load(response)
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--policy-url", required=True, help="OpenAI-compatible base URL, e.g. http://127.0.0.1:29600/v1")
+    p.add_argument("--policy-url", default="", help="OpenAI-compatible base URL, e.g. http://127.0.0.1:29600/v1")
     p.add_argument("--model-name", default="qwen35-9b")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--task", default="PushCube-v1")
     p.add_argument("--seed", type=int, default=17)
     p.add_argument("--maniskill-python", default=os.environ.get("MANISKILL_PYTHON", sys.executable))
-    p.add_argument("--render-gpu", type=int, default=6)
+    p.add_argument("--render-gpu", type=int, default=0)
     p.add_argument("--gateway-port", type=int, default=0)
     p.add_argument("--max-turns", type=int, default=4)
     p.add_argument("--move-limit", type=int, default=0, help="Maximum motion commands, zero for unlimited")
@@ -64,6 +49,10 @@ def main():
     p.add_argument("--tolerance", type=float, default=0.03)
     p.add_argument("--task-text", default="Move the TCP to the fixture point returned by observe_robot and finish.")
     args = p.parse_args()
+    if args.agent != "minimal" and not args.policy_url:
+        p.error("--policy-url is required for Qwen Code and Uni-Robot-Agent")
+    if args.env == "goal2d":
+        args.task = "goal2d"
     if args.move_limit < 0 or not 0 < args.tolerance < float("inf"):
         p.error("Require nonnegative move limit and positive finite tolerance")
     out = args.output.resolve()
@@ -150,9 +139,10 @@ def main():
             run = run_external_agent(spec,
                                      gateway_url=gateway_url, model_url=args.policy_url,
                                      model_name=args.model_name, session_id=agent.session_id,
-                                     output_dir=out / "agent-run", task={"task": args.task, "seed": args.seed},
-                                     extra_env=spec.env)
+                                     output_dir=out / "agent-run", task={"task": args.task, "seed": args.seed})
             wall = time.time() - started
+        if run.timed_out or run.exit_code:
+            raise SystemExit(f"Agent failed (exit {run.exit_code}, timeout={run.timed_out}). See {run.stderr_path}")
         if not gateway.rewards[agent.session_id]:
             if gateway.sessions.get(agent.session_id).status == "open":
                 state["last"] = gateway.environments.observe(env_id)
@@ -180,7 +170,7 @@ def main():
             "final_observation": {k: v for k, v in final_observation.items() if k != "image"},
             "events": gateway.trajectory(agent.session_id)["events"],
             "scheduler": {"stats": scheduler.stats(), "profile": scheduler.profile()} if scheduler else None,
-            "model": args.model_name, "policy_url": args.policy_url,
+            "model": None if args.agent == "minimal" else args.model_name, "policy_url": args.policy_url,
         }
         (out / "result.json").write_text(json.dumps(summary, indent=2))
         print(json.dumps({k: summary[k] for k in ("wall_s", "success", "reward", "task", "seed")}, indent=2))

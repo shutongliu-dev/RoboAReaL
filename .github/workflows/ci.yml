@@ -41,7 +41,7 @@ jobs:
       - name: Run the installed wheel outside the checkout
         working-directory: ${{ runner.temp }}
         run: |
-          roboareal --help
+          roboareal --version
           roboareal demo
           python -I - <<'PY'
           from roboareal import RoboAReaL
@@ -70,6 +70,9 @@ jobs:
         run: |
           python -I scripts/install_alpha.py --venv "$RUNNER_TEMP/client"
           "$RUNNER_TEMP/client/bin/python" -I -c "import yaml, msgpack, roboareal"
+          MODEL=. OUT=runs/preview TRAIN_GPU=0 POLICY_GPU=1 MANISKILL_PYTHON=python \
+            "$RUNNER_TEMP/client/bin/roboareal" train --config configs/external-cube.json --dry-run
+          test ! -e runs/preview
           for script in recipes/rua/*.sh; do bash -n "$script"; done
       - name: Run the CPU image without networking or persistent storage
         run: |

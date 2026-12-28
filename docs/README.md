@@ -6,7 +6,7 @@ Start with the [CPU demo](guides/alpha.md) to fork a robot decision and verify t
 
 | Task | Guide |
 | --- | --- |
-| Run an agent as a separate process | [Python and YAML](guides/quickstart.md) · [Qwen Code and Uni-Robot-Agent examples](../examples/blackbox_agent/README.md) |
+| Run an agent as a separate process | [Python and YAML](guides/quickstart.md) · [CPU example, Qwen Code and Uni-Robot-Agent](../examples/blackbox_agent/README.md) |
 | Expose robot tools and collect rewards | [REST, MCP and model endpoints](guides/integration-guide.md) |
 | Implement a simulator, transport or backend | [Extension interfaces](guides/developer-guide.md) · [Contributing](../CONTRIBUTING.md) |
 

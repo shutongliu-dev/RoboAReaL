@@ -93,8 +93,8 @@ python -m unittest discover -s tests -q
 PYTHONPATH="$PWD:$PYTHONPATH" \
   python -m roboareal.areal_bridge
 
-# real simulator gateway smoke (ManiSkill python required)
-PYTHONPATH=$PWD:$PYTHONPATH python -m unittest tests.test_agent_architecture -v
+# Local HTTP gateway and a separate scripted agent process
+python -m examples.blackbox_agent.run_qwen_code_mcp --env goal2d --agent minimal --output runs/agent-demo
 ```
 
 New tests for this layer live in

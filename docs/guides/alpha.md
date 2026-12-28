@@ -7,7 +7,7 @@ The Python package version is `0.1.0a1`. The [changelog](../../CHANGELOG.md) tra
 Use a checkout and CPython 3.11, 3.12 or 3.13. The first command works entirely offline with standard-library Python. The second installs the client and optional YAML and worker dependencies in a new virtual environment and runs the same example from outside the checkout.
 
 ```bash
-python -S -m roboareal.cli demo
+python -S -m roboareal demo
 python scripts/install_alpha.py
 ```
 

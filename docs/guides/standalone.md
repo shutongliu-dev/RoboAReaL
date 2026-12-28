@@ -13,9 +13,21 @@ Start with a Linux source checkout and Python 3.11. The core package installs wi
 
 The development installation used torch 2.11.0+cu129, transformers 5.8.1 and peft 0.19.1. Install platform-compatible builds. Use `python -m roboareal.trainer --help` to inspect CLI arguments before loading training dependencies.
 
-## Reproduce a run
+## Run a simulation
 
-Run [the CPU benchmark in the README](../../README.md#run-a-simulation) first. It checks the worker protocol and the outcome of restoring state. A state-only certificate cannot authorize visual rollouts.
+For [LIBERO](../simulation/simulation-execution.md), build the native extension and compare it with the stock controller on the same assets. For a CPU-only ManiSkill example on Linux, set `MANISKILL_PYTHON` to an environment with ManiSkill, SAPIEN, PyTorch, Pillow and task assets.
+
+```bash
+export MANISKILL_PYTHON=/path/to/maniskill/bin/python
+python -m recipes.rua.benchmark --cpu-workers 2 \
+  --maniskill-python "$MANISKILL_PYTHON" --warmup --seeds 2 --branches 4 \
+  --output runs/cpu-demo
+python -m recipes.rua.report runs/cpu-demo
+```
+
+This uses a scripted policy and checks restored outcomes against replay. Use a fresh output directory per run. Inspect `summary.json` for timings and `certification.json` for outcome checks. See [visual rollouts and migration tests](../benchmarks/runtime-systems.md#reproduce) for the GPU experiment.
+
+## Reproduce a run
 
 From the repository root, choose different device IDs for training and policy serving. Use a new output directory. This example uses the default two-turn action budget.
 

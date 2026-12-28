@@ -1,31 +1,12 @@
-# Black-box agent examples
+# Run an external agent
 
-To train on calls from these agents, follow the [ManiSkill example](../../docs/guides/quickstart.md#run-a-real-training-job).
-
-These examples treat the agent as an external process. RoboAReaL imports no
-agent code and defines no agent base class; it only supplies a model address, a
-resource gateway, a session id and a reward callback.
-
-## Minimal agent (stdlib only)
-
-[examples/blackbox_agent/minimal_agent.py](minimal_agent.py) is a 60-line
-third-party-style consumer of the ResourceGateway REST API. It needs:
+From the repository root, start a local HTTP gateway and a [scripted agent](minimal_agent.py) in a separate process. This example uses the Python standard library. It needs no model, API key or GPU.
 
 ```bash
-export ROBOAREAL_GATEWAY_URL=http://127.0.0.1:<port>
-export ROBOAREAL_SESSION_ID=<session>
-python examples/blackbox_agent/minimal_agent.py
+python -m examples.blackbox_agent.run_qwen_code_mcp --env goal2d --agent minimal --output runs/agent-demo
 ```
 
-The host creates a session, registers its environment/tool adapter, starts
-`serve_gateway(gateway, default_session_id=...) `, and launches the process with
-`roboareal.blackbox.run_external_agent`. The runner injects
-`OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `ROBOAREAL_GATEWAY_URL`,
-`ROBOAREAL_SESSION_ID`, `ROBOAREAL_REWARD_URL` and `ROBOAREAL_AGENT_CONTEXT`.
-The agent can use OpenAI Chat Completions/Responses (or AReaL's OpenAI proxy
-base URL) with its original SDK and can call the gateway through REST or MCP.
-The agent's prompt, planning, reasoning, context compression, tool semantics and
-reward logic stay yours.
+The agent observes a target, moves towards it and calls `finish_task`. The host scores the final position. Expect `"success": true` and `"reward": 1.0` in `runs/agent-demo/result.json`. Use a fresh output directory each time. Add `--move-limit 1` to see a completed attempt with reward zero.
 
 ## Black-box external agent runners
 
@@ -39,22 +20,23 @@ reward logic stay yours.
   `SerialToolExecutor`. It forwards the gateway's tool descriptors into a URA
   Toolkit. URA keeps its original agent loop. Set `URA_PYTHON` to its Python
   executable and `URA_ROOT` to its source checkout if needed.
-- [goal_env.py](goal_env.py): deterministic 2-D goal-reaching environment used
-  only to verify the external-agent transport without a GPU. It is not a robot
-  simulator and is not part of `roboareal`.
 
-## Run a real GPU ManiSkill resource-gateway check
+For a model-backed run, replace `minimal` with `qwen-code` or `ura` and pass `--policy-url` and `--model-name` for your OpenAI-compatible endpoint. To train the model, follow the [ManiSkill walkthrough](../../docs/guides/quickstart.md#run-a-real-training-job).
 
-The host-side adapter lives at
-[`recipes/rua/env_adapter.py`](../../recipes/rua/env_adapter.py). It reuses the
-existing ManiSkill worker's `reset/render/execute/snapshot/restore` operations.
-To test restoration, take a snapshot, step the robot, then restore and compare the tool position with its value at the snapshot. See [state transfer](../../docs/simulation/physical-state.md).
+## Use ManiSkill
+
+With the [simulator environment](../../docs/guides/standalone.md#runtime-environments) available, replace the 2-D target with the [ManiSkill worker](../../recipes/rua/env_adapter.py). Choose an assigned rendering GPU.
+
+```bash
+python -m examples.blackbox_agent.run_qwen_code_mcp --env maniskill --agent minimal \
+  --maniskill-python "$MANISKILL_PYTHON" --render-gpu 0 --output runs/agent-sim
+```
 
 ## Transport contract
 
 | Variable | Meaning |
 | --- | --- |
-| `ROBOAREAL_GATEWAY_URL` | Resource gateway root; REST under `/v1`, MCP-style JSON-RPC at `/mcp` |
+| `ROBOAREAL_GATEWAY_URL` | Gateway root with REST under `/v1`, MCP-style JSON-RPC at `/mcp` |
 | `ROBOAREAL_SESSION_ID` | Agent session to attach tool/reward calls to |
 | `ROBOAREAL_GATEWAY_TOKEN` | Optional bearer token for the gateway |
 | `ROBOAREAL_REWARD_URL` | POST numeric reward with optional `breakdown` / `interaction_id` |

@@ -1,9 +1,10 @@
-"""Third-party agent launch settings shared by collection and training examples."""
+"""Register robot tools and launch external agents."""
 
 import json
 import os
 from pathlib import Path
 import sys
+from threading import Lock
 from types import SimpleNamespace
 
 from roboareal.blackbox import AgentLaunchSpec
@@ -154,6 +155,40 @@ def launch_spec(args, out, gateway_url, token, client_key, session_id, system, t
     return AgentLaunchSpec(
         LAUNCH_NAMES[args.agent], command, cwd=str(out / "scratch"), timeout_s=args.timeout_s, env=env
     )
+
+
+def register_program_tools(episode, receipt, run, *, observe_help, program_help, finish_help):
+    # Serialize reads and writes so a camera receipt reflects a complete program.
+    lock = Lock()
+
+    def observe(args, context):
+        with lock:
+            return receipt()
+
+    def execute(args, context):
+        with lock:
+            return run(args.get("code"))
+
+    def finish(args, context):
+        with lock:
+            episode.finish()
+            return {"success": episode.observation["success"]}
+
+    for name, handler, description, fields in [
+        ("observe_robot", observe, observe_help, {}),
+        ("run_program", execute, program_help, {"code": {"type": "string"}}),
+        ("finish_task", finish, finish_help, {}),
+    ]:
+        episode.gateway.tools.register_local(
+            name,
+            handler,
+            kind="environment",
+            resources={"env": 1},
+            description=description,
+            input_schema=dict(
+                type="object", properties=fields, required=list(fields), additionalProperties=False
+            ),
+        )
 
 
 def launch_tool_agent(settings, episode, endpoints, system, task_text):

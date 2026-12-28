@@ -130,7 +130,7 @@ def main():
             result = gateway.environments.step(
                 env_id,
                 {
-                    "target": left_clamp(target),
+                    "target": [min(0.6, max(-0.6, float(x))) for x in target],
                     "speed": speed,
                     "steps": steps,
                 },
@@ -274,12 +274,6 @@ def main():
         print(json.dumps({k: summary[k] for k in ("wall_s", "success", "reward", "task", "seed")}, indent=2))
     finally:
         gateway.close()
-
-
-def left_clamp(target):
-    # Bound all target coordinates to the workspace volume; never let the tool
-    # dispatch reject a malformed model action as an infrastructure crash.
-    return [min(0.6, max(-0.6, float(x))) for x in target]
 
 
 if __name__ == "__main__":

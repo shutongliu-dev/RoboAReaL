@@ -8,7 +8,6 @@ to plan a move, determine the outcome, or score the rollout.
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
-from threading import Lock
 
 from recipes.libero.env_adapter import LiberoAdapter, worker_target
 from recipes.libero.execution import Execution
@@ -19,7 +18,7 @@ from roboareal.rollout.reset import ResetPlan
 from roboareal.simulation.controls import RESET_VIEW, control_chunk
 from roboareal.states import digest
 
-from .clients import launch_tool_agent, truncated, validate_agent_result
+from .clients import launch_tool_agent, register_program_tools, truncated, validate_agent_result
 
 TASK = SPATIAL[0]
 COMMAND_STEPS = {"lift": 18, "transfer": 28, "lower": 17, "release": 10, "hold": 5}
@@ -195,7 +194,6 @@ class BowlTransfer:
         episode.metrics["program_lengths"].append(len(log) - start)
 
     def setup(self, episode):
-        lock = Lock()
         episode.metrics.update(
             actions=[], program_lengths=[], invalid=0, initial_steps=episode.observation["step"]
         )
@@ -211,46 +209,24 @@ class BowlTransfer:
                 terminated=obs["terminated"],
             )
 
-        def observe(args, context):
-            with lock:
-                return receipt()
+        def run(code):
+            if episode.terminal_ns is not None:
+                return {"terminated": True}
+            actions = parse_program(code, COMMANDS)
+            if not actions:
+                episode.metrics["invalid"] += 1
+                return dict(error="Write one or two valid calls, one per line.")
+            self._run_program(episode, actions)
+            return receipt()
 
-        def execute(args, context):
-            with lock:
-                if episode.terminal_ns is not None:
-                    return {"terminated": True}
-                code = args.get("code")
-                actions = parse_program(code, COMMANDS) if isinstance(code, str) else []
-                if not actions:
-                    episode.metrics["invalid"] += 1
-                    return dict(error="Write one or two valid calls, one per line.")
-                self._run_program(episode, actions)
-                return receipt()
-
-        def finish(args, context):
-            with lock:
-                episode.finish()
-                return dict(success=episode.observation["success"])
-
-        for name, fn, description, fields in [
-            ("observe_robot", observe, "Read both cameras and the current gripper pose.", {}),
-            (
-                "run_program",
-                execute,
-                "Execute up to two calls to lift(), transfer(), lower(), release() or hold().",
-                {"code": {"type": "string"}},
-            ),
-            ("finish_task", finish, "End this attempt. The simulator determines success.", {}),
-        ]:
-            schema = dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
-            episode.gateway.tools.register_local(
-                name,
-                fn,
-                kind="environment",
-                resources={"env": 1},
-                description=description,
-                input_schema=schema,
-            )
+        register_program_tools(
+            episode,
+            receipt,
+            run,
+            observe_help="Read both cameras and the current gripper pose.",
+            program_help="Execute up to two calls to lift(), transfer(), lower(), release() or hold().",
+            finish_help="End this attempt. The simulator determines success.",
+        )
 
     def agent(self, episode, endpoints):
         text = "Finish placing the black bowl from the center of the table onto the plate."

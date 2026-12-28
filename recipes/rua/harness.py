@@ -10,9 +10,10 @@ from .runtime import plan_motion
 
 
 def parse_program(source, allowed):
-    """Accept at most two literal, zero-argument tool calls. Never eval model text."""
-    if source.startswith("python\n"):
-        source = source[7:]
+    """Parse one or two zero-argument calls from the allowed set."""
+    if not isinstance(source, str):
+        return []
+    source = source.removeprefix("python\n")
     try:
         body = ast.parse(source.strip()).body
     except (SyntaxError, ValueError):

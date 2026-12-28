@@ -103,6 +103,8 @@ class OnlineTests(unittest.TestCase):
         allowed = {"lower", "push"}
         self.assertEqual(parse_program("python\nlower()\npush()", allowed), ["lower", "push"])
         for text in [
+            None,
+            ["push()"],
             "push(3)",
             "lower(); actor()",
             "push();push();push()",

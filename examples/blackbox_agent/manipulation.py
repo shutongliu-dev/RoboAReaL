@@ -1,11 +1,10 @@
 """Run Qwen Code or Uni-Robot-Agent on ManiSkill cube tasks."""
 
 from pathlib import Path
-from threading import Lock
 
 from recipes.rua.env_adapter import ManiSkillWorkerAdapter
 from recipes.rua.harness import parse_program
-from .clients import launch_tool_agent, truncated, validate_agent_result
+from .clients import launch_tool_agent, register_program_tools, truncated, validate_agent_result
 
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEM = """You operate a simulated Panda. Use only the provided robot tools.
@@ -82,7 +81,6 @@ class Cube:
             if episode.task["stage"] == stage:
                 break
         episode.metrics.update(motions=0, invalid=0, actions=[], initial_steps=episode.observation["step"])
-        lock = Lock()
 
         def receipt():
             return {
@@ -91,64 +89,42 @@ class Cube:
                 if k in ("image", "tcp", "success", "terminated", "step")
             }
 
-        def observe(args, context):
-            with lock:
-                return receipt()
+        def run(code):
+            if episode.terminal_ns is not None:
+                return {"terminated": True, "success": episode.observation["success"]}
+            commands = parse_program(code, self.commands)
+            if not commands:
+                episode.metrics["invalid"] += 1
+                return {"error": f"Provide one or two lines of {self.help}."}
+            for command in commands:
+                target = list(episode.observation["tcp"])
+                if command == "actor":
+                    item = dict(
+                        seed=episode.task["seed"] + episode.metrics["motions"],
+                        observation=episode.environment.native_observation(),
+                    )
+                    move = self.delegate(item, session_id=episode.session_id)
+                elif command == "lower":
+                    target[2] = 0.03
+                    move = dict(target=target, speed=0.85, steps=11)
+                else:
+                    target[0] += 0.06 if command == "push" else -0.06
+                    move = dict(target=target, speed=0.52, steps=5)
+                episode.metrics["motions"] += 1
+                episode.metrics["actions"].append(command)
+                if episode.step(move)["terminated"]:
+                    episode.finish()
+                    break
+            return receipt()
 
-        def run(args, context):
-            with lock:
-                if episode.terminal_ns is not None:
-                    return {"terminated": True, "success": episode.observation["success"]}
-                source = args.get("code")
-                commands = parse_program(source, self.commands) if isinstance(source, str) else []
-                if not commands:
-                    episode.metrics["invalid"] += 1
-                    return {"error": f"Provide one or two lines of {self.help}."}
-                for command in commands:
-                    target = list(episode.observation["tcp"])
-                    if command == "actor":
-                        item = dict(
-                            seed=episode.task["seed"] + episode.metrics["motions"],
-                            observation=episode.environment.native_observation(),
-                        )
-                        move = self.delegate(item, session_id=episode.session_id)
-                    elif command == "lower":
-                        target[2] = 0.03
-                        move = dict(target=target, speed=0.85, steps=11)
-                    else:
-                        target[0] += 0.06 if command == "push" else -0.06
-                        move = dict(target=target, speed=0.52, steps=5)
-                    episode.metrics["motions"] += 1
-                    episode.metrics["actions"].append(command)
-                    if episode.step(move)["terminated"]:
-                        episode.finish()
-                        break
-                return receipt()
-
-        def finish(args, context):
-            with lock:
-                episode.finish()
-                return {"success": episode.observation["success"]}
-
-        for name, fn, description, fields in [
-            ("observe_robot", observe, "View the camera, TCP position (meters) and simulator status.", {}),
-            (
-                "run_program",
-                run,
-                f"Execute one or two lines of {self.help}. Return a camera receipt.",
-                {"code": {"type": "string"}},
-            ),
-            ("finish_task", finish, "End the episode. Success is checked by the simulator.", {}),
-        ]:
-            schema = dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
-            episode.gateway.tools.register_local(
-                name,
-                fn,
-                kind="environment",
-                resources={"env": 1},
-                description=description,
-                input_schema=schema,
-            )
+        register_program_tools(
+            episode,
+            receipt,
+            run,
+            observe_help="View the camera, TCP position (meters) and simulator status.",
+            program_help=f"Execute one or two lines of {self.help}. Return a camera receipt.",
+            finish_help="End the episode. Success is checked by the simulator.",
+        )
 
     truncated = staticmethod(truncated)
 

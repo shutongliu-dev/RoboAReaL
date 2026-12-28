@@ -68,8 +68,9 @@ MODEL=. OUT=runs/preview TRAIN_GPU=0 POLICY_GPU=1 MANISKILL_PYTHON=python \
 - **分布式训练** · 先在 Linux 上配置[原生 LIBERO 环境](docs/training.md#native-areal)。原生资源预览也需要 AReaL。以下命令以两张已分配的 GPU 为例，依次预览、启动和查看 Reference 与 Integrated 对照实验。
 
 ```bash
-python -m recipes.libero.native_study runs/pair --gpus 0 1
-python -m recipes.libero.native_study runs/pair --gpus 0 1 --run
+export EVAL_PYTHON=/path/to/vllm/bin/python
+python -m recipes.libero.native_study runs/pair --gpus 0 1 --eval-python "$EVAL_PYTHON"
+python -m recipes.libero.native_study runs/pair --gpus 0 1 --eval-python "$EVAL_PYTHON" --run
 python -m recipes.libero.native_study runs/pair --status
 ```
 

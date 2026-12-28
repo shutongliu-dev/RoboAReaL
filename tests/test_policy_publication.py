@@ -8,6 +8,17 @@ from roboareal.backends.publication import (
 
 
 class PolicyPublicationTests(unittest.TestCase):
+    def test_failed_serialization_keeps_previous_record_and_removes_temporary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "active.json"
+            store_json(path, {"alias": "v1"})
+            previous = path.read_bytes()
+            with self.assertRaises(TypeError):
+                store_json(path, {"alias": "v2", "payload": object()})
+            self.assertEqual(path.read_bytes(), previous)
+            self.assertEqual(list(root.iterdir()), [path])
+
     def test_old_alias_remains_pinned_when_admission_advances(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

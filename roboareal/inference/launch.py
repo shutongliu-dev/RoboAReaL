@@ -209,9 +209,9 @@ def serve_policy(args, logs, traces, registry, binding):
                 try:
                     verify_model_path(endpoint, binding["alias"], weight_path(binding))
                     break
-                except (URLError, TimeoutError):
+                except (URLError, TimeoutError) as error:
                     if time.monotonic() >= deadline:
-                        raise TimeoutError(f"Policy server failed to start, see {log}")
+                        raise TimeoutError(f"Policy server failed to start, see {log}") from error
                     time.sleep(1)
             yield
         finally:

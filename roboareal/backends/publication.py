@@ -39,22 +39,30 @@ def sync_checkpoint(path):
     sync_directory(path.parent)
 
 
-def store_json(path, record, *, immutable=False):
-    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-        temporary = Path(stream.name)
-        try:
-            json.dump(record, stream, indent=2)
-            stream.write("\n")
+@contextmanager
+def atomic_write(path, *, immutable=False, text=False):
+    """Publish only after sync and close. Windows cannot unlink an open temporary file."""
+    stream = NamedTemporaryFile(dir=path.parent, delete=False, mode="w" if text else "wb",
+                                encoding="utf-8" if text else None)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            yield stream
             stream.flush()
             os.fsync(stream.fileno())
-            stream.close()
-            if immutable:
-                path.hardlink_to(temporary)
-            else:
-                temporary.replace(path)
-            sync_directory(path.parent)
-        finally:
-            temporary.unlink(missing_ok=True)
+        if immutable:
+            path.hardlink_to(temporary)
+        else:
+            temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def store_json(path, record, *, immutable=False):
+    with atomic_write(path, immutable=immutable, text=True) as stream:
+        json.dump(record, stream, indent=2)
+        stream.write("\n")
+    sync_directory(path.parent)
 
 
 def weight_kind(entry):

@@ -337,6 +337,8 @@ class ResourceGatewayTests(unittest.TestCase):
             self.assertEqual(gw.sessions.get("ag-1").status, "closed")
 
     def test_http_gateway_and_mcp_jsonrpc(self):
+        from urllib.error import HTTPError
+
         with TemporaryDirectory() as tmp:
             gw = self._gateway(Path(tmp))
             with serve_gateway(gw, api_key="secret") as (_, url):
@@ -380,8 +382,9 @@ class ResourceGatewayTests(unittest.TestCase):
                 self.assertEqual([part["data"] for part in views["content"][1:]], ["d3Jpc3Q=", "YmFzZQ=="])
                 finished = call("POST", "/v1/sessions/ag-http/finalize", {})
                 self.assertEqual(finished["reward"], 0.5)
-                with self.assertRaises(Exception):
+                with self.assertRaises(HTTPError) as denied:
                     call("GET", "/health", token="wrong")
+                self.assertEqual(denied.exception.code, 401)
 
 
     def test_tool_sessions_borrow_one_pool_but_cannot_reward_themselves(self):

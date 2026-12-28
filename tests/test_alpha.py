@@ -47,6 +47,8 @@ class PreviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for args, hint in [
                 (["status", tmp], "run.json"),
+                (["evaluate", tmp, "--output", str(Path(tmp) / "missing"), "--resume",
+                  "--policy-gpu", "0", "--render-gpus", "0", "--seeds", "1"], "evaluation-plan.json"),
                 (["cluster", "--config", "configs/cluster/libero.yaml", "--dry-run"], "AReaL 2.1.1"),
             ]:
                 with self.subTest(args=args):

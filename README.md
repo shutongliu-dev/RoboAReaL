@@ -68,8 +68,9 @@ MODEL=. OUT=runs/preview TRAIN_GPU=0 POLICY_GPU=1 MANISKILL_PYTHON=python \
 - **Distributed training** · Set up the [native LIBERO environment](docs/training.md#native-areal) on Linux. Even the placement preview requires AReaL. The commands below preview, launch and inspect a Reference vs Integrated run on two assigned GPUs.
 
 ```bash
-python -m recipes.libero.native_study runs/pair --gpus 0 1
-python -m recipes.libero.native_study runs/pair --gpus 0 1 --run
+export EVAL_PYTHON=/path/to/vllm/bin/python
+python -m recipes.libero.native_study runs/pair --gpus 0 1 --eval-python "$EVAL_PYTHON"
+python -m recipes.libero.native_study runs/pair --gpus 0 1 --eval-python "$EVAL_PYTHON" --run
 python -m recipes.libero.native_study runs/pair --status
 ```
 

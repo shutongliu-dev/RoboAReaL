@@ -8,11 +8,14 @@ import sys
 from roboareal.backends.journal import RunJournal, read_json
 from roboareal.backends.publication import store_json
 from roboareal.inference.draws import schedule, validate as validate_draws
-from .compare import _canonical
 from .evaluate import case_record, summarize
 
 _ERRORS = (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError)
 _STATS = ("n", "hits", "mean_reward", "truncated", "calls", "images")
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def _finite(value) -> bool:
@@ -35,7 +38,7 @@ _FIELDS = dict(agent=_text, episode=_text, reward=_finite, success=_flag, trunca
                tools=lambda value: isinstance(value, list) and all(isinstance(t, str) for t in value))
 
 
-def _load_plan(root: Path) -> tuple[list, list, list, dict | None]:
+def _load_plan(root: Path) -> dict:
     try:
         plan = read_json(root / "evaluation-plan.json")
         tasks, steps, digests = plan["tasks"], plan["steps"], plan["digests"]
@@ -43,13 +46,13 @@ def _load_plan(root: Path) -> tuple[list, list, list, dict | None]:
         valid = (all(isinstance(v, list) and v for v in (tasks, steps, digests))
                  and all(map(_count, steps)) and len(set(steps)) == len(steps) == len(digests)
                  and _text(plan["source"]) and all(map(_text, digests))
-                 and len(set(map(_canonical, tasks))) == len(tasks)
+                 and len(set(map(canonical, tasks))) == len(tasks)
                  and (sampling is None or sampling == schedule(sampling["seed"])))
     except _ERRORS:
         valid = False
     if not valid:  # Raised outside the handler so that no path is chained.
         raise ValueError("Missing or invalid evaluation plan")
-    return tasks, steps, digests, sampling
+    return plan
 
 
 def _load_summaries(root: Path, steps: list[int]) -> tuple[str, dict[int, dict]]:
@@ -75,7 +78,7 @@ def _row_error(row, task, digest: str, sampling: dict | None) -> str | None:
             or not _finite(row.get("seconds", 0)) or row.get("seconds", 0) < 0):
         return "malformed"
     try:
-        if _canonical(row["task"]) != _canonical(task):
+        if canonical(row["task"]) != canonical(task):
             return "wrong_task"
     except _ERRORS:
         return "wrong_task"
@@ -121,7 +124,7 @@ def _recoveries(folder, panel, tasks, digest, sampling):
     """Find scores committed by rollout workers before the evaluator wrote the case file."""
     rows, missing, _ = panel
     referenced = {row["episode"] for row in rows.values()}
-    indexes = {_canonical(task): i for i, task in enumerate(tasks)}
+    indexes = {canonical(task): i for i, task in enumerate(tasks)}
     candidates = {}
     conflicts = 0
     for path in folder.glob("*/episode.json"):
@@ -130,7 +133,7 @@ def _recoveries(folder, panel, tasks, digest, sampling):
             continue
         try:
             episode = read_json(path)
-            index = indexes[_canonical(json.loads(episode["case"]))]
+            index = indexes[canonical(json.loads(episode["case"]))]
             if index not in missing or index in candidates or episode["identity"] != sid:
                 raise ValueError("Ambiguous episode")
             gateway = path.parent / "gateway"
@@ -173,7 +176,7 @@ def _summary_status(entry: dict | None, expected: dict | None) -> str:
         return "unverified"
     try:
         known = {k: entry.get(k) for k in expected if k != "recovered_cases" or k in entry}
-        return "match" if _canonical(known) == _canonical({k: expected[k] for k in known}) else "mismatch"
+        return "match" if canonical(known) == canonical({k: expected[k] for k in known}) else "mismatch"
     except _ERRORS:
         return "mismatch"
 
@@ -202,9 +205,34 @@ def _inspect_step(directory: Path, step: int, digest: str, panel: tuple, entry: 
     return report, expected
 
 
+def read_complete_panel(root: Path):
+    """Read a comparison shard with the same checks as panel-status, without recovery."""
+    plan = _load_plan(root)
+    state, entries = _load_summaries(root, plan["steps"])
+    if state != "complete":
+        raise ValueError(f"Incomplete evaluation summaries in {root}: {state}")
+    sampling = plan.get("sampling")
+    checkpoints = []
+    for step, digest in zip(plan["steps"], plan["digests"], strict=True):
+        directory = root / f"step-{step}"
+        panel = _load_cases(directory, plan["tasks"], digest, sampling)
+        rows, missing, invalid = panel
+        if invalid:
+            index = min(invalid)
+            raise ValueError(f"Invalid evaluation receipt in {directory}, case {index}: {invalid[index]}")
+        report, _ = _inspect_step(directory, step, digest, panel, entries[step], sampling is not None)
+        if missing or report["extra_case_files"]:
+            raise ValueError(f"Missing or unexpected evaluation cases in {directory}")
+        if report["summary"] != "match":
+            raise ValueError(f"Evaluation summary disagrees with saved outcomes in {directory}")
+        checkpoints.append((step, digest, rows.values()))
+    return plan, checkpoints
+
+
 def _inspect(path: Path):
     root = Path(path)
-    tasks, steps, digests, sampling = _load_plan(root)
+    plan = _load_plan(root)
+    tasks, steps, digests, sampling = plan["tasks"], plan["steps"], plan["digests"], plan.get("sampling")
     state, entries = _load_summaries(root, steps)
     folders = [root / f"step-{step}" for step in steps]
     panels = [_load_cases(folder, tasks, digest, sampling) for folder, digest in zip(folders, digests, strict=True)]

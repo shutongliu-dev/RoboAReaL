@@ -2,9 +2,8 @@
 
 import hashlib
 import json
-import os
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from roboareal.backends.publication import atomic_write
 
 
 def archive(root, processor_key, payload):
@@ -15,19 +14,11 @@ def archive(root, processor_key, payload):
     key = hashlib.sha256(json.dumps(processor_key, sort_keys=True).encode()).hexdigest()
     path = folder / (key + ".pt")
     if payload is not None and not path.exists():
-        with NamedTemporaryFile(dir=folder, delete=False) as tmp:
-            name = Path(tmp.name)
-            try:
+        try:
+            with atomic_write(path, immutable=True) as tmp:
                 torch.save(payload, tmp)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-                tmp.close()
-                try:
-                    path.hardlink_to(name)
-                except FileExistsError:
-                    pass
-            finally:
-                name.unlink(missing_ok=True)
+        except FileExistsError:
+            pass  # A concurrent writer published the same processor key.
     if not path.exists():
         raise ValueError("Processor cache hit without a matching full visual trace")
     return key
@@ -87,13 +78,5 @@ def write_trace(destination, trace):
     """Commit one call atomically. Reused request identifiers are errors."""
     import torch
 
-    with NamedTemporaryFile(dir=destination.parent, delete=False) as output:
-        tmp = Path(output.name)
-        try:
-            torch.save(trace, output)
-            output.flush()
-            os.fsync(output.fileno())
-            output.close()
-            destination.hardlink_to(tmp)
-        finally:
-            tmp.unlink(missing_ok=True)
+    with atomic_write(destination, immutable=True) as output:
+        torch.save(trace, output)

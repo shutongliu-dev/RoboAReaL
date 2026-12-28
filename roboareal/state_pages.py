@@ -7,14 +7,12 @@ file paths. Every page is verified before the full logical state is checked.
 
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import re
 import struct
-from tempfile import NamedTemporaryFile
 import zlib
 
-from .backends.publication import sync_directory
+from .backends.publication import atomic_write, sync_directory
 
 PAGE_SIZE = 64 << 10
 INLINE = 2048
@@ -131,21 +129,14 @@ def put_page(root, key, raw):
     path = page_path(root, key)
     if not path.exists():
         data = zlib.compress(raw, 1)
-        with NamedTemporaryFile(dir=root, delete=False) as tmp:
-            temp = Path(tmp.name)
-            try:
+        try:
+            with atomic_write(path, immutable=True) as tmp:
                 tmp.write(data)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-                tmp.close()
-                try:
-                    path.hardlink_to(temp)
-                    sync_directory(root)
-                    return 0, len(data)
-                except FileExistsError:
-                    pass
-            finally:
-                temp.unlink(missing_ok=True)
+        except FileExistsError:
+            pass  # Verify the concurrent writer's page below.
+        else:
+            sync_directory(root)
+            return 0, len(data)
     data = path.read_bytes()
     if decode_page(key, data) != raw:
         raise ValueError("State page collision")

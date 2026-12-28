@@ -98,6 +98,26 @@ class CompareTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "receipt"):
             compare([a], against=[b])
 
+    def test_malformed_cases_cannot_pass_by_matching_aggregate_totals(self):
+        root = self.write_panel("corrupt", [0], [1])
+        path = root / "step-0" / "case-00000.json"
+        row = json.loads(path.read_bytes())
+        # True == 1 in Python, so totals alone cannot validate a stored count.
+        for key, bad in (("calls", True), ("seconds", -1), ("success", 0)):
+            with self.subTest(key=key):
+                path.write_text(json.dumps({**row, key: bad}))
+                with self.assertRaisesRegex(ValueError, "case 0: malformed"):
+                    compare([root])
+
+    def test_invalid_plan_is_rejected_before_matching_steps(self):
+        root = self.write_panel("invalid", [0], [1])
+        path = root / "evaluation-plan.json"
+        plan = json.loads(path.read_bytes())
+        plan["steps"] = [False]
+        path.write_text(json.dumps(plan))
+        with self.assertRaisesRegex(ValueError, "invalid evaluation plan"):
+            compare([root])
+
     def test_partial_or_wrong_panels_are_not_averaged(self):
         a = self.write_panel("a", [0], [1, 2])
         b = self.write_panel("b", [1], [1, 3])

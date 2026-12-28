@@ -113,8 +113,8 @@ def actor_group(args):
         faulthandler.register(signal.SIGUSR2, all_threads=True)
 
     devices = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")
-    world = int(os.environ.get("WORLD_SIZE", 0))
-    local_rank = int(os.environ.get("LOCAL_RANK", 0))
+    world = int(os.environ.get("WORLD_SIZE", "0"))
+    local_rank = int(os.environ.get("LOCAL_RANK", "0"))
     if (not all(d.isdecimal() for d in devices) or len(set(devices)) != len(devices)
             or not 0 <= local_rank < len(devices) or world != len(devices)
             or set(map(int, devices)).intersection([args.policy_gpu, *args.replica_gpus])):

@@ -2,7 +2,9 @@ import os
 import unittest
 from unittest.mock import patch
 
-from roboareal.cli import job_args, load_job, main
+from pathlib import Path
+
+from roboareal.cli import job_args, job_plan, load_job, main
 
 
 class JobTests(unittest.TestCase):
@@ -14,6 +16,18 @@ class JobTests(unittest.TestCase):
         self.addCleanup(self.env.stop)
         self.path = "configs/contact-train.json"
         self.job = load_job(self.path)
+
+    def test_all_local_training_examples_can_be_planned_without_a_gpu(self):
+        paths = dict(TRAIN_GPU_2="4", VLA_GPU="5", LIBERO_DATA=".", LIBERO_PYTHON="python",
+                     SGLANG_PYTHON="python", PI_ROOT=".", PI_PY="python", PI_CHECKPOINT=".")
+        with patch.dict(os.environ, paths):
+            for path in sorted(Path("configs").glob("*.json")):
+                with self.subTest(config=path):
+                    if "model" not in load_job(path, expand=False):
+                        continue
+                    job = load_job(path)
+                    plan, _ = job_plan(job)
+                    self.assertEqual(plan["steps"], job["training"]["steps"])
 
     def test_config_is_the_same_as_the_contact_baseline(self):
         actors, args = job_args(self.job, resume=True)
@@ -32,6 +46,11 @@ class JobTests(unittest.TestCase):
                 job_args(dict(self.job, **kwargs))
         with patch.dict(os.environ, {"MODEL": ""}), self.assertRaisesRegex(ValueError, "MODEL"):
             load_job(self.path)
+
+    def test_invalid_yaml_keys_give_configuration_errors(self):
+        for job in ({**self.job, 1: "x"}, dict(self.job, training={1: "x"})):
+            with self.assertRaises(ValueError):
+                job_args(job)
 
     def test_no_shell_no_eval_and_job_is_pinned_across_launch(self):
         with patch("os.execve") as execute:

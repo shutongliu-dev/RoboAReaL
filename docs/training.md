@@ -54,7 +54,7 @@ roboareal compare "$OUT-eval"
 
 For paired sampling, add `--sampling-seed 731` to both evaluations, use distinct output directories and run `roboareal compare runs/repeat --against runs/first`. Scene seeds select physical cases. Sampling seeds control model draws. Repeat the panel to estimate variability.
 
-If evaluation stops, check `roboareal panel-status "$OUT-eval"`. When `can_finalize` is true, add `--finalize` to recover completed cases from verified records. For pending cases, repeat the original evaluation command with `--resume` and the same weights and plan.
+If evaluation stops, check `roboareal panel-status "$OUT-eval"`. When `can_finalize` is true, add `--finalize` to recover completed cases from verified records. For pending cases, repeat the original evaluation command with `--resume`, the same weights and the directory containing `evaluation-plan.json`.
 
 ## Profiling
 
@@ -95,6 +95,8 @@ study=(python -m recipes.libero.native_study runs/pair-812 --gpus 0 1 --eval-pyt
 python -m recipes.libero.native_study runs/pair-812 --status
 python -m recipes.libero.native_study runs/pair-812 --report
 ```
+
+Resume from the same checkout with the original configuration. The study checks source hashes. Keep a separate checkout for upgrades until the experiment finishes.
 
 The study starts with a three-update smoke test. It then evaluates Reference and Integrated on 68 cases at updates 0, 12, 24 and 32. Compare the same placement and seeds. Use `--integrated-first` on a fresh run to check order effects.
 

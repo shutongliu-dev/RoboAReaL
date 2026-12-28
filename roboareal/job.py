@@ -39,10 +39,7 @@ class RoboAReaL:
     def plan(self) -> dict:
         """Validate the job without launching workers or creating an output directory."""
         from .cli import _expand, job_plan
-        try:
-            return job_plan(_expand(self._config))[0]
-        except SystemExit as error:
-            raise ValueError("Invalid training options") from error
+        return job_plan(_expand(self._config))[0]
 
     @property
     def output(self) -> Path:

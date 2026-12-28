@@ -2,56 +2,35 @@
 
 from collections import Counter, defaultdict
 import hashlib
-import json
 import random
 from statistics import mean
 
-from roboareal.backends.journal import read_json
-from .evaluate import summarize
-from roboareal.inference.draws import validate as validate_draws
 from roboareal.metrics import truncated_outcomes
-
-
-def _canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+from .panel_audit import canonical, read_complete_panel
 
 
 def _panels(paths):
-    """Validate all saved rows against the plan and summaries before aggregation."""
+    """Merge disjoint, verified shards of one evaluation run."""
     source, sampling = None, None
     versions, results = {}, defaultdict(dict)
     episodes = set()
     for path in paths:
-        plan = read_json(path / "evaluation-plan.json")
+        plan, checkpoints = read_complete_panel(path)
         if source is None:
             source, sampling = plan["source"], plan.get("sampling")
+        if plan["source"] != source:
+            raise ValueError("Cannot combine panels from a different source run")
         if plan.get("sampling") != sampling:
             raise ValueError("Cannot combine different evaluation sampling plans")
-        entries = read_json(path / "evaluation.json")
-        if (not entries or not plan["tasks"] or plan["source"] != source
-                or [entry["step"] for entry in entries] != plan["steps"]
-                or [entry["digest"] for entry in entries] != plan["digests"]):
-            raise ValueError("Incomplete plan or different source run")
-        for entry in entries:
-            step = entry["step"]
-            if versions.setdefault(step, entry["digest"]) != entry["digest"]:
+        for step, digest, rows in checkpoints:
+            if versions.setdefault(step, digest) != digest:
                 raise ValueError("Conflicting policy digests at one step")
-            directory = path / f"step-{step}"
-            if len(list(directory.glob("case-*.json"))) != len(plan["tasks"]):
-                raise ValueError("Missing or unexpected evaluation cases")
-            rows = []
-            for i, task in enumerate(plan["tasks"]):
-                row = read_json(directory / f"case-{i:05}.json")
-                key = _canonical(task)
-                validate_draws(row.get("sampling"), sampling, task)
-                if (row["episode"] in episodes or versions[step] != row["digest"] or key in results[step]
-                        or _canonical(row["task"]) != key):
-                    raise ValueError("Duplicate, misaligned or mixed-policy evaluation case")
-                rows.append(row)
+            for row in rows:
+                key = canonical(row["task"])
+                if row["episode"] in episodes or key in results[step]:
+                    raise ValueError("Duplicate evaluation case or episode")
                 results[step][key] = row
                 episodes.add(row["episode"])
-            if any(entry.get(k) != v for k, v in summarize(rows).items()):
-                raise ValueError("Evaluation summary disagrees with saved outcomes")
     if not versions:
         raise ValueError("No checkpoints found")
     return versions, results, sampling
@@ -71,7 +50,7 @@ def _paired(rows, reference, draws):
     if draws and all(r["task"].get("seed") is not None for r in rows):
         by_seed = defaultdict(list)
         for row, diff in zip(rows, diffs, strict=True):
-            by_seed[_canonical(row["task"]["seed"])].append(diff)
+            by_seed[canonical(row["task"]["seed"])].append(diff)
         clusters = [(sum(v), len(v)) for v in by_seed.values()]
         result["seeds"] = len(clusters)
         if len(clusters) > 1:
@@ -177,7 +156,7 @@ def compare(paths, baseline=0, draws=5000, *, against=None, step_pairs=()):
         rows.append(stats)
     result = dict(baseline=baseline, bootstrap_draws=draws, steps=rows,
                   **({"sampling": sampling} if sampling is not None else {}),
-                  panel_sha256=hashlib.sha256(_canonical(keys).encode()).hexdigest())
+                  panel_sha256=hashlib.sha256(canonical(keys).encode()).hexdigest())
     if step_pairs:
         # Use the same validated cases and seed clusters as the equal-step comparisons.
         result["step_pairs"] = []

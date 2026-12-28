@@ -108,9 +108,9 @@ class StateStore:
                 blob = self.path(ref).with_suffix(".physical")
                 try:
                     store_json(blob, body, immutable=True)
-                except FileExistsError:
+                except FileExistsError as error:
                     if digest(json.loads(blob.read_bytes())) != ref:
-                        raise ValueError("Corrupt shared physical state")
+                        raise ValueError("Corrupt shared physical state") from error
                     self.shared_bytes += blob.stat().st_size
                 metadata = {**frame, "physical": None, "blob": ref}
             store_json(self.path(key), metadata, immutable=True)

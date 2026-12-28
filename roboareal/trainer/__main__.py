@@ -8,8 +8,16 @@ from roboareal.backends.journal import RunJournal, read_json
 from .initialize import bootstrap
 
 
+class _ConfigParser(argparse.ArgumentParser):
+    """Report configuration mistakes to Python callers without exiting their process."""
+
+    def error(self, message):
+        raise ValueError(message)
+
+
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser if argv is None else _ConfigParser
+    p = parser(description=__doc__, allow_abbrev=False)
     p.add_argument("--model", type=Path, required=True, help="Local Hugging Face checkpoint")
     p.add_argument("--environment", required=True, help="Importable module:factory")
     p.add_argument("--initial", type=Path, help="Optional native checkpoint receipt directory")
@@ -46,14 +54,19 @@ def parse_args(argv=None):
         p.error("Provide an environment as module:factory")
     if bool(args.worker_host) != bool(args.worker_root):
         p.error("Set both worker host and checkout path")
-    if not (args.calls_per_microbatch >= 1 and 0 < args.lr < 1 and 0 < args.steps <= args.max_groups and args.group_size >= 2 and args.turn_limit > 0
-            and args.max_lag >= 0 and 0 < args.port <= 65535 and 0 < args.memory_fraction < 1
-            and min(args.episode_timeout, args.startup_timeout, args.max_model_len) > 0
-            and len(args.render_gpus) == len(set(args.render_gpus))
-            and min(args.policy_gpu, *args.render_gpus) >= 0):
-        p.error("Invalid device, port or training budget")
+    if not 0 < args.steps <= args.max_groups:
+        p.error("steps must be positive and cannot exceed max_groups")
+    if args.group_size < 2 or args.max_lag < 0:
+        p.error("group_size must be at least 2 and max_lag must be nonnegative")
+    if not 0 < args.lr < 1 or not 0 < args.memory_fraction < 1:
+        p.error("lr and memory_fraction must be between 0 and 1")
+    for key in ("calls_per_microbatch", "turn_limit", "episode_timeout", "startup_timeout", "max_model_len"):
+        if getattr(args, key) < 1:
+            p.error(f"{key} must be positive")
+    if min(args.render_gpus) < 0 or len(args.render_gpus) != len(set(args.render_gpus)):
+        p.error("Require distinct nonnegative render GPUs")
     devices = [args.policy_gpu, *args.replica_gpus]
-    if len(devices) != len(set(devices)) or min(devices) < 0 or args.port+len(devices)-1 > 65535:
+    if len(devices) != len(set(devices)) or min(devices) < 0 or not 1 <= args.port <= 65536 - len(devices):
         p.error("Require distinct serving devices with valid consecutive ports")
     args.model = str(args.model.resolve(strict=True))
     args.output = args.output.resolve()

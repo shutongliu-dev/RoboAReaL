@@ -1,10 +1,9 @@
 """Training-rank RNG snapshots. The simulator and the sampler own separate streams."""
 
 import hashlib
-import os
 from pathlib import Path
 import random
-from tempfile import NamedTemporaryFile
+from roboareal.backends.publication import atomic_write, sync_directory
 
 
 def _digest(path):
@@ -28,16 +27,9 @@ def save_rng(directory, rank=0):
         "cuda": torch.cuda.get_rng_state() if torch.cuda.is_initialized() else None,
     }
     path = Path(directory) / f"rng-rank-{rank}.pt"
-    with NamedTemporaryFile(dir=directory, delete=False) as stream:
-        name = Path(stream.name)
-        try:
-            torch.save(state, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-            stream.close()
-            name.replace(path)
-        finally:
-            name.unlink(missing_ok=True)
+    with atomic_write(path) as stream:
+        torch.save(state, stream)
+    sync_directory(path.parent)
     return _digest(path)
 
 

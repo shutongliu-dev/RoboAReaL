@@ -124,6 +124,8 @@ def committed_policies(root):
 
 
 def evaluate(cli):
+    if cli.resume and not (cli.output / "evaluation-plan.json").is_file():
+        raise ValueError("--resume requires an existing evaluation directory with evaluation-plan.json")
     source = cli.run.resolve(strict=True)
     configuration, policies, retired = committed_policies(source)
     first = policies[0]
@@ -148,12 +150,12 @@ def evaluate(cli):
     if (args.environment != "roboareal.rollout.external:ExternalRollouts"
             or provider not in {"vllm", "areal-sglang"} or (proxy and full)):
         raise ValueError("Expected an external agent with vLLM or an AReaL SGLang LoRA proxy")
+    if len(cli.render_gpus) != len(set(cli.render_gpus)):
+        raise ValueError("Provide distinct render GPUs")
     if not (0 < cli.port <= 65535 and 0 < args.memory_fraction < 1 and min(cli.policy_gpu, *cli.render_gpus) >= 0):
         raise ValueError("Invalid server or GPU settings")
     args.router = ReplicaPool([args.port])
     args.output = cli.output.resolve()
-    if args.output.exists() and cli.resume and not (args.output / "evaluation-plan.json").is_file():
-        raise ValueError("Resume requires an existing evaluation directory")
     args.processor_cache = opts.get("processor_cache_gb", 0)
     args.max_sequences = opts.get("max_sequences", 0)
     args.output.mkdir(parents=True, exist_ok=cli.resume)

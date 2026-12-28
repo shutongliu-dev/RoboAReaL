@@ -51,6 +51,13 @@ print(json.dumps(dict(task=ctx["task"], sid=ctx["session_id"])))
 """]
         self.options = dict(command=self.command, tasks=[{"seed": 0}], reward=f"{__name__}:grade")
 
+    def test_invalid_options_explain_which_setting_to_fix(self):
+        for training, hint in (({"steps": 3, "max_groups": 2}, "max_groups"),
+                               ({"group_size": 1}, "group_size"), ({"port": 0}, "ports"),
+                               ({"max_model_len": "bad"}, "max-model-len"), ({"unknown": 1}, "unknown")):
+            with self.subTest(training=training), self.assertRaisesRegex(ValueError, hint):
+                RoboAReaL(dict(self.config, agent=self.options, training=training)).plan()
+
     def test_sdk_cli_same_plan_and_immutable_launch(self):
         tasks = [{"seed": 0}]
         sdk = RoboAReaL(self.config, agent=self.command, tasks=tasks, reward=grade)

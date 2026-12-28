@@ -60,6 +60,8 @@ def job_args(job, *, resume=False):
     from .rollout.command import adapt_job
     from .trainer.__main__ import parse_args
 
+    if not all(isinstance(key, str) for key in job):
+        raise ValueError("Job keys must be strings")
     job = adapt_job(job)
     required = {"model", "output", "actor_gpus", "inference_gpus", "render_gpus", "rollout"}
     missing = required - job.keys()
@@ -85,7 +87,7 @@ def job_args(job, *, resume=False):
     blocked = {"model", "output", "environment", "backend_options", "train_config", "resume",
                "config", "policy_gpu", "replica_gpus", "render_gpus"}
     for name, value in training.items():
-        if not re.fullmatch("[a-z][a-z0-9_]*", name) or name in blocked:
+        if not isinstance(name, str) or not re.fullmatch("[a-z][a-z0-9_]*", name) or name in blocked:
             raise ValueError(f"Invalid training option {name}")
         flag = "--" + name.replace("_", "-")
         if name in ("profile_gpu", "parallel_replicas"):
@@ -208,8 +210,11 @@ def main(argv=None):
             parser.error("cluster requires AReaL 2.1.1. See docs/training.md")
     if cli.command == "evaluate":
         from .rollout.evaluate import evaluate
-        evaluate(cli)
-        return
+        try:
+            evaluate(cli)
+        except (FileNotFoundError, FileExistsError, NotADirectoryError, ValueError) as error:
+            parser.exit(1, f"roboareal evaluate: {error}\n")
+        return None
 
     try:
         result = _offline(cli, parser)

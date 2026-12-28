@@ -131,7 +131,8 @@ def run(args):
                 with tempfile.TemporaryDirectory(dir=args.output) as tmp:
                     results.append(probe(Path(tmp), workers, task, sign, seed))
                 print(task, seed, "four identical continuations", flush=True)
-        size = lambda key: sum(row["incremental"][key] for row in results)
+        def size(key):
+            return sum(row["incremental"][key] for row in results)
         summary = dict(verified_cases=len(results), distinct_gpus=len(set(args.gpus)), processes=len(workers),
                        payload_bytes=size("payload_bytes"), standalone_bytes=size("full_bytes"),
                        local_transfer_ms=percentiles(r["incremental"]["local_transfer_ms"] for r in results),

@@ -5,7 +5,7 @@
   <a href="README.md">English</a> · <a href="#实测结果">实测结果</a> · <a href="#核心能力">核心能力</a> · <a href="#快速开始">快速开始</a> · <a href="#原生分布式训练">原生分布式训练</a> · <a href="#接入指南">接入指南</a>
 </p>
 
-**v0.1.0 Alpha · 研究预览版** · [更新记录](CHANGELOG.md) · [文档导航](docs/quickstart.md) · [Apache-2.0](LICENSE)
+**v0.1.0 Alpha · 研究预览版** · [版本标签](https://github.com/shutongliu-dev/RoboAReaL/tags) · [文档导航](docs/quickstart.md) · [Apache-2.0](LICENSE)
 
 <img align="right" src=".github/assets/roboareal.svg" alt="机械臂抓取方块" width="140">
 
@@ -82,4 +82,4 @@ python -m recipes.libero.native_study runs/pair --status
 | 接入工具 | [REST 和 MCP](docs/integration.md#rest-and-mcp) · [脚本智能体、Qwen Code 和 Uni-Robot-Agent](examples/blackbox_agent/README.md) |
 | 运行仿真 | [CPU 上的 ManiSkill](docs/simulation.md#maniskill) · [LIBERO 回放](docs/simulation.md#libero-replay) |
 | 检查训练 | [时间线](docs/training.md#profiling) · [评测](docs/training.md#evaluation) · [检查点](docs/training.md#checkpoints) |
-| 扩展框架 | [开发指南](docs/development.md) · [参与贡献](CONTRIBUTING.md) · [安全反馈](SECURITY.md) |
+| 扩展框架 | [开发指南](docs/development.md) · [参与贡献](.github/CONTRIBUTING.md) · [安全反馈](.github/SECURITY.md) |

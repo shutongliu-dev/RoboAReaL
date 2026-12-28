@@ -1,9 +1,7 @@
 **
-!requirements-alpha.txt
+!requirements/alpha.txt
 !pyproject.toml
-!MANIFEST.in
 !README.md
-!CHANGELOG.md
 !LICENSE
 !NOTICE
 !roboareal/

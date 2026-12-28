@@ -5,7 +5,7 @@
   <a href="README.zh-CN.md">中文</a> · <a href="#benchmarks">Benchmarks</a> · <a href="#how-it-works">How it works</a> · <a href="#quickstart">Quickstart</a> · <a href="#train-an-agent">Training</a> · <a href="#integrations">Integrations</a>
 </p>
 
-**v0.1.0 Alpha · Research preview** · [Documentation](docs/quickstart.md) · [Changelog](CHANGELOG.md) · [Apache-2.0](LICENSE)
+**v0.1.0 Alpha · Research preview** · [Documentation](docs/quickstart.md) · [Tags](https://github.com/shutongliu-dev/RoboAReaL/tags) · [Apache-2.0](LICENSE)
 
 <img align="right" src=".github/assets/roboareal.svg" alt="Robot arm picking up a block" width="140">
 
@@ -82,4 +82,4 @@ Choose a [single GPU](configs/cluster/libero-1gpu.yaml) or [two](configs/cluster
 | Connect tools | [REST and MCP](docs/integration.md#rest-and-mcp) · [Scripted agent, Qwen Code and Uni-Robot-Agent](examples/blackbox_agent/README.md) |
 | Run a simulation | [ManiSkill on CPU](docs/simulation.md#maniskill) · [LIBERO replay](docs/simulation.md#libero-replay) |
 | Inspect training | [Timeline](docs/training.md#profiling) · [Evaluation](docs/training.md#evaluation) · [Checkpoints](docs/training.md#checkpoints) |
-| Extend RoboAReaL | [Developer guide](docs/development.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) |
+| Extend RoboAReaL | [Developer guide](docs/development.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) |

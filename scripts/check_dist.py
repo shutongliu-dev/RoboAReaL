@@ -25,7 +25,8 @@ def check_meta(raw, version):
 
 
 def check_dist(directory):
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    version = config["project"]["version"]
     base = "roboareal-" + version
     wheel = directory / (base + "-py3-none-any.whl")
     source = directory / (base + ".tar.gz")
@@ -37,7 +38,7 @@ def check_dist(directory):
     with ZipFile(wheel) as z:
         names = z.namelist()
         require(len(set(names)) == len(names), "Duplicate wheel entries")
-        expected = core | {info + f for f in ("METADATA", "WHEEL", "entry_points.txt", "top_level.txt",
+        expected = core | {info + f for f in ("METADATA", "WHEEL", "entry_points.txt",
                                                "RECORD", "licenses/LICENSE", "licenses/NOTICE")}
         require(set(names) == expected, f"Unexpected wheel contents {set(names) ^ expected}")
         check_meta(z.read(info + "METADATA"), version)
@@ -57,13 +58,12 @@ def check_dist(directory):
             name = path.relative_to(base).as_posix()
             require(name not in files, "Duplicate sdist entry")
             files.add(name)
-        required = core | {"LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "requirements-alpha.txt",
-                           "MANIFEST.in", "PKG-INFO", "pyproject.toml"}
-        allowed = required | {"setup.cfg"} | {"roboareal.egg-info/" + name for name in (
-            "PKG-INFO", "SOURCES.txt", "dependency_links.txt", "entry_points.txt", "requires.txt", "top_level.txt")}
-        require(required <= files <= allowed, f"Unexpected sdist contents {required - files}, {files - allowed}")
+        required = core | {"LICENSE", "NOTICE", "README.md", "requirements/alpha.txt", "PKG-INFO", "pyproject.toml"}
+        require(files == required, f"Unexpected sdist contents {files ^ required}")
         check_meta(tar.extractfile(base + "/PKG-INFO").read(), version)
-        for name in required - {"PKG-INFO"}:
+        # The backend reformats TOML arrays when building the source archive.
+        require(tomllib.load(tar.extractfile(base + "/pyproject.toml")) == config, "Stale project configuration")
+        for name in required - {"PKG-INFO", "pyproject.toml"}:
             require(tar.extractfile(base + "/" + name).read() == (ROOT / name).read_bytes(), f"Stale source {name}")
     for artifact in (wheel, source):
         print(hashlib.sha256(artifact.read_bytes()).hexdigest(), artifact.name, sep="  ")

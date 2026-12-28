@@ -16,4 +16,4 @@ For accelerator jobs include GPU type, topology, placement, simulator, agent and
 
 ## Redacted output
 
-Remove credentials, private paths, prompts and endpoint details. Follow SECURITY.md for sensitive reports.
+Remove credentials, private paths, prompts and endpoint details. Follow .github/SECURITY.md for sensitive reports.

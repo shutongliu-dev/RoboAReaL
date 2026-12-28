@@ -1,6 +1,6 @@
 # Extending RoboAReaL
 
-Start with the [contribution checks](../CONTRIBUTING.md). Use the [scripted agent](../examples/blackbox_agent/minimal_agent.py) to exercise a new tool without a model or GPU.
+Start with the [contribution checks](../.github/CONTRIBUTING.md). Use the [scripted agent](../examples/blackbox_agent/minimal_agent.py) to exercise a new tool without a model or GPU.
 
 ## Dependencies
 

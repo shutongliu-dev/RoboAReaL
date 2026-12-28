@@ -73,7 +73,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(project["version"], __version__)
         self.assertEqual(project["license"], "Apache-2.0")
         self.assertEqual(project["dependencies"], [])
-        lines = (ROOT / "requirements-alpha.txt").read_text().splitlines()
+        lines = (ROOT / "requirements" / "alpha.txt").read_text().splitlines()
         pins = {line.split()[0] for line in lines if line and line[0].isalpha()}
         self.assertTrue(set(config["build-system"]["requires"]) <= pins)
-        self.assertEqual({p.split("==")[0] for p in pins}, {"setuptools", "wheel", "PyYAML", "msgpack"})
+        self.assertEqual({p.split("==")[0] for p in pins}, {"pdm-backend", "PyYAML", "msgpack"})

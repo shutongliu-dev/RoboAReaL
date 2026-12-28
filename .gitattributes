@@ -2,8 +2,8 @@
 *.py text eol=lf
 LICENSE text eol=lf
 NOTICE text eol=lf
-Dockerfile text eol=lf
-requirements-alpha.txt text eol=lf
+docker/Dockerfile text eol=lf
+requirements/alpha.txt text eol=lf
 # Native studies hash simulator sources and experiment configs byte for byte.
 *.cc text eol=lf
 *.h text eol=lf

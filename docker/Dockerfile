@@ -4,10 +4,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 
 FROM base AS build
 WORKDIR /src
-COPY requirements-alpha.txt .
-RUN python -m pip download --dest /deps --only-binary=:all: --require-hashes -r requirements-alpha.txt \
- && python -m pip install --no-index --find-links=/deps --require-hashes -r requirements-alpha.txt
-COPY pyproject.toml MANIFEST.in README.md CHANGELOG.md LICENSE NOTICE ./
+COPY requirements/alpha.txt requirements/
+RUN python -m pip download --dest /deps --only-binary=:all: --require-hashes -r requirements/alpha.txt \
+ && python -m pip install --no-index --find-links=/deps --require-hashes -r requirements/alpha.txt
+COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY roboareal/ roboareal/
 RUN python -m pip wheel --no-index --no-deps --no-build-isolation --wheel-dir=/dist .
 

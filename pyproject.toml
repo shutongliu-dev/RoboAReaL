@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools==80.9.0", "wheel==0.45.1"]
-build-backend = "setuptools.build_meta"
+requires = ["pdm-backend==2.4.5"]
+build-backend = "pdm.backend"
 
 [project]
 name = "roboareal"
@@ -16,7 +16,7 @@ dependencies = []
 [project.urls]
 Repository = "https://github.com/shutongliu-dev/RoboAReaL"
 Documentation = "https://github.com/shutongliu-dev/RoboAReaL/blob/main/docs/quickstart.md"
-Changelog = "https://github.com/shutongliu-dev/RoboAReaL/blob/main/CHANGELOG.md"
+Tags = "https://github.com/shutongliu-dev/RoboAReaL/tags"
 Issues = "https://github.com/shutongliu-dev/RoboAReaL/issues"
 
 [project.scripts]
@@ -26,12 +26,6 @@ roboareal = "roboareal.cli:main"
 yaml = ["PyYAML>=6"]
 workers = ["msgpack>=1"]
 
-[tool.setuptools]
-include-package-data = false
-
-[tool.setuptools.package-data]
-roboareal = ["viewer.html"]
-
-[tool.setuptools.packages.find]
-include = ["roboareal*"]
-namespaces = false
+[tool.pdm.build]
+includes = ["roboareal/**/*.py", "roboareal/viewer.html"]
+source-includes = ["requirements/alpha.txt"]

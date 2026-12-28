@@ -74,7 +74,7 @@ jobs:
           for script in recipes/rua/*.sh; do bash -n "$script"; done
       - name: Run the CPU image without networking or persistent storage
         run: |
-          docker build -t roboareal:ci .
+          docker build -f docker/Dockerfile -t roboareal:ci .
           docker run --rm --read-only --tmpfs /tmp --network none roboareal:ci > "$RUNNER_TEMP/demo.json"
           python -I - "$RUNNER_TEMP/demo.json" <<'PY'
           import json, sys

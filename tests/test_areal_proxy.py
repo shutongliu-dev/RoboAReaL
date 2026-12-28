@@ -113,6 +113,10 @@ class CaptureTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unpinned"):
                 convert()
             tensors["versions"][0, 2] = 5
+            tensors["loss_mask"] = torch.tensor([[0, 0, 1, 1]])
+            with self.assertRaisesRegex(ValueError, "suffix"):
+                convert()
+            tensors["loss_mask"] = torch.tensor([[0, 0, 1]])
             with self.assertRaisesRegex(ValueError, "spans"):
                 convert()
             tensors["multi_modal_input"] = [

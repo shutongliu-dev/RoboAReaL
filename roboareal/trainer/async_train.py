@@ -18,7 +18,7 @@ from areal.engine.fsdp_engine import FSDPPPOActor
 from areal.trainer.rl_trainer import PPOTrainer, _EmptyDataLoader
 from transformers import AutoConfig
 
-from roboareal.backends.journal import read_json
+from roboareal.backends.journal import LAUNCH_ONLY, read_json
 from roboareal.metrics import device_samples
 from roboareal.backends.publication import (
     active_binding,
@@ -490,32 +490,17 @@ def run_training(
         np.random.seed(seed)
     args.workers = len(args.render_gpus)
     settings = read_json(args.config) if args.config else {}
-    transient = {
-        "resume",
-        "workers",
-        "profile_gpu",
-        "parallel_replicas",
-        "replica_gpus",
-        "policy_gpu",
-        "render_gpus",
-        "port",
-        "memory_fraction",
-        *runtime_keys,
-    }
+    transient = LAUNCH_ONLY.union(runtime_keys)
     configuration = {
         key: str(value) if isinstance(value, Path) else value
         for key, value in vars(args).items()
         if key not in transient
     }
-    # Preserve compatibility with pre-option journals using the old defaults.
-    if seed is None:
-        configuration.pop("seed", None)
-    if getattr(args, "lr", None) == 2e-5:
-        configuration.pop("lr", None)
-    if getattr(args, "calls_per_microbatch", None) == 1:
-        configuration.pop("calls_per_microbatch", None)
-    if getattr(args, "train_config", None) is None:
-        configuration.pop("train_config", None)
+    # Old journals omit these defaults from the resume signature.
+    defaults = {"seed": None, "lr": 2e-5, "calls_per_microbatch": 1, "train_config": None}
+    for key, default in defaults.items():
+        if configuration.get(key) == default:
+            configuration.pop(key, None)
     if not args.backend_options:
         configuration.pop("backend_options")
     configuration["deployment"] = settings

@@ -8,6 +8,20 @@ from contextlib import contextmanager
 from .publication import active_binding, binding_path, read_binding, store_json
 
 
+# Evaluation and resumed runs choose their own host, devices and ports.
+LAUNCH_ONLY = {
+    "resume",
+    "workers",
+    "profile_gpu",
+    "parallel_replicas",
+    "replica_gpus",
+    "policy_gpu",
+    "render_gpus",
+    "port",
+    "memory_fraction",
+}
+
+
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 

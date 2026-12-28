@@ -11,6 +11,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from roboareal.backends.journal import LAUNCH_ONLY
 from roboareal.backends.publication import make_binding, sync_checkpoint, sync_directory
 
 from .ledger import launches
@@ -30,17 +31,6 @@ NATIVE_PANEL = dict(
 )
 # Lost worker records hide sampled groups, not which weights were published.
 _WORKER_PROBLEMS = {"worker_corrupt_lines", "worker_lost_records", "untraced_groups"}
-# Launch settings that evaluation chooses itself, as in legacy run journals.
-_LAUNCH_ONLY = {
-    "resume",
-    "profile_gpu",
-    "parallel_replicas",
-    "replica_gpus",
-    "policy_gpu",
-    "render_gpus",
-    "port",
-    "memory_fraction",
-}
 
 
 def policy_path(root: Path, revision: int, digest: str) -> Path:
@@ -137,5 +127,5 @@ def evaluation_run(root: Path) -> tuple[dict, list[dict]]:
         raise ValueError("Invalid native evaluation token limits")
     args.max_model_len = context
     args.agent_generation = dict(max_new_tokens=limit, context_window=context)
-    configuration = {k: v for k, v in vars(args).items() if k not in _LAUNCH_ONLY}
+    configuration = {k: v for k, v in vars(args).items() if k not in LAUNCH_ONLY}
     return dict(configuration, deployment={}), published_policies(root, load_trial(root))

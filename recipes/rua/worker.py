@@ -104,8 +104,9 @@ def main():
             controls.append(action.tolist())
         success = bool(info["success"].item())
         terminal = bool(done.item() or truncated.item() or success or env.elapsed_steps.item() >= 50)
-        reward += float(r.item())
-        return float(r.item())
+        last_reward = float(r.item())
+        reward += last_reward
+        return last_reward
 
     def replay(s):
         """Rebuild hidden solver state using executed controls, never agent calls."""
@@ -145,6 +146,29 @@ def main():
 
     def tcp():
         return env.agent.tcp.pose.p[0].cpu().numpy()
+
+    def motion(target, speed, steps):
+        # Recompute the error from the measured pose after each simulator step.
+        for _ in range(steps):
+            action = np.zeros(7 if native else 4, dtype=np.float32)
+            action[:3] = np.clip((target - tcp()) / 0.055, -speed, speed)
+            action[-1] = -1
+            yield action
+
+    def execute(actions):
+        for count, action in enumerate(actions, 1):
+            last_reward = advance(action)
+            if terminal:
+                break
+        return dict(
+            success=success,
+            terminal=terminal,
+            reward=reward,
+            tcp=tcp().tolist(),
+            count=count,
+            elapsed=int(env.elapsed_steps.item()),
+            last_reward=last_reward,
+        )
 
     try:
         for cmd in requests(sys.stdin.buffer) if binary else map(json.loads, sys.stdin):
@@ -240,19 +264,7 @@ def main():
                 actions = np.array(cmd["actions"], dtype=np.float32)
                 if not native or terminal or actions.shape != (10, 7) or not np.isfinite(actions).all():
                     raise ValueError("Invalid native action or episode state")
-                for i, action in enumerate(actions):
-                    last_reward = advance(action)
-                    if terminal:
-                        break
-                result = dict(
-                    success=success,
-                    terminal=terminal,
-                    reward=reward,
-                    tcp=tcp().tolist(),
-                    count=i + 1,
-                    elapsed=int(env.elapsed_steps.item()),
-                    last_reward=last_reward,
-                )
+                result = execute(actions)
             elif op == "execute":
                 if terminal:
                     raise ValueError("No action allowed after termination")
@@ -265,22 +277,7 @@ def main():
                     or not 1 <= cmd["steps"] <= 40
                 ):
                     raise ValueError("Invalid motion")
-                for i in range(cmd["steps"]):
-                    action = np.r_[np.clip((target - tcp()) / 0.055, -speed, speed), -1].astype(np.float32)
-                    if native:
-                        action = np.r_[action[:3], np.zeros(3), action[3]].astype(np.float32)
-                    last_reward = advance(action)
-                    if terminal:
-                        break
-                result = dict(
-                    success=success,
-                    terminal=terminal,
-                    reward=reward,
-                    tcp=tcp().tolist(),
-                    count=i + 1,
-                    elapsed=int(env.elapsed_steps.item()),
-                    last_reward=last_reward,
-                )
+                result = execute(motion(target, speed, cmd["steps"]))
             else:
                 raise ValueError("Unknown request")
             payload = (

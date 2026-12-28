@@ -15,6 +15,8 @@ import inspect
 import math
 import time
 
+from .metrics import p95, percentiles
+
 
 class BackpressureError(RuntimeError):
     pass
@@ -311,9 +313,7 @@ class PhysicalAwareScheduler:
             "completed": len(self.events),
             "pending": self.pending,
             "resource_time_s": {k: sum(v) for k, v in kinds.items()},
-            "p95_service_s": {
-                k: sorted(v)[max(0, math.ceil(0.95 * len(v)) - 1)] if v else 0.0 for k, v in kinds.items()
-            },
+            "p95_service_s": {k: p95(v) for k, v in kinds.items()},
         }
 
     def profile(self, session_id=None, state_key=None):
@@ -325,20 +325,8 @@ class PhysicalAwareScheduler:
             and (state_key is None or e.state_key == state_key)
         ]
 
-        def percentile(values, q):
-            values = sorted(values)
-            if not values:
-                return 0.0
-            return values[min(len(values) - 1, max(0, math.ceil(q * len(values)) - 1))]
-
-        waits = [e.queued_s for e in rows]
-        services = [e.service_s for e in rows]
-        return {
-            "n": len(rows),
-            "wait_p50": percentile(waits, 0.5),
-            "wait_p95": percentile(waits, 0.95),
-            "wait_p99": percentile(waits, 0.99),
-            "service_p50": percentile(services, 0.5),
-            "service_p95": percentile(services, 0.95),
-            "service_p99": percentile(services, 0.99),
-        }
+        result = {"n": len(rows)}
+        for name, values in (("wait", (e.queued_s for e in rows)), ("service", (e.service_s for e in rows))):
+            for p, value in percentiles(values, digits=None).items():
+                result[f"{name}_{p}"] = value if value is not None else 0.0
+        return result

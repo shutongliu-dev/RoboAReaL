@@ -7,11 +7,6 @@ from contextlib import contextmanager
 from datetime import datetime
 from statistics import mean
 
-from .backends.child_guard import guarded_command
-from .backends.journal import RunJournal, read_json
-from .backends.publication import active_binding
-from .backends.run_report import artifact_bytes
-
 
 def simulator_transport(rpc, bundled=None):
     """Wire counters for one process, independent of the committed training journal."""
@@ -29,6 +24,8 @@ def simulator_transport(rpc, bundled=None):
 @contextmanager
 def device_samples(path, devices):
     """Sample the explicitly allocated devices only for this experiment."""
+    from .backends.child_guard import guarded_command
+
     indices = sorted(set(devices))
     if not indices or any(type(i) is not int or i < 0 for i in indices):
         raise ValueError("Require nonnegative GPU indices to profile")
@@ -89,11 +86,18 @@ def truncated_outcomes(success_flags):
     return counts
 
 
-def percentiles(values):
+def percentiles(values, *, points=(50, 95, 99), digits=5):
+    """Nearest-rank percentiles. Use digits=None to keep the original precision."""
     data = sorted(values)
-    return {
-        f"p{p}": round(data[math.ceil(len(data) * p / 100) - 1], 5) if data else None for p in (50, 95, 99)
-    }
+    result = {}
+    for p in points:
+        value = data[math.ceil(len(data) * p / 100) - 1] if data else None
+        result[f"p{p}"] = round(value, digits) if value is not None and digits is not None else value
+    return result
+
+
+def p95(values):
+    return percentiles(values, points=(95,), digits=None)["p95"]
 
 
 def stage_timings(row):
@@ -138,6 +142,8 @@ def _count_transition(totals, transition):
 
 def _session_metrics(root):
     """Unlike the journal, this profile covers only the last closed process."""
+    from .backends.journal import read_json
+
     resources = root / "resource-profile.json"
     if not resources.is_file():
         return {}
@@ -158,6 +164,10 @@ def evidence(root):
     Rates use first admission through the last observed decision or publication.
     GPU readings are whole-device values and must be summarized in the host timezone.
     """
+    from .backends.journal import RunJournal, read_json
+    from .backends.publication import active_binding
+    from .backends.run_report import artifact_bytes
+
     journal = RunJournal(root)
     config = read_json(root / "run.json")
     current = active_binding(journal.registry)

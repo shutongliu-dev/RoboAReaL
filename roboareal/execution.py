@@ -7,6 +7,8 @@ import json
 import math
 import time
 
+from .metrics import p95
+
 
 class ExecutionDAG:
     """One per event loop. Nodes can be added as soon as a tool decision becomes known."""
@@ -128,7 +130,7 @@ def profile(events, seconds, capacity):
                 calls=len(group),
                 service_s=sum(e["service_s"] for e in group),
                 wait_s=sum(e["wait_s"] for e in group),
-                p95_s=sorted(e["service_s"] for e in group)[math.ceil(0.95 * len(group)) - 1],
+                p95_s=p95(e["service_s"] for e in group),
             )
             for kind, group in kinds.items()
         },

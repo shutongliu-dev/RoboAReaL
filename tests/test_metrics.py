@@ -203,6 +203,8 @@ class EvidenceTests(unittest.TestCase):
     def test_percentile_and_partial_device_logs(self):
         self.assertEqual(percentiles(range(1, 101)), {"p50": 50, "p95": 95, "p99": 99})
         self.assertIsNone(percentiles(())["p50"])
+        self.assertEqual(percentiles([0.12345678], digits=None, points=(95,)), {"p95": 0.12345678})
+        self.assertEqual(percentiles(iter([0.12345678]), digits=6, points=(95,)), {"p95": 0.123457})
         file = self.root / "gpu"
         file.write_text("2026/12/15 00:00:00.100, 1, 40, 90\ntruncated, 1, 2, 3\n")
         self.assertEqual(utilization(file, 0, 2e9)["1"]["mean_percent"], 40)

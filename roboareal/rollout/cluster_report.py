@@ -8,7 +8,6 @@ event ledgers that the learner and controller write.
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Collection
@@ -322,7 +321,6 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
 
 def _outcomes(samples: list[_Sample]) -> dict:
     """Rewards, simulator success and nearest-rank duration percentiles."""
-    seconds = sorted(_durations(samples))
     tailed = [s for s in samples if s.span and s.tail_ns is not None]
     tail = sum(s.tail_ns for s in tailed) / 1e9
     graded = [s.success for s in samples if s.success is not None]
@@ -357,10 +355,7 @@ def _outcomes(samples: list[_Sample]) -> dict:
         "truncated": sum(s.truncated for s in samples),
         "truncated_outcomes": truncated_outcomes(s.success for s in samples if s.truncated),
         **_program_activity(samples),
-        "duration_s": {
-            f"p{p}": round(seconds[math.ceil(len(seconds) * p / 100) - 1], 6) if seconds else None
-            for p in (50, 95)
-        },
+        "duration_s": percentiles(_durations(samples), points=(50, 95), digits=6),
     }
 
 

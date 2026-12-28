@@ -5,7 +5,6 @@ import asyncio
 from contextlib import ExitStack
 from copy import copy
 import json
-import math
 from pathlib import Path
 import subprocess
 import time
@@ -13,12 +12,9 @@ import time
 from roboareal.backends.publication import store_json, adapter_digest
 from roboareal.inference.launch import serve_policy
 from roboareal.inference.router import ReplicaPool
+from roboareal.metrics import p95, percentiles
 from .learning import VisionPolicy
 from .runtime import Arena
-
-
-def quantile(data, q):
-    return sorted(data)[math.ceil(len(data) * q) - 1]
 
 
 async def experiment(args, binding, ports, traces):
@@ -77,10 +73,8 @@ async def experiment(args, binding, ports, traces):
                 end_ns=time.time_ns(),
                 episodes_s=count / wall,
                 requests_s=len(vlm) / wall,
-                p50=quantile(times, 0.5),
-                p95=quantile(times, 0.95),
-                p99=quantile(times, 0.99),
-                vlm_p95=quantile(vlm, 0.95),
+                **percentiles(times, digits=None),
+                vlm_p95=p95(vlm),
                 routing=pool.services,
                 successes=sum(r["task_success"] for r in rows),
                 outcomes=[(r["case"], r["task_success"], r["actions"]) for r in rows],

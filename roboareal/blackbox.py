@@ -1,9 +1,4 @@
-"""Launch an arbitrary external agent process without importing its code.
-
-The launcher injects only service addresses, a session id and an optional task
-payload. Prompting, context management, planning, tools, reward logic and the
-process lifetime stay with the external agent.
-"""
+"""Launch external agents with a session ID, service endpoints and an optional task."""
 
 from __future__ import annotations
 

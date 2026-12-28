@@ -1,9 +1,4 @@
-"""Agent-agnostic session ownership for agents, environments and tools.
-
-Sessions record who owns which resources, the admitted policy revision, an
-optional physical-state handle and the capability contract. They deliberately
-do not contain prompt, planning or tool semantics.
-"""
+"""Track session ownership, policy revisions and resource leases."""
 
 from __future__ import annotations
 

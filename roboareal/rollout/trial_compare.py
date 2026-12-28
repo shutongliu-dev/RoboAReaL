@@ -1,8 +1,6 @@
-"""Compare two native trials offline, and withhold ratios their records cannot support.
+"""Compare native trials of the same experiment.
 
-Trials of different experiments are refused. Everything else is reported per
-trial, and ``withheld`` lists why a ratio between them would be misleading.
-"""
+The withheld field explains which ratios lack supporting data."""
 
 from __future__ import annotations
 

@@ -1,10 +1,4 @@
-"""Thin external launcher for Uni-Robot-Agent's own CodexAgent + toolkit runtime.
-
-This file is a RoboAReaL example adapter only: prompt, planning, tool selection
-and loop stay in Uni-Robot-Agent. The launcher forwards the gateway's tool
-descriptors into a URA Toolkit and lets URA's ProviderGateway talk to the
-given OpenAI-compatible endpoint via its Omnirouter Chat adapter.
-"""
+"""Expose the episode's tools to Uni-Robot-Agent and route model calls through its ProviderGateway."""
 
 from __future__ import annotations
 
@@ -122,8 +116,7 @@ def main():
             success=False, error="Tool unavailable. Use only the robot tools listed for this task."
         )
 
-    # Only the SDK sees this handler. Never let an undeclared call fall through
-    # to an SDK built-in, or mistake a policy error for a transport failure.
+    # Route undeclared calls here before the SDK can dispatch a built-in tool.
     toolkit.register_tools(
         [
             *definitions,
@@ -217,8 +210,7 @@ def main():
             except Exception:
                 pass
     if args.max_new_tokens is not None:
-        # The native proxy exports every generated call. A client retry must
-        # never train a response that the agent did not receive.
+        # The proxy exports retries too. Train only on responses the agent received.
         exchanges = gateway.trace_records
         if not exchanges or any(
             not row.get("complete")

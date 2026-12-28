@@ -1,10 +1,4 @@
-"""Agent-agnostic resource proxy: environments, tools, sessions, rewards, traces.
-
-The proxy exposes homogeneous operations (reset/observe/step/snapshot, tool call,
-reward callback, trajectory query) while adapters hide simulator, MCP, HTTP or
-local-callable implementation details. The scheduler uses only descriptors,
-requirements and session/state handles; it never inspects tool semantics.
-"""
+"""Manage simulator sessions, tool calls, rewards and traces for external agents."""
 
 from __future__ import annotations
 
@@ -383,7 +377,7 @@ class ToolProxy:
             result = tool.handler(args, context={"session_id": session_id, "metadata": metadata or {}})
             ok = True
             error = None
-        except Exception as exc:  # preserve tool failures in the trace, then re-raise
+        except Exception as exc:
             ok, error = False, f"{type(exc).__name__}: {exc}"
             raise
         finally:
@@ -455,14 +449,13 @@ class ResourceGateway:
         return self._scheduler
 
     def attach_scheduler(self, capacity, *, max_queue=512, max_inflight=128):
-        """Optional background scheduler for tool calls; keeps resource semantics uniform."""
+        """Schedule tool calls on a background event loop."""
         if self._scheduler is not None:
             raise ResourceError("Scheduler already attached")
         import asyncio
 
         from .scheduling import PhysicalAwareScheduler
 
-        # Reject a bad resource configuration on the caller thread.
         scheduler = PhysicalAwareScheduler(capacity, max_queue=max_queue, max_inflight=max_inflight)
         ready = threading.Event()
         failures = []

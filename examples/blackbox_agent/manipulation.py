@@ -1,4 +1,4 @@
-"""Two independent agent runtimes driving a real, shared ManiSkill tool contract."""
+"""Run Qwen Code or Uni-Robot-Agent on ManiSkill cube tasks."""
 
 from pathlib import Path
 from threading import Lock
@@ -164,6 +164,5 @@ class Cube:
             terminal=bool(obs["terminated"]),
             physics_steps=obs["step"] - episode.metrics["initial_steps"],
         )
-        # Score only the simulator, never the agent's own completion claim.
         dense = obs.get("last_reward", 0.0) if episode.metrics["motions"] else 0.0
         return float(obs["success"]) + 0.05 * round(dense, 2) - 0.02 * episode.metrics["invalid"]

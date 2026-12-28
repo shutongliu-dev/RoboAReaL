@@ -1,9 +1,7 @@
-"""Control plane for one rollout controller and cooperating AReaL FSDP ranks.
+"""Coordinate AReaL FSDP ranks through a separate control group.
 
-All ranks drive the same upstream PPOTrainer. Only the controller admits work
-and publishes weights. The control group exchanges decisions and small receipts.
-The model, gradients and optimizer use AReaL's own collectives.
-"""
+Only the controller admits work and publishes weights. AReaL handles model
+and optimizer communication on the training process group."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass

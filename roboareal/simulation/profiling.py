@@ -1,9 +1,6 @@
-"""Optional simulator work accounting, separate from policy-visible observations.
+"""Summarize simulator timings per RPC using bounded histograms.
 
-Durations can nest (e.g. MuJoCo's collision timer inside the step). They are
-never added together to estimate wall time. Per-RPC samples are summarized
-online in a bounded histogram. State, controls and pixels are never logged.
-"""
+Timers can overlap, so their sum can exceed wall time."""
 
 import math
 from collections import Counter, defaultdict

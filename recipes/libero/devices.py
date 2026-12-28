@@ -1,8 +1,4 @@
-"""Identify and reserve explicitly selected GPUs without opening CUDA.
-
-Everything here reads ``nvidia-smi`` or takes an advisory lock. Nothing waits for
-a device, and no process is ever signalled.
-"""
+"""Use nvidia-smi and advisory locks to reserve GPUs without initializing CUDA."""
 
 import os
 import subprocess

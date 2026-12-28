@@ -1,10 +1,4 @@
-"""Heterogeneous, physical-aware scheduling for agent-observed resource requests.
-
-The scheduler knows no tool semantics: requests declare generic resource demand,
-optional session/state locality, dependencies, urgency and a deadline. It
-supports dynamic DAG insertion, state-affinity placement, straggler-aware slot
-choice, backpressure and a small dynamic batcher for homogeneous calls.
-"""
+"""Schedule resource requests by capacity, dependencies, deadline and state locality."""
 
 from __future__ import annotations
 

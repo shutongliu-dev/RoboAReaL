@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""A truly minimal external agent: stdlib only, no RoboAReaL imports.
-
-It receives ROBOAREAL_GATEWAY_URL / ROBOAREAL_SESSION_ID and uses the gateway
-HTTP API (or MCP) to observe, move and finish. Real agents replace this tiny
-policy with their own prompts, model calls, planning and tool semantics.
-"""
+"""Reach a target through the HTTP gateway using only the Python standard library."""
 
 import json
 import math

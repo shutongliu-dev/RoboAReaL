@@ -1,4 +1,4 @@
-"""Robot boundary for AReaL's native inline AgentWorkflow (no trainer imports)."""
+"""Run robot episodes inside AReaL's inline AgentWorkflow."""
 
 import asyncio
 import atexit

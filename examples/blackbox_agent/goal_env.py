@@ -1,8 +1,4 @@
-"""A tiny deterministic 2-D goal-reaching resource used only for transport tests.
-
-It lets an external agent loop be tested over HTTP/MCP without needing a GPU
-simulator; it is not a robot simulator and is not used by core runtime code.
-"""
+"""A deterministic 2-D reaching task for the CPU example and gateway tests."""
 
 import math
 import random

@@ -307,7 +307,7 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
                 archive_policy(self.trial, path, **read_adapter_record(path, int(match[1])))
 
     def _prepare_mb_list(self, input_, **kwargs):
-        # Never concatenate independent Qwen3.5 recurrent contexts.
+        # One sequence per microbatch isolates Qwen3.5 recurrent state.
         spec = self.config.mb_spec
         old = spec.n_mbs
         try:

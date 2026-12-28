@@ -349,7 +349,7 @@ class StateStore:
         ack = await worker.exchange(dict(op="restore", state=None if cached else frame, key=key))
         if ack["key"] != key or ack["contract"] != frame["contract"] or not ack["verified"]:
             raise ValueError("Worker did not restore the requested checkpoint")
-        # Sampling randomness is private to a branch. Never change simulator RNG on fork.
+        # Forks vary the policy seed while preserving the simulator RNG.
         if branch_seed is not None:
             frame["rng"]["policy_seed"] = branch_seed
         return frame, ack

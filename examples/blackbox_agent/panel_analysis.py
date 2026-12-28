@@ -1,8 +1,4 @@
-"""Pair saved external manipulator evaluations by physical case and agent.
-
-Export counts and action sequences without model messages, image data, session
-identifiers, or host-specific paths. This is an analysis step, never a group filter.
-"""
+"""Compare actions across agents and checkpoints on matched tasks and seeds."""
 
 import argparse
 from collections import Counter

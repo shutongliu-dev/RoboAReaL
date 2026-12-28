@@ -40,14 +40,13 @@ def role_path(root: Path, role: str, launch: str) -> Path:
 
 
 class Ledger:
-    """One process's events. Appends are whole lines and never rewrite history."""
+    """Append one JSON line per process event."""
 
     def __init__(self, path: Path, role: str, *, durable: bool, **header):
         self.path, self.durable = Path(path), durable
         self._lock, self._next, self._torn = Lock(), 0, False
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        # O_EXCL: a restarted process opens its own file instead of extending one
-        # whose tail may be torn or still in use.
+        # After a restart the old file may still be open or end in a partial line.
         self._fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND, 0o600)
         try:
             self.append("open", schema=SCHEMA, role=role, **header)

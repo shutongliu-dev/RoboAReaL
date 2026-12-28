@@ -1,10 +1,6 @@
-"""Weight synchronization policies shared by training drivers.
+"""Publish LoRA adapters through vLLM or stream full weights in place over NCCL/XCCL.
 
-The policy registry is representation-agnostic. A LoRA run publishes an adapter
-through vLLM runtime loading; a full-parameter run streams the complete model
-over NCCL/XCCL and swaps it in place. Durable checkpoints are separate from both
-paths.
-"""
+Both paths publish live weights independently of durable checkpoints."""
 
 from __future__ import annotations
 

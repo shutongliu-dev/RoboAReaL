@@ -1,4 +1,4 @@
-"""Multi-task, GPU-physics implementation of the generic state and execution contracts."""
+"""Run ManiSkill tasks and manage snapshots across simulator workers."""
 
 import asyncio
 from contextlib import AsyncExitStack

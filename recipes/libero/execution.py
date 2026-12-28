@@ -306,8 +306,8 @@ class Executor:
 
     def end(self, action, complete):
         self.env.cur_time += self.env.control_timestep
-        # Stock LIBERO computes reward BEFORE its object-state hooks, then
-        # checks success AFTER them. Never substitute bool(reward) for success.
+        # LIBERO runs object-state hooks between reward and success checks,
+        # so the two results can differ.
         score, _, _ = self.env._post_action(action)
         return complete(score, bool(self.wrapper.check_success()))
 

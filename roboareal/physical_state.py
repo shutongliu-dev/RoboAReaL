@@ -1,4 +1,4 @@
-"""Physical-state bundles and capability-aware checkpoint virtualization."""
+"""Save, fork and migrate simulator snapshots."""
 
 from __future__ import annotations
 

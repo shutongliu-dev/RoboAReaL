@@ -1,11 +1,7 @@
-"""Run the matched native LIBERO study on one host, from smoke test to paired report.
+"""Run a paired native LIBERO study on one host.
 
-The default is a preflight. Use ``--status`` for a read-only snapshot of an
-existing study without any GPU probes. With ``--run``, every remaining
-stage runs in the foreground as an ordinary ``roboareal`` command. Repeat the
-same command after an interruption. Progress is always derived from the receipts,
-ledgers and panels which those commands write, never from a separate state file.
-"""
+The default is a preflight. Use --status to inspect progress without probing GPUs.
+Repeat --run to resume from the receipts, ledgers and evaluation panels."""
 
 import argparse
 import hashlib
@@ -217,7 +213,7 @@ def _gate(path, kind, plan, trial, training):
 
 
 def inspect_trial(path, kind, plan):
-    """Classify one training attempt from its own records. Never writes."""
+    """Classify one training attempt from its records."""
     stage, expected = STAGES[kind], plan["stages"][kind]
     if _running(path):
         return Status("running")
@@ -309,7 +305,7 @@ def settle_evaluation(panel, trial, kind, plan):
 
 
 def _counts(root, trial, kind, action):
-    """Count published updates and validated cases, never pending work."""
+    """Count published updates and validated cases."""
     stage = STAGES[kind]
     if action == "train":
         training = summarize_trial(load_trial(trial)) or {}
@@ -356,7 +352,7 @@ def progress(root, plan, *, details=False):
 
 
 def status_snapshot(root):
-    """Report observations only. Never finalize recoverable panels or publish a comparison."""
+    """Inspect progress without finalizing panels or publishing results."""
     plan = load_study(root)
     rows = progress(root, plan, details=True)
     return dict(
@@ -634,7 +630,7 @@ class Study:
         return []
 
     def _resolve(self, kind):
-        """Let the native CLI resolve and fingerprint a trial that is never created."""
+        """Resolve the trial fingerprint with a dry run of the native CLI."""
         command = [*self.train_command(kind, "preview"), "--dry-run"]
         result = subprocess.run(command, env=self.environment([]), stdout=subprocess.PIPE, text=True)
         if result.returncode:
@@ -723,7 +719,7 @@ class Study:
             raise StudyError("Fix this host first:\n- " + "\n- ".join(blockers))
 
     def _ready(self, plan, indices, kinds=()):
-        """The last checks before a stage takes GPUs. Looks once and never waits for one."""
+        """Check GPU availability once before starting the stage."""
         if self.launched:
             time.sleep(SETTLE_S)
         self._verify(plan, devices.inspect(self.indices), kinds)

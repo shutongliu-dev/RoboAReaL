@@ -1,9 +1,4 @@
-"""Offline initialization for explicit parameterizations.
-
-LoRA adapters are initialized from the *actual* checkpoint tensor shapes,
-without assuming a model family. Full-parameter runs start from the model
-itself and only record its canonical weight identity.
-"""
+"""Initialize LoRA from checkpoint tensor shapes or fingerprint the full model."""
 
 from pathlib import Path
 import json

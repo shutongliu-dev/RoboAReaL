@@ -1,9 +1,4 @@
-"""Measure native AReaL FSDP updates against a fixed sequence of recorded RUA groups.
-
-This single-host driver supports both trainable parameterizations:
-LoRA adapters publish by disk path as before; full-parameter policies stream
-the complete model over NCCL/XCCL and commit a versioned binding in place.
-"""
+"""Benchmark AReaL FSDP updates and weight publication on recorded RUA groups."""
 
 import argparse
 import json

@@ -43,7 +43,7 @@ def archive_policy(root: Path, adapter: Path, revision: int, weight_sha256: str)
     if target.is_dir():
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
-    # Never hard link: a restarted export can truncate the transport file in place.
+    # Copy the export because a restart can truncate the original file in place.
     staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=target.parent))
     try:
         for name in FILES:

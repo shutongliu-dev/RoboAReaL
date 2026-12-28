@@ -1,9 +1,6 @@
-"""Read-only operational summary of native AReaL worker receipts.
+"""Summarize episodes sampled and scored by AReaL workers.
 
-A receipt proves that one episode was sampled and scored. It does not prove that
-AReaL accepted its group or used it in an update. Those facts come only from the
-event ledgers that the learner and controller write.
-"""
+Check the learner and controller ledgers for group acceptance and policy updates."""
 
 from __future__ import annotations
 

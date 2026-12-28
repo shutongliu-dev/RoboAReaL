@@ -51,10 +51,8 @@ _failure_lock = Lock()
 
 
 def _worker_admission(engine):
-    # The v1 controller already limits all admissions. Its worker has a second
-    # counter that never sees late rejections in RobotController.prepare_batch.
-    # Use AReaL's own no-lag-limit convention on that local counter only. The
-    # concurrency limit, global budget and per-episode lag checks stay intact.
+    # The v1 worker misses late rejections in RobotController.prepare_batch.
+    # Disable its local lag limit and let the controller enforce staleness.
     manager = engine.workflow_executor.staleness_manager
     with manager.lock:
         manager.max_staleness = int(1e12)

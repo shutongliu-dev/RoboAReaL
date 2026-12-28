@@ -1,9 +1,4 @@
-"""Synchronous EnvironmentProxy adapter for the existing ManiSkill worker.
-
-It reuses recipes.rua.worker's snapshot/restore/execute protocol and owns one
-isolated subprocess per session. It is a simulator adapter, not an agent: no
-prompts, policies or task-specific reward logic live here.
-"""
+"""Run one ManiSkill worker subprocess per EnvironmentProxy session."""
 
 from pathlib import Path
 import math

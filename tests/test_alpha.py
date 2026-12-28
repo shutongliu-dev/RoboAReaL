@@ -77,13 +77,3 @@ class PreviewTests(unittest.TestCase):
         pins = {line.split()[0] for line in lines if line and line[0].isalpha()}
         self.assertTrue(set(config["build-system"]["requires"]) <= pins)
         self.assertEqual({p.split("==")[0] for p in pins}, {"setuptools", "wheel", "PyYAML", "msgpack"})
-
-    def test_gpu_constraints_match_preflight_record(self):
-        record = json.loads((ROOT / "docs/evidence/native/native-eight-groups.json").read_bytes())
-        for stage, role in (("train", "training"), ("eval", "evaluation")):
-            with self.subTest(stage=stage):
-                path = ROOT / f"recipes/libero/constraints-{stage}-cu129.txt"
-                entries = {s for s in path.read_text().splitlines() if s and not s.startswith("#")}
-                packages = record["training"]["packages"][role]
-                self.assertEqual(entries, {f"{k.replace('_', '-')}=={v}" for k, v in packages.items()
-                                           if k not in {"areal", "python"}})

@@ -205,7 +205,7 @@ def main(argv=None):
         except ModuleNotFoundError as error:
             if error.name != "areal":
                 raise
-            parser.error("cluster requires AReaL 2.1.1. See docs/training/native-areal-cluster.md")
+            parser.error("cluster requires AReaL 2.1.1. See docs/training.md")
     if cli.command == "evaluate":
         from .rollout.evaluate import evaluate
         evaluate(cli)

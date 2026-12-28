@@ -2,7 +2,10 @@
 
 import shlex
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -12,13 +15,26 @@ from recipes.libero.assets import physics_xml
 from recipes.libero.dynamics_bench import probe_data, run_case
 from recipes.libero.env_adapter import worker_target
 from recipes.libero.execution import Execution
-from recipes.libero.execution_study import job_templates, summarize
+from recipes.libero.execution_study import job_templates, main, summarize
 from roboareal.backends.worker import worker_command
 from roboareal.rollout.external import validate_cache_options
 from roboareal.transitions import TransitionOptions
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_only_replay_requires_a_source(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "study"
+            argv = ["study", str(output), "--arms", "reference"]
+            with patch("sys.argv", [*argv, "--data", tmp, "--gpus", "0"]), redirect_stderr(StringIO()) as err:
+                with self.assertRaises(SystemExit):
+                    main()
+                self.assertIn("Replay needs --source", err.getvalue())
+                self.assertFalse(output.exists())
+            with patch("sys.argv", [*argv, "--plans-only"]):
+                main()
+            self.assertTrue((output / "jobs/reference.json").is_file())
+
     def test_remote_paths_use_the_existing_ssh_worker_protocol(self):
         for host, root in (
             ("gpu", None),

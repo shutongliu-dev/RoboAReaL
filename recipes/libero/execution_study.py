@@ -16,7 +16,6 @@ from .execution import Execution
 from .execution_bench import run
 
 ROOT = Path(__file__).resolve().parents[2]
-CHOICES = ROOT / "configs/libero-replay-choices.json"
 COMBINED = ("combined", "scheduled", "bundled", "projected", "actuation", "fused", "integrated")
 ARMS = ("reference", "whole", "physics", "views", "reuse", "python", *COMBINED)
 
@@ -139,7 +138,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New run directory")
     parser.add_argument("--data", type=Path, help="LIBERO dataset root")
-    parser.add_argument("--source", type=Path, default=CHOICES)
+    parser.add_argument("--source", type=Path, help="LIBERO training run or exported choices.json")
     parser.add_argument("--python", default=worker_python(), help="Worker interpreter or launcher")
     parser.add_argument("--host", help="Existing noninteractive SSH alias for all simulator workers")
     parser.add_argument("--worker-root", help="Absolute path of the checkout on the worker")
@@ -166,9 +165,9 @@ def main():
     ):
         parser.error("Use positive counts and distinct arms")
     if not args.plans_only and (
-        not args.gpus or min(args.gpus) < 0 or not args.data or args.arms[0] != "reference"
+        not args.source or not args.data or not args.gpus or min(args.gpus) < 0 or args.arms[0] != "reference"
     ):
-        parser.error("Replay needs --data, --gpus and reference first")
+        parser.error("Replay needs --source, --data, --gpus and reference first")
     jobs = job_templates(args.profile, engine_timers=args.engine_timers, training_seed=args.training_seed)
     if args.host or args.worker_root:
         target = worker_target(args.python, host=args.host, root=args.worker_root)

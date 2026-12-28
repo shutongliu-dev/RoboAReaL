@@ -15,7 +15,7 @@ dependencies = []
 
 [project.urls]
 Repository = "https://github.com/shutongliu-dev/RoboAReaL"
-Documentation = "https://github.com/shutongliu-dev/RoboAReaL/tree/main/docs"
+Documentation = "https://github.com/shutongliu-dev/RoboAReaL/blob/main/docs/quickstart.md"
 Changelog = "https://github.com/shutongliu-dev/RoboAReaL/blob/main/CHANGELOG.md"
 Issues = "https://github.com/shutongliu-dev/RoboAReaL/issues"
 

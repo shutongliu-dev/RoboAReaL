@@ -29,8 +29,6 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Dependency-free tests
         run: python -S -m unittest discover -s tests
-      - name: Verify LIBERO replay data and default inputs
-        run: python -IS docs/evidence/replay/verify.py
       - name: Lint and package
         run: |
           python -m pip install build ruff

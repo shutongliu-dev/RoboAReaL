@@ -21,11 +21,11 @@ The agent observes a target, moves towards it and calls `finish_task`. The host 
   Toolkit. URA keeps its original agent loop. Set `URA_PYTHON` to its Python
   executable and `URA_ROOT` to its source checkout if needed.
 
-For a model-backed run, replace `minimal` with `qwen-code` or `ura` and pass `--policy-url` and `--model-name` for your OpenAI-compatible endpoint. To train the model, follow the [ManiSkill walkthrough](../../docs/guides/quickstart.md#run-a-real-training-job).
+For a model-backed run, replace `minimal` with `qwen-code` or `ura` and pass `--policy-url` and `--model-name` for your OpenAI-compatible endpoint. To train the model, follow the [ManiSkill walkthrough](../../docs/training.md#local-training).
 
 ## Use ManiSkill
 
-With the [simulator environment](../../docs/guides/standalone.md#runtime-environments) available, replace the 2-D target with the [ManiSkill worker](../../recipes/rua/env_adapter.py). Choose an assigned rendering GPU.
+With the [simulator environment](../../docs/training.md#runtime-environments) available, replace the 2-D target with the [ManiSkill worker](../../recipes/rua/env_adapter.py). Choose an assigned rendering GPU.
 
 ```bash
 python -m examples.blackbox_agent.run_qwen_code_mcp --env maniskill --agent minimal \
@@ -44,5 +44,5 @@ python -m examples.blackbox_agent.run_qwen_code_mcp --env maniskill --agent mini
 | `ROBOAREAL_AGENT_CONTEXT` | JSON context file with task, endpoints and negotiated capabilities |
 | `ROBOAREAL_CAPABILITIES` | Optional inline JSON/path declaring Level 1/2 features |
 
-See [integration-guide.md](../../docs/guides/integration-guide.md) for the host-side
-wiring and [developer-guide.md](../../docs/guides/developer-guide.md) for adapter rules.
+See [agent integration](../../docs/integration.md) for the host-side
+wiring and [development](../../docs/development.md) for adapter rules.

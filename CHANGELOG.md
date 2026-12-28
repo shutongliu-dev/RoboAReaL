@@ -4,7 +4,7 @@
 
 - Run the CLI directly from a checkout with `python -m roboareal` and check its version with `--version`.
 - Try an external agent over local HTTP with the [standard-library example](examples/blackbox_agent/README.md).
-- Reproduce the pooled LIBERO replay rates using the [offline checks](docs/README.md#benchmarks).
+- [LIBERO replay](docs/simulation.md#libero-replay) now requires a training run or exported choices via `--source`. Plan previews still work without data.
 
 ## v0.1.0-alpha.1
 

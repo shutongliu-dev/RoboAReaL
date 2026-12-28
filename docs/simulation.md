@@ -1,0 +1,118 @@
+# Simulation and replay
+
+## ManiSkill
+
+On Linux, point `MANISKILL_PYTHON` at a [ManiSkill environment](training.md#runtime-environments). This CPU example uses a scripted policy and checks restored outcomes against replay.
+
+```bash
+export MANISKILL_PYTHON=/path/to/maniskill/bin/python
+python -m recipes.rua.benchmark --cpu-workers 2 \
+  --maniskill-python "$MANISKILL_PYTHON" --warmup --seeds 2 --branches 4 \
+  --output runs/cpu-demo
+python -m recipes.rua.report runs/cpu-demo
+```
+
+Use a fresh output directory. Check `summary.json` for timings and `certification.json` for outcome checks.
+
+## Try branching in Python
+
+Save two agent histories over the same physical state. Pinning one branch keeps its parent alive when the other branch is collected.
+
+```python
+from tempfile import TemporaryDirectory
+from roboareal.states import StateStore
+
+with TemporaryDirectory() as root:
+    states = StateStore(root, dedup=True)
+    scene = dict(contract="demo-v1", physical={"qpos": [0.2]}, tools={}, rng={})
+    start = states.save(**scene, node="ready", context=[])
+    left = states.save(**scene, node="plan", context=["left"], parent=start)
+    right = states.save(**scene, node="plan", context=["right"], parent=start)
+    with states.pin(left):
+        states.collect(retain=[])
+        assert states.load(left)["parent"] == start
+        assert not states.path(right).exists()
+```
+
+Collect only when writers are idle. For a real branch, capture controller state, tools, randomness and agent context at the same decision boundary.
+
+## Workers
+
+Merge this example into an [agent job](integration.md). Give each simulator a compatible Python environment and reserve its standby device before enabling failover.
+
+```yaml
+render_gpus: [2, 3]
+options:
+  workers_per_gpu: 1
+  simulator_recovery: {interval: 3, max_restarts: 1}
+agent:
+  command: [python, -m, lab.agent]
+  tasks: [{seed: 7}, {seed: 8}]
+  environment: lab.simulator:environment
+  setup: lab.tools:setup
+  reward: lab.scoring:grade
+  workers:
+    - python: /opt/sim/bin/python
+      root: /srv/lab
+      transport: msgpack
+      standby: {gpu: 4}
+    - python: /opt/sim/bin/python
+      root: /srv/lab
+      transport: msgpack
+      standby: {gpu: 5}
+```
+
+## Recovery
+
+If a reply is lost after a motion, the worker retires. A fresh worker restores a snapshot and checks replies while replaying accepted actions. It executes the uncertain action only after the checks pass. The agent and policy stay in their original session.
+
+A managed environment must declare level 2, the `snapshot`, `restore`, `migrate`, `controller_state`, `rng` and `pending_ops` features and `metadata.isolated_replay=true`. Only use this flag for a disposable simulator whose state and observations can be reproduced exactly, with no effects outside its process. The LIBERO adapter implements this contract. Never set this flag on hardware or on a service that can move hardware.
+
+## LIBERO replay
+
+To collect a workload, run the [local bowl transfer recipe](benchmarks.md#held-out-success) after setting up the worker. To preview the plans without installing LIBERO, skip to [Build and compare](#build-and-compare).
+
+### Prepare a new simulator interpreter
+
+Skip this step if a worker interpreter is already configured. On Linux x86-64 with Python 3.12, system EGL libraries, build tools and Python headers, use the pinned [simulator requirements](../recipes/libero/requirements-sim.txt). These commands run from the RoboAReaL checkout. Choose a fresh directory for `SIM` and point `LIBERO_DATA` at the dataset root.
+
+```bash
+export SIM="$PWD/runs/libero-runtime"
+export LIBERO_DATA=/path/to/datasets
+python3.12 -m venv "$SIM/venv"
+"$SIM/venv/bin/python" -m pip install -r recipes/libero/requirements-sim.txt
+git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git "$SIM/LIBERO"
+git -C "$SIM/LIBERO" checkout --detach 8f1084e3132a39270c3a13ebe37270a43ece2a01
+"$SIM/venv/bin/python" -m recipes.libero.prepare_worker "$SIM/LIBERO" "$SIM/runtime" --data "$LIBERO_DATA"
+export LIBERO_PYTHON="$SIM/runtime/libero-python"
+```
+
+The launcher sets the LIBERO import path, asset paths, CPU thread limits and cache locations only for its children. Keep the source tree at the same path. To use Mesa on a CPU-only machine, add `--software-egl` to the `prepare_worker` command and use device 0. For a remote worker that never reads a demonstration, omit `--data` there. The controller still needs access to the HDF5 files, h5py and MessagePack. Model training uses its own [training environment](training.md#runtime-environments).
+
+### Build and compare
+
+The ordinary native build needs a C++17 compiler, Python headers and pybind11. It links the MuJoCo library from this interpreter, without replacing the system library. Rebuild after updating the interpreter, wheel or native sources. Compilation is explicit and happens before any workers start.
+
+```bash
+# Set LIBERO_PYTHON and LIBERO_DATA first if using an existing environment.
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+"$LIBERO_PYTHON" -m pip install pybind11
+"$LIBERO_PYTHON" -m recipes.libero.native.build
+"$LIBERO_PYTHON" -m recipes.libero.native.check
+```
+
+Preview job definitions from a checkout without simulator dependencies or recorded decisions.
+
+```bash
+python -m recipes.libero.execution_study runs/plans --plans-only --arms reference fused integrated
+```
+
+For an actual replay, set `RUN` to your local LIBERO transfer training directory or exported `choices.json`. Use the same dataset and simulator assets. Choose a free rendering device and a fresh output path.
+
+```bash
+"$LIBERO_PYTHON" -m recipes.libero.execution_study runs/libero-check \
+  --source "$RUN" --data "$LIBERO_DATA" --gpus 0 --groups 2 --repeats 1 \
+  --arms reference fused integrated --layout recorded
+```
+
+Use `--layout singles` if your export lacks recorded program lengths. To test without compiling the extension, skip the build and native check and use `--arms reference python`. For [throughput measurements](benchmarks.md#libero-replay), remove the group limit and use `--repeats 2` to reverse the order on the second pass.

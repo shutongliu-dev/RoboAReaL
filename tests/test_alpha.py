@@ -53,7 +53,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual({p.split("==")[0] for p in pins}, {"setuptools", "wheel", "PyYAML", "msgpack"})
 
     def test_gpu_constraints_match_preflight_record(self):
-        record = json.loads((ROOT / "docs/evidence/2026-12-26/native-eight-groups.json").read_bytes())
+        record = json.loads((ROOT / "docs/evidence/native/native-eight-groups.json").read_bytes())
         for stage, role in (("train", "training"), ("eval", "evaluation")):
             with self.subTest(stage=stage):
                 path = ROOT / f"recipes/libero/constraints-{stage}-cu129.txt"

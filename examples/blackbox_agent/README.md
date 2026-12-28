@@ -1,7 +1,6 @@
 # Black-box agent examples
 
-For two real ManiSkill rollouts, token capture, training and hot publication,
-follow the [external agent training study](../../docs/external-training.md).
+To train on calls from these agents, follow the [ManiSkill example](../../docs/guides/quickstart.md#run-a-real-training-job).
 
 These examples treat the agent as an external process. RoboAReaL imports no
 agent code and defines no agent base class; it only supplies a model address, a
@@ -49,8 +48,7 @@ reward logic stay yours.
 The host-side adapter lives at
 [`recipes/rua/env_adapter.py`](../../recipes/rua/env_adapter.py). It reuses the
 existing ManiSkill worker's `reset/render/execute/snapshot/restore` operations.
-The tested flow (observe → step → snapshot → step → restore → exact TCP match)
-is documented in [architecture.md](../../docs/architecture.md) §9.
+To test restoration, take a snapshot, step the robot, then restore and compare the tool position with its value at the snapshot. See [state transfer](../../docs/simulation/physical-state.md).
 
 ## Transport contract
 
@@ -64,5 +62,5 @@ is documented in [architecture.md](../../docs/architecture.md) §9.
 | `ROBOAREAL_AGENT_CONTEXT` | JSON context file with task, endpoints and negotiated capabilities |
 | `ROBOAREAL_CAPABILITIES` | Optional inline JSON/path declaring Level 1/2 features |
 
-See [integration-guide.md](../../docs/integration-guide.md) for the host-side
-wiring and [developer-guide.md](../../docs/developer-guide.md) for adapter rules.
+See [integration-guide.md](../../docs/guides/integration-guide.md) for the host-side
+wiring and [developer-guide.md](../../docs/guides/developer-guide.md) for adapter rules.

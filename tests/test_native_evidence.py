@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "docs/evidence"
-SCRIPT = ROOT / "2026-12-26/verify.py"
-RESTART = ROOT / "2026-12-27/verify.py"
+SCRIPT = ROOT / "native/verify.py"
+RESTART = ROOT / "native/verify_restart.py"
 
 
 def load_checks(path):

@@ -16,7 +16,7 @@ from .execution import Execution
 from .execution_bench import run
 
 ROOT = Path(__file__).resolve().parents[2]
-CHOICES = ROOT / "docs/evidence/2026-12-15/bench/transition65/choices.json"
+CHOICES = ROOT / "configs/libero-replay-choices.json"
 COMBINED = ("combined", "scheduled", "bundled", "projected", "actuation", "fused", "integrated")
 ARMS = ("reference", "whole", "physics", "views", "reuse", "python", *COMBINED)
 

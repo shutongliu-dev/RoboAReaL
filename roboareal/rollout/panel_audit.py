@@ -111,11 +111,11 @@ def _load_cases(directory: Path, tasks: list, digest: str, sampling: dict | None
     rows, missing, invalid = {}, [], {}
     for i, task in enumerate(tasks):
         path = directory / f"case-{i:05}.json"
-        if not path.exists():
-            missing.append(i)
-            continue
         try:
             row = read_json(path)
+        except FileNotFoundError:
+            missing.append(i)
+            continue
         except _ERRORS:
             invalid[i] = "unreadable"
             continue
@@ -211,7 +211,8 @@ def _inspect_step(directory: Path, step: int, digest: str, panel: tuple, entry: 
     total = len(rows) + len(missing) + len(invalid)
     names = {f"case-{i:05}.json" for i in range(total)}
     extra = sum(p.name not in names for p in directory.glob("case-*.json"))
-    failed = [i for i in range(total) if (directory / f"attempt-failed-{i:05}.json").exists()]
+    failures = {p.name for p in directory.glob("attempt-failed-*.json")}
+    failed = [i for i in range(total) if f"attempt-failed-{i:05}.json" in failures]
     stats = None if missing or invalid or extra else _summarize(rows)
     expected = (
         None
@@ -220,7 +221,7 @@ def _inspect_step(directory: Path, step: int, digest: str, panel: tuple, entry: 
             stats,
             step=step,
             digest=digest,
-            recovered_cases=len(list(directory.glob("attempt-failed-*.json"))),
+            recovered_cases=len(failures),
         )
     )
     timed = [i for i in rows if "seconds" in rows[i]]

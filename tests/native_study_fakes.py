@@ -32,8 +32,12 @@ from roboareal.rollout.trial import _digest, check_trial, claim_trial, source_di
 
 from test_training_ledger import SimulatedTrial  # noqa: E402
 
-PROFILE = {1: ("fsdp:d1", "sglang:d1", 1), 2: ("fsdp:d1", "sglang:d1", 1),
-           4: ("fsdp:d1", "sglang:d3", 3), 6: ("fsdp:d2", "sglang:d4", 4)}
+PROFILE = {
+    1: ("fsdp:d1", "sglang:d1", 1),
+    2: ("fsdp:d1", "sglang:d1", 1),
+    4: ("fsdp:d1", "sglang:d3", 3),
+    6: ("fsdp:d2", "sglang:d4", 4),
+}
 
 
 def injected(command, name):
@@ -91,19 +95,45 @@ def cluster(argv):
     arm = json.loads((args.config.parent / options["train_dataset.path"]).read_text())["libero_arm"]
     gpus = int(args.config.stem[-4])
     actor, rollout, replicas = PROFILE[gpus]
-    deployment = dict(scheduler="local", nodes=1, gpus_per_node=gpus, allocated_gpus=gpus, actor=actor, rollout=rollout)
-    experiment = dict(learning=dict(seed=int(options["seed"]), total_train_steps=budget),
-                      model=Path(os.environ["MODEL"], "config.json").read_text())
-    record = dict(schema=1, experiment=experiment, experiment_sha256=_digest(experiment), treatment=dict(arm=arm),
-                  deployment=deployment, source_sha256=source_digest())
+    deployment = dict(
+        scheduler="local", nodes=1, gpus_per_node=gpus, allocated_gpus=gpus, actor=actor, rollout=rollout
+    )
+    experiment = dict(
+        learning=dict(seed=int(options["seed"]), total_train_steps=budget),
+        model=Path(os.environ["MODEL"], "config.json").read_text(),
+    )
+    record = dict(
+        schema=1,
+        experiment=experiment,
+        experiment_sha256=_digest(experiment),
+        treatment=dict(arm=arm),
+        deployment=deployment,
+        source_sha256=source_digest(),
+    )
     root = Path(os.environ["AREAL_ROOT"]) / "robot/robo_libero" / name
     out = sys.stdout if args.dry_run else open(os.devnull, "w")
     print("(AReaL) a log line before the plan", file=out)
-    optimizations = dict(arm=arm, frozen_inputs=options.get("actor.frozen_inputs") == "true",
-                         pack_prefix_calls=options.get("actor.pack_prefix_calls") == "true",
-                         prox_logp_method=options["actor.prox_logp_method"])
-    print(json.dumps(dict(deployment, rollout_gpus=replicas, samples_per_batch=24, optimizations=optimizations,
-                          trial=str(root), experiment_sha256=record["experiment_sha256"], preflight=[]), indent=2), file=out)
+    optimizations = dict(
+        arm=arm,
+        frozen_inputs=options.get("actor.frozen_inputs") == "true",
+        pack_prefix_calls=options.get("actor.pack_prefix_calls") == "true",
+        prox_logp_method=options["actor.prox_logp_method"],
+    )
+    print(
+        json.dumps(
+            dict(
+                deployment,
+                rollout_gpus=replicas,
+                samples_per_batch=24,
+                optimizations=optimizations,
+                trial=str(root),
+                experiment_sha256=record["experiment_sha256"],
+                preflight=[],
+            ),
+            indent=2,
+        ),
+        file=out,
+    )
     resume = options.get("recover.mode") == "on"
     check_trial(root, record, resume=resume)
     if args.dry_run:
@@ -129,7 +159,7 @@ def cluster(argv):
                 trial.archive(version + 1)
             episodes(root, trial, devices[-replicas:], action)
         except BaseException as error:
-            time.sleep(.6)  # Longer than subprocess.run would wait after Ctrl-C.
+            time.sleep(0.6)  # Longer than subprocess.run would wait after Ctrl-C.
             trial.finish("failed", error=type(error).__name__)
             raise
         trial.finish()
@@ -152,11 +182,19 @@ def episodes(root, trial, devices, action):
         agents = ("ura", "qwen-code") if action != "silent" else ("ura", "ura")
         for index, agent in enumerate(agents):
             for sample in range(3):
-                write(root / f"{worker + 1:032x}" / f"{index * 3 + sample + 1:032x}" / "episode.json", dict(
-                    task=dict(agent=agent), agent="ura-codex" if agent == "ura" else agent,
-                    reward=float(sample == 0), metrics=dict(success=sample == 0), slot=sample,
-                    render_gpu=int(gpu), policy=dict(revision=0, weight_sha256=trial.weights[0]),
-                    dispatch=dict(id=f"{worker * 2 + index + 1:032x}", size=3, sample=sample)))
+                write(
+                    root / f"{worker + 1:032x}" / f"{index * 3 + sample + 1:032x}" / "episode.json",
+                    dict(
+                        task=dict(agent=agent),
+                        agent="ura-codex" if agent == "ura" else agent,
+                        reward=float(sample == 0),
+                        metrics=dict(success=sample == 0),
+                        slot=sample,
+                        render_gpu=int(gpu),
+                        policy=dict(revision=0, weight_sha256=trial.weights[0]),
+                        dispatch=dict(id=f"{worker * 2 + index + 1:032x}", size=3, sample=sample),
+                    ),
+                )
 
 
 def evaluate(argv):
@@ -185,9 +223,19 @@ def evaluate(argv):
     tasks, sampling = BowlTransfer(None, options).evaluation_tasks(args.seeds), schedule(args.sampling_seed)
     digests = [policies[step]["weight_sha256"] for step in args.steps]
     with RunJournal(args.output).lock():
-        write(args.output / "evaluation-plan.json", dict(
-            source=str(args.run), steps=args.steps, digests=digests, tasks=tasks, sampling=sampling,
-            initial_launch=launches(args.run)[0], agent_workspace=str(args.agent_workspace), native_panel=NATIVE_PANEL))
+        write(
+            args.output / "evaluation-plan.json",
+            dict(
+                source=str(args.run),
+                steps=args.steps,
+                digests=digests,
+                tasks=tasks,
+                sampling=sampling,
+                initial_launch=launches(args.run)[0],
+                agent_workspace=str(args.agent_workspace),
+                native_panel=NATIVE_PANEL,
+            ),
+        )
         entries = []
         for step, weight in zip(args.steps, digests, strict=True):
             rows = []
@@ -198,10 +246,21 @@ def evaluate(argv):
                         os.kill(os.getpid(), signal.SIGKILL)
                     raise RuntimeError("Incomplete evaluation cases")
                 key = case_key(sampling, task)
-                row = dict(agent=task["agent"], task=task, digest=weight, episode=f"{args.run.name}-{step}-{i}",
-                           success=i < 4 + step, reward=float(i < 4 + step), calls=1, tools=[], images=2,
-                           truncated=False, sampling=dict(case_key=key, draws=[
-                               dict(seed=draw_seed(key, 0), prompt="a" * 64, reply="b" * 64)]))
+                row = dict(
+                    agent=task["agent"],
+                    task=task,
+                    digest=weight,
+                    episode=f"{args.run.name}-{step}-{i}",
+                    success=i < 4 + step,
+                    reward=float(i < 4 + step),
+                    calls=1,
+                    tools=[],
+                    images=2,
+                    truncated=False,
+                    sampling=dict(
+                        case_key=key, draws=[dict(seed=draw_seed(key, 0), prompt="a" * 64, reply="b" * 64)]
+                    ),
+                )
                 write(args.output / f"step-{step}/case-{i:05}.json", row)
                 rows.append(row)
             entries.append(dict(step=step, digest=weight, **summarize(rows)))
@@ -231,12 +290,21 @@ def boundaries(locks):
     """Replace only the commands, package names, waits and budget of the study."""
     from recipes.libero import devices, native_study
 
-    stages = {name: stage if name == "smoke" else replace(stage, updates=6, steps=(0, 2, 4, 6), seeds=tuple(range(16, 22)))
-              for name, stage in native_study.STAGES.items()}
-    with (patch.object(native_study, "fingerprint_inputs", return_value=({"demonstrations": "a" * 64}, [])),
-          patch.object(native_study, "CLI", (__file__,)), patch.object(native_study, "_TRAINING", ("json",)),
-          patch.object(native_study, "_SERVING", ("json",)), patch.object(native_study, "SETTLE_S", 0),
-          patch.object(native_study, "STAGES", stages), patch.object(devices, "LOCKS", Path(locks))):
+    stages = {
+        name: stage
+        if name == "smoke"
+        else replace(stage, updates=6, steps=(0, 2, 4, 6), seeds=tuple(range(16, 22)))
+        for name, stage in native_study.STAGES.items()
+    }
+    with (
+        patch.object(native_study, "fingerprint_inputs", return_value=({"demonstrations": "a" * 64}, [])),
+        patch.object(native_study, "CLI", (__file__,)),
+        patch.object(native_study, "_TRAINING", ("json",)),
+        patch.object(native_study, "_SERVING", ("json",)),
+        patch.object(native_study, "SETTLE_S", 0),
+        patch.object(native_study, "STAGES", stages),
+        patch.object(devices, "LOCKS", Path(locks)),
+    ):
         yield native_study
 
 

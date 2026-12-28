@@ -29,8 +29,13 @@ class DrawTests(unittest.TestCase):
                 req = SimpleNamespace(seed=None)
                 data = reserve(directory, req)
                 self.assertEqual(req.seed, data["sampling_seed"])
-                return None, dict(**data, prompt_ids=[1, 2], response_ids=[3],
-                                  vision_layout={"image": [[1, 1]]}, vision_ref="a"*64)
+                return None, dict(
+                    **data,
+                    prompt_ids=[1, 2],
+                    response_ids=[3],
+                    vision_layout={"image": [[1, 1]]},
+                    vision_ref="a" * 64,
+                )
 
             with ThreadPoolExecutor(max_workers=4) as pool:
                 calls = list(pool.map(request, range(10)))
@@ -114,16 +119,23 @@ class DrawTests(unittest.TestCase):
                 await self.render_chat_request(request)
                 raise Validation()
 
-        store_json(binding_path(self.root, "v0"), make_binding("v0", 0, "a"*64, self.root))
-        with patch.dict(os.environ, ROBOAREAL_EXTERNAL_CAPTURE="1", ROBOAREAL_SCOPED_CAPTURE="1",
-                        ROBOAREAL_PAIRED_DRAWS="1"), patch.dict(
-            "sys.modules", {"vllm.exceptions": SimpleNamespace(VLLMValidationError=Validation)}
-        ), scoped_capture(self.root, "v0", draw_key=self.key) as (secret, sid):
+        store_json(binding_path(self.root, "v0"), make_binding("v0", 0, "a" * 64, self.root))
+        with (
+            patch.dict(
+                os.environ,
+                ROBOAREAL_EXTERNAL_CAPTURE="1",
+                ROBOAREAL_SCOPED_CAPTURE="1",
+                ROBOAREAL_PAIRED_DRAWS="1",
+            ),
+            patch.dict("sys.modules", {"vllm.exceptions": SimpleNamespace(VLLMValidationError=Validation)}),
+            scoped_capture(self.root, "v0", draw_key=self.key) as (secret, sid),
+        ):
             install(Chat, self.root, self.root)
             raw = SimpleNamespace(headers={"authorization": "Bearer " + secret})
             for stage in ("render", "generation", "other"):
-                req = SimpleNamespace(request_id=stage, stage=stage, model="v0", n=1, seed=None,
-                                      stream=False, top_logprobs=None)
+                req = SimpleNamespace(
+                    request_id=stage, stage=stage, model="v0", n=1, seed=None, stream=False, top_logprobs=None
+                )
                 with self.assertRaises(ValueError):
                     asyncio.run(Chat().create_chat_completion(req, raw))
             files = list((self.root / "sessions" / sid).glob("rejected-*.json"))
@@ -133,7 +145,7 @@ class DrawTests(unittest.TestCase):
     def test_prompt_hash_checks_vision_and_never_compares_unknown_pixels(self):
         folder, calls = self.capture("v0")
         rows = [c for _, c in sorted(calls, key=lambda x: x[1]["draw"])]
-        rows[1]["vision_ref"] = "b"*64
+        rows[1]["vision_ref"] = "b" * 64
         rows[2].pop("vision_ref")
         receipt = audit(calls, self.key, folder)
         self.assertNotEqual(receipt["draws"][0]["prompt"], receipt["draws"][1]["prompt"])

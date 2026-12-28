@@ -73,7 +73,7 @@ def _finish(process):
         _signal_children(signal.SIGTERM if now < deadline else signal.SIGKILL)
         if now >= deadline + 3:
             raise TimeoutError("Owned children did not exit")
-        time.sleep(.05)
+        time.sleep(0.05)
 
 
 def main():

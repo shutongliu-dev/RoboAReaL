@@ -64,7 +64,7 @@ def collect(
         for index, job in enumerate(jobs):
             executor.submit(data={"index": index, "job": job}, workflow=workflow, is_eval=True)
         for _ in jobs:
-            result, = executor.wait(1, timeout=timeout)
+            (result,) = executor.wait(1, timeout=timeout)
             if result is None or result["index"] in results:
                 raise RuntimeError("AReaL dropped or duplicated an episode")
             if "error" in result:

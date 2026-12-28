@@ -38,20 +38,37 @@ class NativeStudyTests(unittest.TestCase):
         self.model = self.tmp / "model"
         self.model.mkdir()
         (self.model / "config.json").write_text("{}")
-        environment = patch.dict(os.environ, MODEL=str(self.model), LIBERO_DATA=str(self.tmp), LIBERO_PYTHON="python")
+        environment = patch.dict(
+            os.environ, MODEL=str(self.model), LIBERO_DATA=str(self.tmp), LIBERO_PYTHON="python"
+        )
         environment.start()
         self.addCleanup(environment.stop)
 
     def receipt(self, root, arm, **changes):
         options = job_templates()[arm]["options"]
-        task = dict(adapter=options["adapter"], turn_limit=6, episode_timeout=480, groups_per_epoch=256,
-                    adapter_options=option_digests(
-                        dict(options["adapter_options"], stop_ura_on_terminal=True), libero=True))
+        task = dict(
+            adapter=options["adapter"],
+            turn_limit=6,
+            episode_timeout=480,
+            groups_per_epoch=256,
+            adapter_options=option_digests(
+                dict(options["adapter_options"], stop_ura_on_terminal=True), libero=True
+            ),
+        )
         experiment = dict(learning=dict(seed=812), task=task, model=model_manifest(self.model), **changes)
         root.mkdir(parents=True, exist_ok=True)
-        (root / "run.json").write_text(json.dumps(dict(
-            schema=1, experiment=experiment, experiment_sha256=_digest(experiment), source_sha256="s",
-            treatment=dict(arm=arm, execution=options["adapter_options"].get("execution", {})), deployment={})))
+        (root / "run.json").write_text(
+            json.dumps(
+                dict(
+                    schema=1,
+                    experiment=experiment,
+                    experiment_sha256=_digest(experiment),
+                    source_sha256="s",
+                    treatment=dict(arm=arm, execution=options["adapter_options"].get("execution", {})),
+                    deployment={},
+                )
+            )
+        )
 
     def trial(self, arm, *, updates=2, salt=0, gpus=6, wait=0, **changes):
         root = self.tmp / arm
@@ -75,21 +92,47 @@ class NativeStudyTests(unittest.TestCase):
             rows = []
             for i, task in enumerate(tasks):
                 key = case_key(SAMPLING, task)
-                rows.append(dict(
-                    agent="ura", task=task, digest=digests[step], episode=f"{trial.root.name}-{step}-{i}",
-                    success=i < count, reward=float(i < count), calls=1, tools=[], images=2, truncated=False,
-                    sampling=dict(case_key=key, draws=[dict(seed=draw_seed(key, 0), prompt="a" * 64, reply="b" * 64)])))
+                rows.append(
+                    dict(
+                        agent="ura",
+                        task=task,
+                        digest=digests[step],
+                        episode=f"{trial.root.name}-{step}-{i}",
+                        success=i < count,
+                        reward=float(i < count),
+                        calls=1,
+                        tools=[],
+                        images=2,
+                        truncated=False,
+                        sampling=dict(
+                            case_key=key,
+                            draws=[dict(seed=draw_seed(key, 0), prompt="a" * 64, reply="b" * 64)],
+                        ),
+                    )
+                )
                 (root / f"step-{step}/case-{i:05}.json").write_text(json.dumps(rows[-1]))
             entries.append(dict(step=step, digest=digests[step], **summarize(rows)))
         (root / "evaluation.json").write_text(json.dumps(entries))
-        (root / "evaluation-plan.json").write_text(json.dumps(dict(
-            source=str(trial.root), steps=steps, tasks=tasks, sampling=SAMPLING, digests=[digests[s] for s in steps],
-            native_panel=NATIVE_PANEL)))
+        (root / "evaluation-plan.json").write_text(
+            json.dumps(
+                dict(
+                    source=str(trial.root),
+                    steps=steps,
+                    tasks=tasks,
+                    sampling=SAMPLING,
+                    digests=[digests[s] for s in steps],
+                    native_panel=NATIVE_PANEL,
+                )
+            )
+        )
         return root
 
     def test_archive_is_atomic_and_keeps_superseded_weights(self):
         source, root = adapter(self.tmp / "transport", "one"), self.tmp / "trial"
-        with patch("roboareal.rollout.policies.sync_checkpoint", side_effect=OSError), self.assertRaises(OSError):
+        with (
+            patch("roboareal.rollout.policies.sync_checkpoint", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
             archive_policy(root, source, 1, "a" * 64)
         self.assertEqual(list((root / "policies").iterdir()), [])
         first = archive_policy(root, source, 1, "a" * 64)
@@ -154,8 +197,10 @@ class NativeStudyTests(unittest.TestCase):
     def test_matched_trials_report_cost_and_time_to_score(self):
         reference = self.trial("reference", wait=20)
         candidate = self.trial("integrated", salt=100)
-        panels = dict(reference_panels=[self.panel(reference, (1, 2, 3))],
-                      candidate_panels=[self.panel(candidate, (1, 3, 3))])
+        panels = dict(
+            reference_panels=[self.panel(reference, (1, 2, 3))],
+            candidate_panels=[self.panel(candidate, (1, 3, 3))],
+        )
         result = compare_trials(reference.root, candidate.root, target_hits=3, draws=0, **panels)
         text = json.dumps(result, allow_nan=False)
         self.assertNotIn(str(self.tmp), text)
@@ -179,8 +224,13 @@ class NativeStudyTests(unittest.TestCase):
         wrong = panels["reference_panels"][0] / "evaluation-plan.json"
         wrong.write_text(json.dumps(dict(json.loads(wrong.read_text()), source=str(candidate.root))))
         with self.assertRaisesRegex(ValueError, "was not evaluated with this trial's published policy"):
-            compare_trials(reference.root, candidate.root, draws=0, reference_panels=panels["candidate_panels"],
-                           candidate_panels=panels["reference_panels"])
+            compare_trials(
+                reference.root,
+                candidate.root,
+                draws=0,
+                reference_panels=panels["candidate_panels"],
+                candidate_panels=panels["reference_panels"],
+            )
 
     def test_equal_gpu_budgets_compare_the_latest_evaluated_policy_not_the_best(self):
         ref = self.trial("reference", wait=20)
@@ -188,19 +238,37 @@ class NativeStudyTests(unittest.TestCase):
         left, right = self.panel(ref, (1, 2, 3)), self.panel(opt, (1, 4, 2))
         # Six GPUs. The first candidate policy is published exactly at 1/60 GPU hour.
         with redirect_stdout(StringIO()) as output:
-            main(["cluster-compare", str(ref.root), str(opt.root),
-                  "--reference-panels", str(left), "--candidate-panels", str(right),
-                  "--gpu-hours", ".05", ".01", str(1/60), ".05", "1", "--draws", "100"])
+            main(
+                [
+                    "cluster-compare",
+                    str(ref.root),
+                    str(opt.root),
+                    "--reference-panels",
+                    str(left),
+                    "--candidate-panels",
+                    str(right),
+                    "--gpu-hours",
+                    ".05",
+                    ".01",
+                    str(1 / 60),
+                    ".05",
+                    "1",
+                    "--draws",
+                    "100",
+                ]
+            )
         held = json.loads(output.getvalue())["held_out"]
         budgets = held["gpu_budgets"]
         self.assertEqual(budgets["withheld"], [])
-        self.assertEqual(budgets["requested"], [.01, 1/60, .05, 1.0])
+        self.assertEqual(budgets["requested"], [0.01, 1 / 60, 0.05, 1.0])
         points = budgets["points"]
-        self.assertEqual([(p["reference"]["step"], p["candidate"]["step"]) for p in points],
-                         [(0, 0), (0, 1), (1, 2), (2, 2)])
+        self.assertEqual(
+            [(p["reference"]["step"], p["candidate"]["step"]) for p in points],
+            [(0, 0), (0, 1), (1, 2), (2, 2)],
+        )
         self.assertEqual(points[1]["candidate"]["remaining_gpu_hours"], 0)
-        self.assertAlmostEqual(points[2]["candidate"]["gpu_hours"], 1/30)
-        self.assertAlmostEqual(points[2]["candidate"]["remaining_gpu_hours"], 1/60)
+        self.assertAlmostEqual(points[2]["candidate"]["gpu_hours"], 1 / 30)
+        self.assertAlmostEqual(points[2]["candidate"]["remaining_gpu_hours"], 1 / 60)
         self.assertEqual(points[2]["candidate"]["hits"], 2)
         self.assertEqual([p["paired"]["delta_pp"] for p in points], [0, 75, 0, -25])
         self.assertEqual(points[1]["paired"]["seeds"], 4)
@@ -213,15 +281,17 @@ class NativeStudyTests(unittest.TestCase):
         opt.launch(recovered=1)
         opt.update(1, salt=100)
         opt.finish()
-        panels = dict(reference_panels=[self.panel(ref, (1, 3), (0, 2))],
-                      candidate_panels=[self.panel(opt, (1, 4), (0, 2))])
-        result = compare_trials(ref.root, opt.root, draws=0, gpu_hours=[.04, .05], **panels)
+        panels = dict(
+            reference_panels=[self.panel(ref, (1, 3), (0, 2))],
+            candidate_panels=[self.panel(opt, (1, 4), (0, 2))],
+        )
+        result = compare_trials(ref.root, opt.root, draws=0, gpu_hours=[0.04, 0.05], **panels)
         first, last = result["held_out"]["gpu_budgets"]["points"]
         # The unevaluated step 1 is affordable. The republished step 2 costs 30s including rollback.
         self.assertEqual((first["reference"]["step"], first["candidate"]["step"]), (2, 0))
-        self.assertEqual((last["candidate"]["step"], last["candidate"]["gpu_hours"]), (2, .05))
+        self.assertEqual((last["candidate"]["step"], last["candidate"]["gpu_hours"]), (2, 0.05))
         self.assertNotIn("paired_seed_bootstrap_95_pp", last["paired"])
-        for n in [True, -1., 0., float("nan"), float("inf")]:
+        for n in [True, -1.0, 0.0, float("nan"), float("inf")]:
             with self.subTest(n=n), self.assertRaisesRegex(ValueError, "positive finite"):
                 compare_trials(ref.root, opt.root, gpu_hours=[n], **panels)
         with self.assertRaisesRegex(ValueError, "both trials"):
@@ -229,19 +299,27 @@ class NativeStudyTests(unittest.TestCase):
 
     def test_budget_requires_comparable_resources(self):
         ref, opt = self.trial("reference"), self.trial("integrated", gpus=3)
-        result = compare_trials(ref.root, opt.root, gpu_hours=[1], draws=0,
-                                reference_panels=[self.panel(ref, (1, 2, 3))],
-                                candidate_panels=[self.panel(opt, (1, 2, 3))])
+        result = compare_trials(
+            ref.root,
+            opt.root,
+            gpu_hours=[1],
+            draws=0,
+            reference_panels=[self.panel(ref, (1, 2, 3))],
+            candidate_panels=[self.panel(opt, (1, 2, 3))],
+        )
         self.assertIn("allocated_gpus", result["withheld"][0])
-        self.assertEqual(result["held_out"]["gpu_budgets"],
-                         dict(requested=[1], withheld=result["withheld"], points=[]))
+        self.assertEqual(
+            result["held_out"]["gpu_budgets"], dict(requested=[1], withheld=result["withheld"], points=[])
+        )
 
     def test_initial_policy_disagreement_only_withholds_learning_speed(self):
         reference = self.trial("reference")
         candidate = self.trial("integrated", salt=100)
         left, right = self.panel(reference, (1, 2, 3)), self.panel(candidate, (0, 3, 3))
         panels = dict(reference_panels=[left], candidate_panels=[right])
-        result = compare_trials(reference.root, candidate.root, target_hits=3, draws=0, gpu_hours=[1], **panels)
+        result = compare_trials(
+            reference.root, candidate.root, target_hits=3, draws=0, gpu_hours=[1], **panels
+        )
         self.assertIsNotNone(result["updates_per_hour_ratio"])
         held = result["held_out"]
         self.assertTrue(held["paired"][0]["same_policy"])
@@ -266,8 +344,12 @@ class NativeStudyTests(unittest.TestCase):
         plan = panels[0] / "evaluation-plan.json"
         data = json.loads(plan.read_text())
         plan.write_text(json.dumps(dict(data, source="/old/location", initial_launch=left.name)))
-        self.assertIn("held_out", compare_trials(left.root, right.root, draws=0,
-                                               reference_panels=panels[:1], candidate_panels=panels[1:]))
+        self.assertIn(
+            "held_out",
+            compare_trials(
+                left.root, right.root, draws=0, reference_panels=panels[:1], candidate_panels=panels[1:]
+            ),
+        )
 
     def test_crashed_launch_cannot_support_a_speedup_after_recovery(self):
         left, right = self.trial("reference"), self.trial("integrated")
@@ -285,13 +367,17 @@ class NativeStudyTests(unittest.TestCase):
         candidate = self.trial("integrated", gpus=2)
         candidate.launch(recovered=2)
         result = compare_trials(reference.root, candidate.root)
-        self.assertEqual(result["withheld"], [
-            "candidate did not finish", "launches differ in allocated_gpus", "update counts differ"])
+        self.assertEqual(
+            result["withheld"],
+            ["candidate did not finish", "launches differ in allocated_gpus", "update counts differ"],
+        )
         self.assertIsNone(result["updates_per_hour_ratio"])
         self.assertEqual((result["reference"]["updates"], result["candidate"]["updates"]), (1, 2))
         idle = [self.trial(arm, updates=0) for arm in ("whole", "physics")]
         result = compare_trials(idle[0].root, idle[1].root)
-        self.assertEqual((result["withheld"], result["updates_per_hour_ratio"]), (["no published updates"], None))
+        self.assertEqual(
+            (result["withheld"], result["updates_per_hour_ratio"]), (["no published updates"], None)
+        )
         with self.assertRaisesRegex(ValueError, "itself"):
             compare_trials(reference.root, reference.root)
         self.receipt(candidate.root, "integrated", extra=1)
@@ -318,9 +404,15 @@ class NativeStudyTests(unittest.TestCase):
             main(["cluster-report", str(trial.root), "--require-updates", "-1"])
         trial.launch(recovered=2)
         trial.finish("failed", error="TimeoutError")
-        for root, message in [(trial.root, "last launch is failed with TimeoutError; 2 of 3 updates"),
-                              (self.model, "no group accounting")]:
-            with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as output, self.assertRaises(SystemExit) as end:
+        for root, message in [
+            (trial.root, "last launch is failed with TimeoutError; 2 of 3 updates"),
+            (self.model, "no group accounting"),
+        ]:
+            with (
+                redirect_stdout(StringIO()),
+                redirect_stderr(StringIO()) as output,
+                self.assertRaises(SystemExit) as end,
+            ):
                 main(["cluster-report", str(root), "--require-updates", "3"])
             self.assertEqual(end.exception.code, 1)
             self.assertIn(message, output.getvalue())

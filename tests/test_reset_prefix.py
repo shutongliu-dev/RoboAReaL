@@ -14,8 +14,9 @@ from roboareal.rollout.reset import ResetPlan, ResetPrefetch, prepare_environmen
 
 
 class Counter:
-    capabilities = CapabilityOffer(2, frozenset({
-        "snapshot", "restore", "rng", "controller_state", "migrate", "pending_ops"}))
+    capabilities = CapabilityOffer(
+        2, frozenset({"snapshot", "restore", "rng", "controller_state", "migrate", "pending_ops"})
+    )
 
     def reset(self, seed, options):
         self.value = seed + options["offset"]
@@ -102,7 +103,7 @@ class ResetTests(unittest.TestCase):
             owner = pool.submit(self.cache.get_sync, "k", produce)
             self.assertTrue(entered.wait(3))
             with self.assertRaises(TimeoutError):
-                self.cache.get_sync("k", produce, timeout=.01)
+                self.cache.get_sync("k", produce, timeout=0.01)
             self.assertEqual(self.cache.get_sync("other", lambda: b"rgb"), (b"rgb", "miss"))
             release.set()
             with self.assertRaisesRegex(ValueError, "bad initial"):
@@ -124,7 +125,7 @@ class ResetTests(unittest.TestCase):
             waiter = asyncio.create_task(asyncio.to_thread(self.cache.get_sync, "key", lambda: b"bad"))
             async with asyncio.timeout(5):
                 while not self.cache.coalesced:
-                    await asyncio.sleep(.001)
+                    await asyncio.sleep(0.001)
             release.set()
             self.assertEqual(await owner, b"value")
             self.assertEqual(await waiter, (b"value", "coalesced"))
@@ -159,7 +160,7 @@ class ResetTests(unittest.TestCase):
                     result = foreground.submit(self.prepare, ep)
                     end = time.monotonic() + 2
                     while not self.cache.stats()["coalesced"] and time.monotonic() < end:
-                        time.sleep(.001)
+                        time.sleep(0.001)
                     release.set()
                     record = result.result(4)
                 self.assertEqual(record["source"], "miss" if bad else "coalesced")

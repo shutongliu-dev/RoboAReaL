@@ -1,4 +1,5 @@
 """Run a standalone AReaL training job with an external rollout factory."""
+
 import argparse
 from contextlib import nullcontext
 from pathlib import Path
@@ -31,7 +32,9 @@ def parse_args(argv=None):
     p.add_argument("--worker-root")
     p.add_argument("--policy-gpu", type=int, required=True)
     p.add_argument("--render-gpus", type=int, nargs="+", required=True)
-    p.add_argument("--parallel-replicas", action="store_true", help="Launch model servers concurrently on distinct GPUs")
+    p.add_argument(
+        "--parallel-replicas", action="store_true", help="Launch model servers concurrently on distinct GPUs"
+    )
     p.add_argument("--replica-gpus", type=int, nargs="+", default=[])
     p.add_argument("--port", type=int, default=29991)
     p.add_argument("--lr", type=float, default=2e-5)
@@ -43,7 +46,7 @@ def parse_args(argv=None):
     p.add_argument("--turn-limit", type=int, default=2)
     p.add_argument("--max-lag", type=int, default=1)
     p.add_argument("--max-groups", type=int, default=48)
-    p.add_argument("--memory-fraction", type=float, default=.34)
+    p.add_argument("--memory-fraction", type=float, default=0.34)
     p.add_argument("--max-model-len", type=int, default=4096)
     p.add_argument("--episode-timeout", type=int, default=650)
     p.add_argument("--startup-timeout", type=int, default=600)
@@ -96,6 +99,7 @@ def start(args, *, launch_id=None, attempt=0):
             args.output.mkdir(parents=True, exist_ok=args.resume)
         journal = RunJournal(args.output)
         with journal.lock() if ranks.leader else nullcontext():
+
             def claim():
                 if launch_id:
                     journal.begin_attempt(launch_id, attempt)
@@ -110,14 +114,24 @@ def start(args, *, launch_id=None, attempt=0):
                         raise FileNotFoundError("Missing initial policy receipt for a recorded run")
                     if args.resume and args.initial.exists():
                         import time
+
                         args.initial.rename(args.output / f"interrupted-initial-{time.time_ns()}")
                     from transformers import AutoConfig
                     from roboareal.parameterization import resolve_training_spec
-                    spec = resolve_training_spec(args.train_config, AutoConfig.from_pretrained(args.model, local_files_only=True))
+
+                    spec = resolve_training_spec(
+                        args.train_config, AutoConfig.from_pretrained(args.model, local_files_only=True)
+                    )
                     if spec.method == "lora":
-                        bootstrap(args.model, args.initial, seed=args.seed if args.seed is not None else 812, spec=spec)
+                        bootstrap(
+                            args.model,
+                            args.initial,
+                            seed=args.seed if args.seed is not None else 812,
+                            spec=spec,
+                        )
                     else:
                         from .initialize import full_model_receipt
+
                         full_model_receipt(args.model, args.initial)
             ranks.barrier()
             run_training(args, journal, ranks=ranks)

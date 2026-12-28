@@ -1,4 +1,5 @@
 """Request-local token capture for native calls and opt-in external clients."""
+
 from contextvars import ContextVar
 import hashlib
 import math
@@ -20,6 +21,7 @@ def extract_input(engine_input, root=None):
     kwargs = engine_input.get("mm_kwargs")
     if spans and root is not None:
         from .features import archive
+
         hashes = (engine_input.get("mm_hashes") or {}).get("image", [])
         if not all(hashes) or len(spans) != len(hashes) or len(kwargs["image"]) != len(spans):
             raise ValueError("Require one processor hash and item per image span")
@@ -41,22 +43,31 @@ def extract_input(engine_input, root=None):
             refs[key] = archive(root, [key], dict(pixel_values=pixels.clone(), image_grid_thw=grid.clone()))
         keys = [refs[key] if key in refs else archive(root, [key], None) for key in hashes]
         stored = {"vision_ref": keys[0]} if len(keys) == 1 else {"vision_refs": keys}
-        return dict(prompt_ids=ids, vision_layout={"image": spans}, processor_hit=all(hits),
-                    processor_hits=sum(hits), **stored)
+        return dict(
+            prompt_ids=ids,
+            vision_layout={"image": spans},
+            processor_hit=all(hits),
+            processor_hits=sum(hits),
+            **stored,
+        )
     tensors = kwargs.get_data(device="cpu") if kwargs else {}
     if set(tensors) != ({"pixel_values", "image_grid_thw"} if spans else set()):
         raise ValueError("Incomplete image tensors. Disable multimodal processor caching")
-    return dict(prompt_ids=ids, vision_layout={"image": spans},
-                vision={k: v.detach().cpu().clone() for k, v in tensors.items()})
+    return dict(
+        prompt_ids=ids,
+        vision_layout={"image": spans},
+        vision={k: v.detach().cpu().clone() for k, v in tensors.items()},
+    )
 
 
 def record_response(root, entry, trace, response):
-
     # vLLM echoes the first served-model-name for in-place full-weight servers
     # while LoRA responses echo the pinned adapter name. Identity is already
     # resolved from request.model and persisted in the trace.
     if len(response.choices) != 1 or (weight_kind(entry) == "lora" and response.model != entry["alias"]):
-        raise ValueError(f"Unexpected completion for pinned policy: model={response.model!r}, choices={len(response.choices)}")
+        raise ValueError(
+            f"Unexpected completion for pinned policy: model={response.model!r}, choices={len(response.choices)}"
+        )
     if response.prompt_token_ids != trace["prompt_ids"]:
         raise ValueError("Rendered and served prompt tokens differ")
     choice = response.choices[0]
@@ -70,9 +81,15 @@ def save_tokens(root, entry, trace, ids, logps, reason):
 
     if not ids or len(logps) != len(ids) or not all(map(math.isfinite, logps)):
         raise ValueError("Expected one finite log probability per generated token")
-    trace.update(response_ids=ids, old_logps=logps, finish_reason=reason,
-                 policy_version=entry["weight_sha256"][:16], policy_revision=entry["revision"],
-                 model_alias=entry["alias"], completed_at_ns=time.time_ns())
+    trace.update(
+        response_ids=ids,
+        old_logps=logps,
+        finish_reason=reason,
+        policy_version=entry["weight_sha256"][:16],
+        policy_revision=entry["revision"],
+        model_alias=entry["alias"],
+        completed_at_ns=time.time_ns(),
+    )
     directory = root
     if trace.get("session_digest") and os.getenv("ROBOAREAL_SCOPED_CAPTURE") == "1":
         directory = root / "sessions" / trace["session_digest"]
@@ -118,11 +135,14 @@ def install(chat, registry, traces):
                 raise ValueError("Unexpected streaming adapter")
             # Sampling parameters already contain logprobs. Preserve client-facing fields.
             request.logprobs, request.top_logprobs = trace.pop("_requested")
+
             def commit(ids, logps, reason):
                 save_tokens(traces, entry, trace, ids, logps, reason)
+
             source = capture_deltas(result_generator, trace, commit)
-            return original_stream(serving_view(self, request), request, source, request_id,
-                                   model_name, *args, **kwargs)
+            return original_stream(
+                serving_view(self, request), request, source, request_id, model_name, *args, **kwargs
+            )
 
         chat.chat_completion_stream_generator = stream
 
@@ -144,14 +164,19 @@ def install(chat, registry, traces):
             _, inputs = rendered
             if len(inputs) != 1:
                 raise ValueError("Exactly one rendered prompt required")
-            trace.update(extract_input(inputs[0],traces if os.getenv("ROBOAREAL_FEATURES")=="1" else None))
+            trace.update(extract_input(inputs[0], traces if os.getenv("ROBOAREAL_FEATURES") == "1" else None))
         return rendered
 
     async def complete(self, request, raw_request=None):
         name = request.request_id
         if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,200}", name):
             raise ValueError("Invalid trace identifier")
-        if not external and (request.stream or not request.return_token_ids or not request.logprobs or request.top_logprobs is None):
+        if not external and (
+            request.stream
+            or not request.return_token_ids
+            or not request.logprobs
+            or request.top_logprobs is None
+        ):
             raise ValueError("Collect non-streaming token IDs and log probabilities")
         # Fence publication: old full-weight aliases are not allowed to start a
         # new request while/after the single resident model is rewritten.
@@ -174,6 +199,7 @@ def install(chat, registry, traces):
                     raise ValueError("Unknown session or mismatched policy alias")
                 if os.getenv("ROBOAREAL_PAIRED_DRAWS") == "1":
                     from .draws import reserve
+
                     trace.update(reserve(admission.parent, request))
             if request.stream:
                 trace.update(_binding=entry, _requested=(request.logprobs, request.top_logprobs))
@@ -197,12 +223,14 @@ def install(chat, registry, traces):
 def main():
     from vllm.entrypoints.openai.chat_completion.serving import OpenAIServingChat
 
-    install(OpenAIServingChat, Path(os.environ["ROBOAREAL_POLICY_REGISTRY"]),
-            Path(os.environ["ROBOAREAL_TRACES"]))
+    install(
+        OpenAIServingChat, Path(os.environ["ROBOAREAL_POLICY_REGISTRY"]), Path(os.environ["ROBOAREAL_TRACES"])
+    )
     if os.environ.get("ROBOAREAL_AREAL_SERVER") == "1":
         # Reuse AReaL's vLLM worker extension and /areal_* weight-update routes
         # for full-parameter NCCL/XCCL publication; our recorder hooks stay active.
         import runpy
+
         runpy.run_module("areal.engine.vllm_ext.areal_vllm_server", run_name="__main__")
         return
     import uvloop

@@ -21,7 +21,7 @@ from threading import Lock
 
 SCHEMA = 1
 # Maximum mean and p95 absolute learner vs rollout log-probability differences per current group.
-LOGP_ERROR_LIMITS = (.15, .50)
+LOGP_ERROR_LIMITS = (0.15, 0.50)
 FOLDER = "ledger"
 WORKER_FILE = "groups.jsonl"
 _LAUNCH = re.compile(r"(controller|learner)-(\d{20}-[0-9a-f]{8})\.jsonl")
@@ -135,8 +135,9 @@ class GroupTally:
         self.errors: dict[str, int] = {}
         self.rewards: dict[int, float] = {}
 
-    def finish(self, sample: int, outcome: str, *, reward: float | None = None,
-               error: BaseException | None = None) -> bool:
+    def finish(
+        self, sample: int, outcome: str, *, reward: float | None = None, error: BaseException | None = None
+    ) -> bool:
         """Record one sample. True exactly once, when the last sample arrives."""
         fresh = sample not in self.outcomes
         self.outcomes[sample] = outcome
@@ -155,7 +156,14 @@ class GroupTally:
         reason = next((k for k in ("failed", "cancelled", "stale") if counts[k]), None)
         if reason is None and max(self.rewards.values()) == min(self.rewards.values()):
             reason = "equal_reward"
-        return dict(dispatch=self.dispatch, size=self.size, samples=counts, errors=self.errors,
-                    reason=reason, version=version, started_ns=self.started_ns,
-                    revision=policy["revision"] if policy else None,
-                    weight_sha256=policy["weight_sha256"] if policy else None)
+        return dict(
+            dispatch=self.dispatch,
+            size=self.size,
+            samples=counts,
+            errors=self.errors,
+            reason=reason,
+            version=version,
+            started_ns=self.started_ns,
+            revision=policy["revision"] if policy else None,
+            weight_sha256=policy["weight_sha256"] if policy else None,
+        )

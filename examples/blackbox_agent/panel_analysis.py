@@ -21,8 +21,9 @@ def actions(rows):
         for row in selected:
             chosen = set(row["actions"]) & {"push", "pull"}
             stats["+".join(sorted(chosen)) or "neither"] += 1
-        summary[task] = dict(episodes=len(selected), hits=sum(r["success"] for r in selected),
-                             directions=dict(stats))
+        summary[task] = dict(
+            episodes=len(selected), hits=sum(r["success"] for r in selected), directions=dict(stats)
+        )
     return summary
 
 
@@ -30,9 +31,18 @@ def observation(path):
     row = read_json(path)
     case = json.loads(row["case"])
     metrics = row["metrics"]
-    return dict(agent=row["agent"], task=case["task"], stage=case["stage"], seed=case["seed"],
-                success=metrics["success"], actions=metrics["actions"], truncated=metrics["truncated"],
-                version=row["policy_version"], calls=len(row["turns"]), images=sum(row["image_counts"]))
+    return dict(
+        agent=row["agent"],
+        task=case["task"],
+        stage=case["stage"],
+        seed=case["seed"],
+        success=metrics["success"],
+        actions=metrics["actions"],
+        truncated=metrics["truncated"],
+        version=row["policy_version"],
+        calls=len(row["turns"]),
+        images=sum(row["image_counts"]),
+    )
 
 
 def collect(panels):
@@ -46,12 +56,19 @@ def collect(panels):
                 saved = read_json(record)
                 row = observation(directory / saved["episode"] / "episode.json")
                 key = (row["task"], row["stage"], row["seed"], row["agent"])
-                if (key in records or saved["digest"] != entry["digest"] or row["version"] != entry["digest"][:16]
-                        or row["success"] != saved["success"]):
+                if (
+                    key in records
+                    or saved["digest"] != entry["digest"]
+                    or row["version"] != entry["digest"][:16]
+                    or row["success"] != saved["success"]
+                ):
                     raise ValueError("Duplicate or mismatched case")
                 records[key] = row
-            if (len(records) != entry["n"] or sum(r["success"] for r in records.values()) != entry["hits"]
-                    or step in index):
+            if (
+                len(records) != entry["n"]
+                or sum(r["success"] for r in records.values()) != entry["hits"]
+                or step in index
+            ):
                 raise ValueError("Panel summary or step mismatch")
             index[step] = records
     reference = index[0]
@@ -60,11 +77,16 @@ def collect(panels):
         records = index[step]
         if records.keys() != reference.keys():
             raise ValueError("Cannot compare panels with different tasks")
-        stats.append(dict(step=step, tasks=actions(records.values()),
-                          gained=sum(records[k]["success"] > v["success"] for k, v in reference.items()),
-                          lost=sum(records[k]["success"] < v["success"] for k, v in reference.items()),
-                          truncated=sum(r["truncated"] for r in records.values()),
-                          cases=[records[k] for k in sorted(records)]))
+        stats.append(
+            dict(
+                step=step,
+                tasks=actions(records.values()),
+                gained=sum(records[k]["success"] > v["success"] for k, v in reference.items()),
+                lost=sum(records[k]["success"] < v["success"] for k, v in reference.items()),
+                truncated=sum(r["truncated"] for r in records.values()),
+                cases=[records[k] for k in sorted(records)],
+            )
+        )
     return stats
 
 

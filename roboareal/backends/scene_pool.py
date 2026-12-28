@@ -1,4 +1,5 @@
 """Bounded simulator slots. Preparing a scene never reserves a policy."""
+
 from collections import Counter, deque
 from contextlib import contextmanager
 from threading import Condition
@@ -66,8 +67,11 @@ class ScenePool:
     def _fill(self):
         while self.limit:
             with self.condition:
-                if (self.closed or not self.idle
-                        or len(self.prepared) + self.warming >= self.remaining + self.extra):
+                if (
+                    self.closed
+                    or not self.idle
+                    or len(self.prepared) + self.warming >= self.remaining + self.extra
+                ):
                     return
                 index = self.idle.popleft()
                 self.owned.add(index)
@@ -130,8 +134,13 @@ class ScenePool:
 
     def profile(self):
         with self.condition:
-            return dict(self.stats, slots=len(self.devices), pending=self.remaining,
-                        occupied=len(self.owned), prepared=len(self.prepared))
+            return dict(
+                self.stats,
+                slots=len(self.devices),
+                pending=self.remaining,
+                occupied=len(self.owned),
+                prepared=len(self.prepared),
+            )
 
     def close(self):
         """Stop idle workers now. Active workers stop when their owner releases."""

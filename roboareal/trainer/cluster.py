@@ -29,8 +29,16 @@ def load_robot(path):
     if arm not in jobs:
         raise ValueError(f"Unknown LIBERO arm {arm}")
     options = jobs[arm]["options"]
-    keys = ("adapter", "adapter_options", "workers_per_gpu", "resources", "reset_cache_bytes",
-            "reset_cache_images", "transition_cache_bytes", "transition_options")
+    keys = (
+        "adapter",
+        "adapter_options",
+        "workers_per_gpu",
+        "resources",
+        "reset_cache_bytes",
+        "reset_cache_images",
+        "transition_cache_bytes",
+        "transition_options",
+    )
     robot["options"] = _expand({k: options[k] for k in keys if k in options})
     stop = robot.pop("stop_ura_on_terminal", False)
     if type(stop) is not bool:
@@ -48,8 +56,12 @@ def libero_settings(config, robot):
     actor, serving = config.actor, config.sglang
     check_robot_sampling(config.gconfig)
     context = config.rollout.agent.engine_max_tokens
-    if (actor.temperature != 1 or actor.max_new_tokens != config.gconfig.max_new_tokens
-            or not context or not 0 < config.gconfig.max_new_tokens < context):
+    if (
+        actor.temperature != 1
+        or actor.max_new_tokens != config.gconfig.max_new_tokens
+        or not context
+        or not 0 < config.gconfig.max_new_tokens < context
+    ):
         raise ValueError("Match actor and rollout generation limits within the logical context window")
     # SGLang 0.5.10 rejects prompt + completion >= context_length. Its TP
     # worker also caps the request at context_length - 1 and rejects prompts
@@ -57,28 +69,45 @@ def libero_settings(config, robot):
     # token left to generate. Keep all of it, even when generation resumes.
     if serving.context_length is None or serving.context_length < context + 6:
         raise ValueError("Set sglang.context_length at least 6 tokens above rollout.agent.engine_max_tokens")
-    if (not actor.use_lora or actor.lora_rank != lora["rank"] or actor.lora_alpha != lora["alpha"]
-            or list(actor.target_modules) != lora["target_modules"]):
+    if (
+        not actor.use_lora
+        or actor.lora_rank != lora["rank"]
+        or actor.lora_alpha != lora["alpha"]
+        or list(actor.target_modules) != lora["target_modules"]
+    ):
         raise ValueError("Match the LIBERO LoRA rank, alpha and projection suffixes")
-    if (actor.loss_aggregation != "token_mean" or actor.ppo_n_minibatches != 1
-            or actor.reward_norm or actor.adv_norm or config.gconfig.reward_normalization
-            or not actor.recompute_logprob or not actor.use_decoupled_loss):
+    if (
+        actor.loss_aggregation != "token_mean"
+        or actor.ppo_n_minibatches != 1
+        or actor.reward_norm
+        or actor.adv_norm
+        or config.gconfig.reward_normalization
+        or not actor.recompute_logprob
+        or not actor.use_decoupled_loss
+    ):
         raise ValueError("RobotActor needs raw group rewards, token_mean and one decoupled PPO minibatch")
     if not actor.should_compute_prox_logp() and not actor.disable_dropout:
         raise ValueError("Checking probabilities in the training forward requires actor.disable_dropout=true")
-    if getattr(actor, "frozen_inputs", False) and (not actor.gradient_checkpointing or actor.peft_type != "lora"):
+    if getattr(actor, "frozen_inputs", False) and (
+        not actor.gradient_checkpointing or actor.peft_type != "lora"
+    ):
         raise ValueError("Frozen inputs require LoRA and actor.gradient_checkpointing=true")
     if config.dynamic_bs:
-        raise ValueError("Use fixed batches of robot groups so that every update sees the same number of episodes")
+        raise ValueError(
+            "Use fixed batches of robot groups so that every update sees the same number of episodes"
+        )
     if config.rollout.agent.chat_template_type != "hf":
         raise ValueError("Use independent HF responses to exclude post-terminal calls")
     pack_prefix_calls = getattr(actor, "pack_prefix_calls", False)
     # AReaL ranks M2PO errors within each microbatch. Combining responses
     # would change which tokens receive a gradient.
     if pack_prefix_calls and actor.m2_threshold is not None:
-        raise ValueError("Prefix packing requires actor.m2_threshold=null because M2PO filters per microbatch")
+        raise ValueError(
+            "Prefix packing requires actor.m2_threshold=null because M2PO filters per microbatch"
+        )
     if pack_prefix_calls and (
-        not actor.disable_dropout or actor.importance_sampling_level != "token"
+        not actor.disable_dropout
+        or actor.importance_sampling_level != "token"
         or (actor.rejection_sampling is not None and actor.rejection_sampling.level != "token")
     ):
         raise ValueError("Prefix packing requires disabled dropout and token-level weighting and rejection")
@@ -87,14 +116,23 @@ def libero_settings(config, robot):
     if config.rollout.max_head_offpolicyness + 2 > serving.max_loaded_loras:
         raise ValueError("Insufficient SGLang LoRA slots for the publication window")
     opts = robot["options"]
-    return dict(arm=robot["libero_arm"], execution=opts["adapter_options"].get("execution", {}),
-                stop_ura_on_terminal=opts["adapter_options"].get("stop_ura_on_terminal", False),
-                reset_images=opts.get("reset_cache_images", False), prefetch=robot.get("prefetch", False),
-                transition_cache_bytes=opts.get("transition_cache_bytes", 0),
-                lora_layers=lora["layers"], response_logits=True, pinned=True,
-                frozen_inputs=getattr(actor, "frozen_inputs", False), prox_logp_method=actor.prox_logp_method,
-                pack_prefix_calls=pack_prefix_calls, cuda_graph=not serving.disable_cuda_graph,
-                engine_max_tokens=context, sglang_context_length=serving.context_length)
+    return dict(
+        arm=robot["libero_arm"],
+        execution=opts["adapter_options"].get("execution", {}),
+        stop_ura_on_terminal=opts["adapter_options"].get("stop_ura_on_terminal", False),
+        reset_images=opts.get("reset_cache_images", False),
+        prefetch=robot.get("prefetch", False),
+        transition_cache_bytes=opts.get("transition_cache_bytes", 0),
+        lora_layers=lora["layers"],
+        response_logits=True,
+        pinned=True,
+        frozen_inputs=getattr(actor, "frozen_inputs", False),
+        prox_logp_method=actor.prox_logp_method,
+        pack_prefix_calls=pack_prefix_calls,
+        cuda_graph=not serving.disable_cuda_graph,
+        engine_max_tokens=context,
+        sglang_context_length=serving.context_length,
+    )
 
 
 def plan(config, robot):
@@ -112,7 +150,9 @@ def plan(config, robot):
         raise ValueError("Use Ray or Slurm for multiple nodes")
     if not Path(config.cluster.fileroot).is_absolute():
         raise ValueError("Use an absolute cluster.fileroot shared across the job")
-    if config.allocation_mode or any((config.critic, config.teacher, config.mopd, config.ref, config.valid_dataset)):
+    if config.allocation_mode or any(
+        (config.critic, config.teacher, config.mopd, config.ref, config.valid_dataset)
+    ):
         raise ValueError("Use actor and rollout backends only for this reference-free robot GRPO entry point")
     actor, rollout = config.actor, config.rollout
     if getattr(actor, "frozen_inputs", False) and "libero_arm" not in robot:
@@ -121,7 +161,12 @@ def plan(config, robot):
         raise ValueError("Prefix packing requires the pinned LIBERO RobotActor")
     if actor.kl_ctl or actor.optimizer is None:
         raise ValueError("Robot GRPO requires kl_ctl=0 and a trainable actor")
-    if actor._version != "v1" or rollout._version != "v1" or not rollout.agent or rollout.agent.mode != "inline":
+    if (
+        actor._version != "v1"
+        or rollout._version != "v1"
+        or not rollout.agent
+        or rollout.agent.mode != "inline"
+    ):
         raise ValueError("RobotAgent requires the AReaL v1 inline proxy workflow")
     if rollout.agent.agent_cls_path != WORKFLOW:
         raise ValueError(f"Set rollout.agent.agent_cls_path to {WORKFLOW}")
@@ -145,12 +190,25 @@ def plan(config, robot):
     used = train.parallel.world_size + serve.parallel.world_size
     placement = rollout.scheduling_strategy
     if actor.scheduling_strategy.type != "separation" or placement.type != "separation":
-        if not (scheduler == "local" and nodes == width == 1 and used == 2
-                and "libero_arm" in robot and train.backend == "fsdp"
-                and actor.scheduling_strategy.type == "separation"
-                and placement.type == "colocation" and placement.target == "actor" and placement.fork):
-            raise ValueError("Use separate allocations or the one-GPU LIBERO profile with a forked rollout worker")
-        if not (config.enable_offload and config.sglang.enable_memory_saver and rollout.max_head_offpolicyness == 0):
+        if not (
+            scheduler == "local"
+            and nodes == width == 1
+            and used == 2
+            and "libero_arm" in robot
+            and train.backend == "fsdp"
+            and actor.scheduling_strategy.type == "separation"
+            and placement.type == "colocation"
+            and placement.target == "actor"
+            and placement.fork
+        ):
+            raise ValueError(
+                "Use separate allocations or the one-GPU LIBERO profile with a forked rollout worker"
+            )
+        if not (
+            config.enable_offload
+            and config.sglang.enable_memory_saver
+            and rollout.max_head_offpolicyness == 0
+        ):
             raise ValueError("One-GPU LIBERO requires actor offload, SGLang memory saver and zero policy lag")
         used = 1
     if used > nodes * width:
@@ -161,9 +219,9 @@ def plan(config, robot):
     # AReaL dispatches whole prompt groups, not individual samples, to DP heads.
     if batch < train.parallel.dp_size:
         raise ValueError("Provide at least one group per actor data-parallel rank")
-    if actor.use_lora != rollout.use_lora or (actor.use_lora and (
-        not rollout.lora_name or rollout.lora_name != config.gconfig.lora_name
-    )):
+    if actor.use_lora != rollout.use_lora or (
+        actor.use_lora and (not rollout.lora_name or rollout.lora_name != config.gconfig.lora_name)
+    ):
         raise ValueError("Match LoRA settings and provide gconfig.lora_name")
     if actor.use_lora and (
         not config.sglang.enable_lora or (config.sglang.max_lora_rank or 0) < actor.lora_rank
@@ -171,19 +229,32 @@ def plan(config, robot):
         raise ValueError("Enable SGLang LoRA with enough rank for the actor")
     if actor.use_lora and actor.weight_update_mode != "disk":
         raise ValueError("Use AReaL disk publication for LoRA")
-    if recovering(config) and not any((config.recover.freq_steps, config.recover.freq_epochs, config.recover.freq_secs)):
+    if recovering(config) and not any(
+        (config.recover.freq_steps, config.recover.freq_epochs, config.recover.freq_secs)
+    ):
         raise ValueError("Recovery has no checkpoint schedule. Set recover.freq_steps, for example to 1")
     settings = {}
     if "libero_arm" in robot:
         if train.parallel.world_size != train.parallel.dp_size:
             raise ValueError("Response-only projection requires pure FSDP data parallelism")
         settings = libero_settings(config, robot)
-    return dict(scheduler=scheduler, nodes=nodes, gpus_per_node=width, allocated_gpus=used,
-                actor=actor.backend, actor_gpus=train.parallel.world_size, rollout=rollout.backend,
-                rollout_gpus=serve.parallel.world_size, groups_per_batch=batch, samples_per_group=group,
-                samples_per_batch=batch * group, max_lag=rollout.max_head_offpolicyness,
-                weight_update_mode=actor.weight_update_mode, workflow=PINNED if settings else WORKFLOW,
-                optimizations=settings)
+    return dict(
+        scheduler=scheduler,
+        nodes=nodes,
+        gpus_per_node=width,
+        allocated_gpus=used,
+        actor=actor.backend,
+        actor_gpus=train.parallel.world_size,
+        rollout=rollout.backend,
+        rollout_gpus=serve.parallel.world_size,
+        groups_per_batch=batch,
+        samples_per_group=group,
+        samples_per_batch=batch * group,
+        max_lag=rollout.max_head_offpolicyness,
+        weight_update_mode=actor.weight_update_mode,
+        workflow=PINNED if settings else WORKFLOW,
+        optimizations=settings,
+    )
 
 
 def check_local_devices(required):
@@ -235,10 +306,18 @@ def train(config, robot):
     with RunJournal(root).lock():
         restarted = claim_trial(root, record, resume=recovering(config))
         name = launch_name()
-        ledger = Ledger(role_path(root, "controller", name), "controller", durable=True,
-                        accounting="libero_arm" in robot, restarted=restarted, **record["deployment"],
-                        groups_per_batch=resolved["groups_per_batch"], samples_per_group=resolved["samples_per_group"],
-                        max_lag=resolved["max_lag"], source_sha256=record["source_sha256"])
+        ledger = Ledger(
+            role_path(root, "controller", name),
+            "controller",
+            durable=True,
+            accounting="libero_arm" in robot,
+            restarted=restarted,
+            **record["deployment"],
+            groups_per_batch=resolved["groups_per_batch"],
+            samples_per_group=resolved["samples_per_group"],
+            max_lag=resolved["max_lag"],
+            source_sha256=record["source_sha256"],
+        )
         try:
             _train(config, robot, root, ledger, role_path(root, "learner", name))
         except BaseException as error:
@@ -267,10 +346,12 @@ def _train(config, robot, root, ledger, learner_path):
     trainer_cls, workflow, extra, owned = PPOTrainer, WORKFLOW, {}, {}
     if "libero_arm" in robot:
         from .robot_actor import RobotTrainer
+
         settings = libero_settings(config, robot)
         config.actor.target_modules = [
             f"layers.{layer}.self_attn.{suffix}"
-            for layer in settings["lora_layers"] for suffix in config.actor.target_modules
+            for layer in settings["lora_layers"]
+            for suffix in config.actor.target_modules
         ]
         trainer_cls, workflow = RobotTrainer, PINNED
         extra["dynamic_filter_fn"] = "roboareal.rollout.pinned.informative_group"
@@ -280,8 +361,10 @@ def _train(config, robot, root, ledger, learner_path):
             kwargs["update_path"] = trainer.weight_update_meta.path
             kwargs["controller_managed"] = True
             kwargs["pack_prefix_calls"] = settings["pack_prefix_calls"]
-            kwargs["generation"] = dict(max_new_tokens=config.gconfig.max_new_tokens,
-                                        context_window=config.rollout.agent.engine_max_tokens)
+            kwargs["generation"] = dict(
+                max_new_tokens=config.gconfig.max_new_tokens,
+                context_window=config.rollout.agent.engine_max_tokens,
+            )
             if recovering(config):
                 info = trainer.recover_info
                 revision = info.last_step_info.global_step + 1 if info else 0
@@ -305,8 +388,18 @@ def launch(argv, *, dry_run=False):
     resolved = plan(config, robot)
     record = trial_record(config, robot, resolved)
     problems = preflight(config, robot)
-    print(json.dumps(dict(resolved, trial=str(trial_root(config)), experiment_sha256=record["experiment_sha256"],
-                          preflight=problems), indent=2), flush=True)
+    print(
+        json.dumps(
+            dict(
+                resolved,
+                trial=str(trial_root(config)),
+                experiment_sha256=record["experiment_sha256"],
+                preflight=problems,
+            ),
+            indent=2,
+        ),
+        flush=True,
+    )
     check_trial(trial_root(config), record, resume=recovering(config))
     if not dry_run:
         if resolved["scheduler"] == "local":

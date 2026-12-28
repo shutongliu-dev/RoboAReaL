@@ -1,4 +1,5 @@
 """One persistent ManiSkill process, JSON transport, GPU PhysX and separate rendering."""
+
 import base64
 import hashlib
 import io
@@ -24,9 +25,9 @@ def main():
 
     slot = None
     if "--rgb-dir" in sys.argv:
-        slot = int(sys.argv[sys.argv.index("--slot")+1])
-        path = os.path.join(sys.argv[sys.argv.index("--rgb-dir")+1],str(slot))
-        shared = np.memmap(path, dtype=np.uint8, mode="w+", shape=(512,512,3))
+        slot = int(sys.argv[sys.argv.index("--slot") + 1])
+        path = os.path.join(sys.argv[sys.argv.index("--rgb-dir") + 1], str(slot))
+        shared = np.memmap(path, dtype=np.uint8, mode="w+", shape=(512, 512, 3))
     envs = {}
     cache = {}
     native = "--pose" in sys.argv
@@ -45,11 +46,17 @@ def main():
         if task not in ("PushCube-v1", "PullCube-v1"):
             raise ValueError("Unsupported task")
         if task not in envs:
-            envs[task] = gym.make(task, obs_mode="rgb" if native else "state", control_mode=mode, sim_backend=sim,
-                                  sensor_configs={"width":512, "height":512},
-                                  render_backend="none" if headless else "cuda:0",
-                                  render_mode=None if headless else "rgb_array", enhanced_determinism=True,
-                                  human_render_camera_configs={"width": 256, "height": 256}).unwrapped
+            envs[task] = gym.make(
+                task,
+                obs_mode="rgb" if native else "state",
+                control_mode=mode,
+                sim_backend=sim,
+                sensor_configs={"width": 512, "height": 512},
+                render_backend="none" if headless else "cuda:0",
+                render_mode=None if headless else "rgb_array",
+                enhanced_determinism=True,
+                human_render_camera_configs={"width": 256, "height": 256},
+            ).unwrapped
         return envs[task]
 
     def numpy_rng(rng):
@@ -65,12 +72,21 @@ def main():
     def snapshot():
         if env.agent.get_controller_state():
             raise ValueError("Controller needs its own state codec")
-        state = dict(seed=seed, vector=env.get_state().cpu().tolist(), elapsed=int(env.elapsed_steps.item()),
-                    terminal=terminal, reward=reward, rng={
-                        "python": random.getstate(), "numpy": numpy_rng(np.random),
-                        "env": numpy_rng(env._episode_rng), "main": numpy_rng(env._main_rng),
-                        "torch": encode_tensor(torch.get_rng_state()),
-                        "cuda": None if headless else encode_tensor(torch.cuda.get_rng_state())})
+        state = dict(
+            seed=seed,
+            vector=env.get_state().cpu().tolist(),
+            elapsed=int(env.elapsed_steps.item()),
+            terminal=terminal,
+            reward=reward,
+            rng={
+                "python": random.getstate(),
+                "numpy": numpy_rng(np.random),
+                "env": numpy_rng(env._episode_rng),
+                "main": numpy_rng(env._main_rng),
+                "torch": encode_tensor(torch.get_rng_state()),
+                "cuda": None if headless else encode_tensor(torch.cuda.get_rng_state()),
+            },
+        )
         if verified_replay:
             state["controls"] = controls
         return state
@@ -131,7 +147,7 @@ def main():
         return env.agent.tcp.pose.p[0].cpu().numpy()
 
     try:
-        for cmd in (requests(sys.stdin.buffer) if binary else map(json.loads,sys.stdin)):
+        for cmd in requests(sys.stdin.buffer) if binary else map(json.loads, sys.stdin):
             op = cmd["op"]
             if op in ("restore", "reset"):
                 if op == "restore":
@@ -146,9 +162,17 @@ def main():
                     task = cmd["task"]
                 env = select(task)
                 current = task
-                contract = dict(task=task, backend="mani_skill", version=getattr(mani_skill, "__version__", "unknown"),
-                                controller=mode, physics=sim, hz=env.control_freq,
-                                sim_hz=env.sim_freq, robot=str(env.agent.uid), codec=1)
+                contract = dict(
+                    task=task,
+                    backend="mani_skill",
+                    version=getattr(mani_skill, "__version__", "unknown"),
+                    controller=mode,
+                    physics=sim,
+                    hz=env.control_freq,
+                    sim_hz=env.sim_freq,
+                    robot=str(env.agent.uid),
+                    codec=1,
+                )
                 if headless:
                     contract["observation"] = "tcp_only"
                 if fresh_scene:
@@ -157,7 +181,7 @@ def main():
                     contract["restore"] = "verified_replay"
                 controls = []
                 terminal = success = False
-                reward = 0.
+                reward = 0.0
                 if op == "restore":
                     if contract != frame["contract"]:
                         raise ValueError("Incompatible state contract")
@@ -165,21 +189,31 @@ def main():
                     seed = state["seed"]
                     if verified_replay:
                         replay(state)
-                        delta = 0.
+                        delta = 0.0
                     else:
                         reward = state["reward"]
                         delta = restore(state)
-                    result = dict(key=cmd["key"], max_abs=delta, verified=True,
-                                  strategy=contract.get("restore", "native"), replayed_steps=len(controls))
+                    result = dict(
+                        key=cmd["key"],
+                        max_abs=delta,
+                        verified=True,
+                        strategy=contract.get("restore", "native"),
+                        replayed_steps=len(controls),
+                    )
                 else:
                     seed = cmd["seed"]
                     reset_scene()
                     # Only the scripted reset fixture sees scene geometry.
                     sign = 1 if task == "PushCube-v1" else -1
-                    anchor = env.obj.pose.p[0].cpu().numpy() + np.array([-sign*.065, 0., .01])
+                    anchor = env.obj.pose.p[0].cpu().numpy() + np.array([-sign * 0.065, 0.0, 0.01])
                     result = dict(fixture=anchor.tolist())
-                result.update(contract=contract, host=socket.gethostname(), pid=os.getpid(),
-                              pci=None if headless else env._render_device.pci_string, tcp=tcp().tolist())
+                result.update(
+                    contract=contract,
+                    host=socket.gethostname(),
+                    pid=os.getpid(),
+                    pci=None if headless else env._render_device.pci_string,
+                    tcp=tcp().tolist(),
+                )
             elif current is None:
                 raise ValueError("Missing reset")
             elif op == "snapshot":
@@ -204,33 +238,54 @@ def main():
                     result.update(qpos=obs["agent"]["qpos"][0].tolist(), task=current)
             elif op == "chunk":
                 actions = np.array(cmd["actions"], dtype=np.float32)
-                if not native or terminal or actions.shape != (10,7) or not np.isfinite(actions).all():
+                if not native or terminal or actions.shape != (10, 7) or not np.isfinite(actions).all():
                     raise ValueError("Invalid native action or episode state")
                 for i, action in enumerate(actions):
                     last_reward = advance(action)
                     if terminal:
                         break
-                result = dict(success=success, terminal=terminal, reward=reward, tcp=tcp().tolist(),
-                              count=i+1, elapsed=int(env.elapsed_steps.item()), last_reward=last_reward)
+                result = dict(
+                    success=success,
+                    terminal=terminal,
+                    reward=reward,
+                    tcp=tcp().tolist(),
+                    count=i + 1,
+                    elapsed=int(env.elapsed_steps.item()),
+                    last_reward=last_reward,
+                )
             elif op == "execute":
                 if terminal:
                     raise ValueError("No action allowed after termination")
                 target = np.array(cmd["target"], dtype=np.float32)
                 speed = cmd["speed"]
-                if target.shape != (3,) or not np.isfinite(target).all() or not 0 < speed <= 1 or not 1 <= cmd["steps"] <= 40:
+                if (
+                    target.shape != (3,)
+                    or not np.isfinite(target).all()
+                    or not 0 < speed <= 1
+                    or not 1 <= cmd["steps"] <= 40
+                ):
                     raise ValueError("Invalid motion")
                 for i in range(cmd["steps"]):
-                    action = np.r_[np.clip((target - tcp()) / .055, -speed, speed), -1].astype(np.float32)
+                    action = np.r_[np.clip((target - tcp()) / 0.055, -speed, speed), -1].astype(np.float32)
                     if native:
                         action = np.r_[action[:3], np.zeros(3), action[3]].astype(np.float32)
                     last_reward = advance(action)
                     if terminal:
                         break
-                result = dict(success=success, terminal=terminal, reward=reward, tcp=tcp().tolist(),
-                              count=i+1, elapsed=int(env.elapsed_steps.item()), last_reward=last_reward)
+                result = dict(
+                    success=success,
+                    terminal=terminal,
+                    reward=reward,
+                    tcp=tcp().tolist(),
+                    count=i + 1,
+                    elapsed=int(env.elapsed_steps.item()),
+                    last_reward=last_reward,
+                )
             else:
                 raise ValueError("Unknown request")
-            payload = pack_message(result) if binary else (json.dumps(result,allow_nan=False)+"\n").encode()
+            payload = (
+                pack_message(result) if binary else (json.dumps(result, allow_nan=False) + "\n").encode()
+            )
             wire.write(payload)
             wire.flush()
     finally:

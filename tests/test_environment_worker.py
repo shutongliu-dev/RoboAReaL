@@ -110,7 +110,9 @@ class WorkerTests(unittest.TestCase):
         self.failover("json")
 
     def test_bundled_reads_are_independent_isolated_and_invalidated(self):
-        w = EnvironmentWorker("only_in_child:Bundled", 0, 0, WorkerTarget(**self.target), self.root / "worker.log")
+        w = EnvironmentWorker(
+            "only_in_child:Bundled", 0, 0, WorkerTarget(**self.target), self.root / "worker.log"
+        )
         self.addCleanup(w.close)
         w.reset(4)
         self.assertEqual(w.step({"delta": 3}), {"position": 7, "terminated": False})
@@ -144,13 +146,19 @@ class WorkerTests(unittest.TestCase):
             w.snapshot()
 
     def test_malformed_bundle_closes_channel_without_reusing_a_previous_snapshot(self):
-        w = EnvironmentWorker("only_in_child:Bundled", 0, 0, WorkerTarget(**self.target), self.root / "worker.log")
+        w = EnvironmentWorker(
+            "only_in_child:Bundled", 0, 0, WorkerTarget(**self.target), self.root / "worker.log"
+        )
         self.addCleanup(w.close)
         w.reset(4)
         w.step({"delta": 1})
         self.assertEqual(w.snapshot()["position"], 5)
-        bad = {"seq": w.sequence + 1, "result": {}, "compute_ns": 0,
-               "reads": {"snapshot": {}, "view": "full", "observation": {}}}
+        bad = {
+            "seq": w.sequence + 1,
+            "result": {},
+            "compute_ns": 0,
+            "reads": {"snapshot": {}, "view": "full", "observation": {}},
+        }
         with patch.object(w.client, "exchange", return_value=bad):
             with self.assertRaisesRegex(ValueError, "readback"):
                 w.step({"delta": 3})
@@ -163,9 +171,13 @@ class WorkerTests(unittest.TestCase):
         self.failover("msgpack")
 
     def failover(self, transport):
-        options = dict(command=["agent"], reward=f"{__name__}:WorkerTests", tasks=[{"seed": 2}],
-                       environment=self.factory,
-                       workers=[dict(self.target, transport=transport, standby={"gpu": 7})])
+        options = dict(
+            command=["agent"],
+            reward=f"{__name__}:WorkerTests",
+            tasks=[{"seed": 2}],
+            environment=self.factory,
+            workers=[dict(self.target, transport=transport, standby={"gpu": 7})],
+        )
         args = SimpleNamespace(episode_timeout=20, render_gpus=[0, 4], output=self.root)
         adapter = CommandAgent(args, options)
         slot = _Slot(2, 0, SimpleNamespace(adapter=adapter, recovery=Recovery(interval=3)))
@@ -197,19 +209,40 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(w.metrics.profile()["step"]["failures"], 1)
 
     def test_reject_bad_worker_configuration_at_plan(self):
-        config = dict(model=str(self.root), output=str(self.root / "training"), actor_gpus=[2],
-                      inference_gpus=[0], render_gpus=[0, 1])
+        config = dict(
+            model=str(self.root),
+            output=str(self.root / "training"),
+            actor_gpus=[2],
+            inference_gpus=[0],
+            render_gpus=[0, 1],
+        )
+
         def plan(workers, factory=self.factory):
-            return RoboAReaL(config, agent=["agent"], reward="project:grade", tasks=[{"seed": 0}],
-                             environment=factory, workers=workers).plan()
+            return RoboAReaL(
+                config,
+                agent=["agent"],
+                reward="project:grade",
+                tasks=[{"seed": 0}],
+                environment=factory,
+                workers=workers,
+            ).plan()
+
         self.assertEqual(plan([self.target])["render_gpus"], [0, 1])
         plan([self.target, dict(self.target, host="worker-a")])
         self.assertFalse((self.root / "training").exists())
         with self.assertRaises(ValueError):
             plan([self.target], factory=None)
-        for invalid in ([], "a", [self.target]*3, [{}], [dict(self.target, standby="bad")],
-                        [dict(self.target, host="-invalid")], [dict(self.target, timeout=0)],
-                        [dict(self.target, gpu=True)], [dict(self.target, transport="pickle")]):
+        for invalid in (
+            [],
+            "a",
+            [self.target] * 3,
+            [{}],
+            [dict(self.target, standby="bad")],
+            [dict(self.target, host="-invalid")],
+            [dict(self.target, timeout=0)],
+            [dict(self.target, gpu=True)],
+            [dict(self.target, transport="pickle")],
+        ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 plan(invalid)
 

@@ -5,6 +5,7 @@ It receives ROBOAREAL_GATEWAY_URL / ROBOAREAL_SESSION_ID and uses the gateway
 HTTP API (or MCP) to observe, move and finish. Real agents replace this tiny
 policy with their own prompts, model calls, planning and tool semantics.
 """
+
 import json
 import math
 import os
@@ -26,9 +27,12 @@ def call(gateway, path, body=None):
 def main():
     gateway = os.environ["ROBOAREAL_GATEWAY_URL"]
     session = os.environ["ROBOAREAL_SESSION_ID"]
+
     def tool(name, arguments):
-        return call(gateway, f"/v1/tools/{name}/call",
-                    {"arguments": arguments, "session_id": session})["result"]
+        return call(gateway, f"/v1/tools/{name}/call", {"arguments": arguments, "session_id": session})[
+            "result"
+        ]
+
     state = tool("observe_robot", {})
     for _ in range(12):
         target = state["fixture"]

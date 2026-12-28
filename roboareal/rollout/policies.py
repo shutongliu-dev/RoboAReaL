@@ -20,14 +20,27 @@ from .trial import URA_TOOL_SCOPE, model_manifest, option_digests, read_trial
 FOLDER = "policies"
 FILES = ("adapter_config.json", "adapter_model.safetensors")
 # Hold the physics and the URA exit condition fixed across training treatments.
-NATIVE_PANEL = dict(libero_arm="reference", stop_ura_on_terminal=True,
-                    agent_generation="training_limits_v1", require_complete_ura_requests=True,
-                    gdn_prefill_backend="triton", ura_tool_scope=URA_TOOL_SCOPE)
+NATIVE_PANEL = dict(
+    libero_arm="reference",
+    stop_ura_on_terminal=True,
+    agent_generation="training_limits_v1",
+    require_complete_ura_requests=True,
+    gdn_prefill_backend="triton",
+    ura_tool_scope=URA_TOOL_SCOPE,
+)
 # Lost worker records hide sampled groups, not which weights were published.
 _WORKER_PROBLEMS = {"worker_corrupt_lines", "worker_lost_records", "untraced_groups"}
 # Launch settings that evaluation chooses itself, as in legacy run journals.
-_LAUNCH_ONLY = {"resume", "profile_gpu", "parallel_replicas", "replica_gpus", "policy_gpu", "render_gpus",
-                "port", "memory_fraction"}
+_LAUNCH_ONLY = {
+    "resume",
+    "profile_gpu",
+    "parallel_replicas",
+    "replica_gpus",
+    "policy_gpu",
+    "render_gpus",
+    "port",
+    "memory_fraction",
+}
 
 
 def policy_path(root: Path, revision: int, digest: str) -> Path:
@@ -89,8 +102,15 @@ def evaluation_run(root: Path) -> tuple[dict, list[dict]]:
     templates = job_templates(training_seed=experiment["learning"]["seed"])
     if arm not in templates:
         raise ValueError(f"Unknown LIBERO training arm {arm}")
-    job = _expand(dict(templates[NATIVE_PANEL["libero_arm"]], output=str(root),
-                       actor_gpus=[0], inference_gpus=[1], render_gpus=[1]))
+    job = _expand(
+        dict(
+            templates[NATIVE_PANEL["libero_arm"]],
+            output=str(root),
+            actor_gpus=[0],
+            inference_gpus=[1],
+            render_gpus=[1],
+        )
+    )
     if model_manifest(job["model"]) != experiment["model"]:
         raise ValueError("MODEL differs from the base model of this trial")
     _, args = job_args(job)
@@ -98,13 +118,18 @@ def evaluation_run(root: Path) -> tuple[dict, list[dict]]:
     options = option_digests(args.backend_options["adapter_options"], libero=True)
     # Compare task identity independently of the training execution mode.
     trained = {k: v for k, v in task["adapter_options"].items() if k != "stop_ura_on_terminal"}
-    if (options != trained or task["adapter"] != args.backend_options["adapter"]
-            or any(task[k] != getattr(args, k) for k in ("turn_limit", "episode_timeout"))):
+    if (
+        options != trained
+        or task["adapter"] != args.backend_options["adapter"]
+        or any(task[k] != getattr(args, k) for k in ("turn_limit", "episode_timeout"))
+    ):
         raise ValueError("The LIBERO task in this checkout differs from the one this trial was trained on")
     args.backend_options["adapter_options"]["stop_ura_on_terminal"] = NATIVE_PANEL["stop_ura_on_terminal"]
     # On SM90 the vLLM default can build dozens of FlashInfer kernels on first
     # use. Use the same Triton implementation for every native held-out case.
-    args.backend_options["chat_options"].extend(["--gdn-prefill-backend", NATIVE_PANEL["gdn_prefill_backend"]])
+    args.backend_options["chat_options"].extend(
+        ["--gdn-prefill-backend", NATIVE_PANEL["gdn_prefill_backend"]]
+    )
     learning = experiment["learning"]
     context = learning.get("rollout.agent.engine_max_tokens", args.max_model_len)
     limit = learning.get("gconfig.max_new_tokens", 1024)

@@ -7,8 +7,13 @@ from roboareal.backends.worker import WorkerClient, worker_command
 
 
 def connect(python, gpu, source, checkpoint, rgb_dir, log):
-    cmd = worker_command(python, Path(__file__).resolve().parents[2], "recipes.rua.pi05", gpu=gpu,
-                         arguments=["--source", source, "--checkpoint", checkpoint, "--rgb-dir", rgb_dir])
+    cmd = worker_command(
+        python,
+        Path(__file__).resolve().parents[2],
+        "recipes.rua.pi05",
+        gpu=gpu,
+        arguments=["--source", source, "--checkpoint", checkpoint, "--rgb-dir", rgb_dir],
+    )
     return WorkerClient(cmd, log, 480)
 
 
@@ -26,8 +31,14 @@ def replicas(owner, output, options):
     directory = Path(space.name)
     clients = []
     for i, gpu in enumerate(gpus):
-        client = connect(options["python"], int(gpu), options["source"], options["checkpoint"],
-                         directory, output/f"pi05-{i}.log")
+        client = connect(
+            options["python"],
+            int(gpu),
+            options["source"],
+            options["checkpoint"],
+            directory,
+            output / f"pi05-{i}.log",
+        )
         owner.on_close(client.close)
         if client.exchange(dict(op="ping")).get("backend") != "gpu":
             raise RuntimeError("The native OpenPI replica did not initialize a GPU")
@@ -41,7 +52,7 @@ def replicas(owner, output, options):
         # Use the same compiled shape regardless of concurrent arrivals.
         # Duplicate rows have no simulator side effects or additional RNG draws.
         if padded:
-            items = [*items, *([items[-1]] * (size-count))]
+            items = [*items, *([items[-1]] * (size - count))]
         if len(items) == 1:
             return [client.exchange(dict(op="infer", **items[0]))]
         return client.exchange(dict(op="batch", items=items))["chunks"][:count]
@@ -52,6 +63,11 @@ def replicas(owner, output, options):
 def provision(owner, output, options):
     """Return the shared frame directory and a synchronous, scheduled VLA call."""
     directory, run = replicas(owner, output, options)
-    handle = owner.batch_service("openpi", "vla", run, max_batch=options.get("max_batch", 1),
-                                 window_s=options.get("window_ms", 4) / 1000)
+    handle = owner.batch_service(
+        "openpi",
+        "vla",
+        run,
+        max_batch=options.get("max_batch", 1),
+        window_s=options.get("window_ms", 4) / 1000,
+    )
     return directory, handle

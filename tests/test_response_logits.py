@@ -35,7 +35,7 @@ class ResponseProjectionTests(unittest.TestCase):
         x = torch.randn(12, 4, dtype=torch.float64, generator=gen, requires_grad=True)
         head = torch.randn(4, 7, dtype=torch.float64, generator=gen, requires_grad=True)
         ids = torch.randint(0, 7, (1, 12), generator=gen)
-        mask = torch.tensor([0., 0., 1., 1., 0., 0., 0., 1., 1., 1., 0., 0.])
+        mask = torch.tensor([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0])
         actor = Actor()
 
         def compute(sparse):
@@ -46,14 +46,20 @@ class ResponseProjectionTests(unittest.TestCase):
             scores, entropy = actor._compute_logprobs_entropy(logits, inputs)
             prefix = actor._compute_logprobs(logits, inputs)
             lo, hi = actor._get_vocab_min_max_logits(logits)
-            loss = ((scores + .001 * entropy) * mask).sum()
-            return loss, *(t * mask for t in (scores, entropy, prefix, lo, hi)), *torch.autograd.grad(loss, (x, head))
+            loss = ((scores + 0.001 * entropy) * mask).sum()
+            return (
+                loss,
+                *(t * mask for t in (scores, entropy, prefix, lo, hi)),
+                *torch.autograd.grad(loss, (x, head)),
+            )
 
         dense, selected = compute(False), compute(True)
         for original, reduced in zip(dense, selected, strict=True):
             torch.testing.assert_close(original, reduced, rtol=1e-12, atol=1e-12)
         self.assertGreater(selected[-2][0].abs().sum().item(), 0)
-        self.assertIsNone(actor._prepare_mb_inputs(dict(input_ids=ids, loss_mask=mask.zero_()))[0].get("logits_to_keep"))
+        self.assertIsNone(
+            actor._prepare_mb_inputs(dict(input_ids=ids, loss_mask=mask.zero_()))[0].get("logits_to_keep")
+        )
         actor.enable_tree_training = True
         with self.assertRaisesRegex(ValueError, "ordinary FSDP"):
             actor._prepare_mb_inputs(dict(input_ids=ids, loss_mask=mask))

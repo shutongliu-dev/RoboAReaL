@@ -44,36 +44,57 @@ def run_metrics(root):
             if decision.get("reason"):
                 rejected[int(path.parent.name)] = decision["reason"]
     finished_ids = {row["group"] for row in completed}
-    waiting = [row["group"] for row in admissions if row["group"] not in consumed and row["group"] not in rejected]
+    waiting = [
+        row["group"] for row in admissions if row["group"] not in consumed and row["group"] not in rejected
+    ]
     episodes = [episode for row in completed for episode in row["episodes"]]
     consumed_episodes = sum(len(row["episodes"]) for row in completed if row["group"] in consumed)
-    end = max([row["completed_ns"] for row in completed]
-              + [row["publication"]["routing_committed_ns"] for row in updates], default=min(started, default=0))
+    end = max(
+        [row["completed_ns"] for row in completed]
+        + [row["publication"]["routing_committed_ns"] for row in updates],
+        default=min(started, default=0),
+    )
     if not (root / "result.json").exists():
         end = time.time_ns()
     elapsed = (end - min(started, default=end)) / 10**9
-    report = {"active_revision": active["revision"], "committed_updates": len(updates),
-              "groups_admitted": len(admissions), "groups_completed": len(completed),
-              "groups_rejected_by_reason": dict(Counter(rejected.values())),
-              "ready_unconsumed": sorted(set(waiting) & finished_ids),
-              "unfinished": sorted(set(waiting) - finished_ids),
-              "behavior_lag_counts": dict(Counter(row["lag"] for row in updates)),
-              "episodes_completed": len(episodes), "episodes_used": consumed_episodes, "wall_seconds": elapsed,
-              "completed_episodes_per_hour": len(episodes) * 3600 / elapsed if elapsed > 0 else None,
-              "used_episodes_per_hour": consumed_episodes * 3600 / elapsed if elapsed > 0 else None,
-              "ready_queue_seconds": sum(row["training_started_ns"] - row["rollout_completed_ns"] for row in updates) / 10**9,
-              "used_provider_seconds": sum(row["masks"].get("provider_seconds", 0.0) for row in updates),
-              "updates_with_provider_timing": sum("provider_seconds" in row["masks"] for row in updates),
-              "actor_seconds": sum(row["optimizer_finished_ns"] - row["training_started_ns"] for row in updates) / 10**9,
-              "publication_seconds": sum(row["publication"]["routing_committed_ns"] - row["publication"]["publish_started_ns"]
-                                         for row in updates) / 10**9}
+    report = {
+        "active_revision": active["revision"],
+        "committed_updates": len(updates),
+        "groups_admitted": len(admissions),
+        "groups_completed": len(completed),
+        "groups_rejected_by_reason": dict(Counter(rejected.values())),
+        "ready_unconsumed": sorted(set(waiting) & finished_ids),
+        "unfinished": sorted(set(waiting) - finished_ids),
+        "behavior_lag_counts": dict(Counter(row["lag"] for row in updates)),
+        "episodes_completed": len(episodes),
+        "episodes_used": consumed_episodes,
+        "wall_seconds": elapsed,
+        "completed_episodes_per_hour": len(episodes) * 3600 / elapsed if elapsed > 0 else None,
+        "used_episodes_per_hour": consumed_episodes * 3600 / elapsed if elapsed > 0 else None,
+        "ready_queue_seconds": sum(
+            row["training_started_ns"] - row["rollout_completed_ns"] for row in updates
+        )
+        / 10**9,
+        "used_provider_seconds": sum(row["masks"].get("provider_seconds", 0.0) for row in updates),
+        "updates_with_provider_timing": sum("provider_seconds" in row["masks"] for row in updates),
+        "actor_seconds": sum(row["optimizer_finished_ns"] - row["training_started_ns"] for row in updates)
+        / 10**9,
+        "publication_seconds": sum(
+            row["publication"]["routing_committed_ns"] - row["publication"]["publish_started_ns"]
+            for row in updates
+        )
+        / 10**9,
+    }
     for stage in ("wall_seconds", "simulator_seconds", "policy_seconds"):
         observed = [episode[stage] for episode in episodes if stage in episode]
         report["episode_wall_seconds" if stage == "wall_seconds" else stage] = {
-            "sum": sum(observed), "episodes_instrumented": len(observed),
+            "sum": sum(observed),
+            "episodes_instrumented": len(observed),
         }
-    report["artifact_bytes"] = {name: artifact_bytes(root / name) for name in
-                                ("policy-traces", "groups", "checkpoints", "registry", "sessions", "interrupted")}
+    report["artifact_bytes"] = {
+        name: artifact_bytes(root / name)
+        for name in ("policy-traces", "groups", "checkpoints", "registry", "sessions", "interrupted")
+    }
     return report
 
 
@@ -81,7 +102,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--keep-weights", type=int, help="List old generated weights eligible for removal")
-    parser.add_argument("--compress-session-logs", action="store_true", help="Compress inference logs in a stopped run")
+    parser.add_argument(
+        "--compress-session-logs", action="store_true", help="Compress inference logs in a stopped run"
+    )
     parser.add_argument("--apply", action="store_true", help="Apply requested maintenance to a stopped run")
     args = parser.parse_args()
     root = args.run.resolve(strict=True)
@@ -96,8 +119,15 @@ def main():
     journal = RunJournal(root)
     plan = maintain(journal, args.keep_weights, apply=args.apply) if args.keep_weights else {}
     with journal.lock():
-        logs = [path for path in root.glob("sessions/*/*.log") if path.is_file() and path.resolve() == path
-                and not path.with_suffix(".log.gz").exists()] if args.compress_session_logs else []
+        logs = (
+            [
+                path
+                for path in root.glob("sessions/*/*.log")
+                if path.is_file() and path.resolve() == path and not path.with_suffix(".log.gz").exists()
+            ]
+            if args.compress_session_logs
+            else []
+        )
         if args.apply:
             for path in logs:
                 destination = path.with_suffix(".log.gz")
@@ -105,15 +135,17 @@ def main():
                 with path.open("rb") as source, gzip.open(pending, "wb") as compressed:
                     shutil.copyfileobj(source, compressed)
                 with path.open("rb") as source, gzip.open(pending, "rb") as compressed:
-                    if hashlib.file_digest(source, "sha256").digest() != hashlib.file_digest(compressed, "sha256").digest():
+                    if (
+                        hashlib.file_digest(source, "sha256").digest()
+                        != hashlib.file_digest(compressed, "sha256").digest()
+                    ):
                         raise ValueError(f"Compressed log changed: {path}")
                 with pending.open("rb") as compressed:
                     os.fsync(compressed.fileno())
                 pending.replace(destination)
                 sync_directory(path.parent)
                 path.unlink()
-    print(json.dumps({"applied": args.apply, **plan,
-                      "session_logs": [str(path) for path in logs]}, indent=2))
+    print(json.dumps({"applied": args.apply, **plan, "session_logs": [str(path) for path in logs]}, indent=2))
 
 
 if __name__ == "__main__":

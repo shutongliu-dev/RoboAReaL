@@ -34,8 +34,16 @@ def _flag(value) -> bool:
     return value is None or type(value) is bool
 
 
-_FIELDS = dict(agent=_text, episode=_text, reward=_finite, success=_flag, truncated=_flag, calls=_count, images=_count,
-               tools=lambda value: isinstance(value, list) and all(isinstance(t, str) for t in value))
+_FIELDS = dict(
+    agent=_text,
+    episode=_text,
+    reward=_finite,
+    success=_flag,
+    truncated=_flag,
+    calls=_count,
+    images=_count,
+    tools=lambda value: isinstance(value, list) and all(isinstance(t, str) for t in value),
+)
 
 
 def _load_plan(root: Path) -> dict:
@@ -43,11 +51,15 @@ def _load_plan(root: Path) -> dict:
         plan = read_json(root / "evaluation-plan.json")
         tasks, steps, digests = plan["tasks"], plan["steps"], plan["digests"]
         sampling = plan.get("sampling")
-        valid = (all(isinstance(v, list) and v for v in (tasks, steps, digests))
-                 and all(map(_count, steps)) and len(set(steps)) == len(steps) == len(digests)
-                 and _text(plan["source"]) and all(map(_text, digests))
-                 and len(set(map(canonical, tasks))) == len(tasks)
-                 and (sampling is None or sampling == schedule(sampling["seed"])))
+        valid = (
+            all(isinstance(v, list) and v for v in (tasks, steps, digests))
+            and all(map(_count, steps))
+            and len(set(steps)) == len(steps) == len(digests)
+            and _text(plan["source"])
+            and all(map(_text, digests))
+            and len(set(map(canonical, tasks))) == len(tasks)
+            and (sampling is None or sampling == schedule(sampling["seed"]))
+        )
     except _ERRORS:
         valid = False
     if not valid:  # Raised outside the handler so that no path is chained.
@@ -68,14 +80,18 @@ def _load_summaries(root: Path, steps: list[int]) -> tuple[str, dict[int, dict]]
     if not isinstance(entries, list) or not all(map(_count, found)):
         return "invalid", {}
     by_step = dict(zip(found, entries))
-    if found != steps[:len(found)]:
+    if found != steps[: len(found)]:
         return "unexpected", by_step
     return ("complete" if len(found) == len(steps) else "partial"), by_step
 
 
 def _row_error(row, task, digest: str, sampling: dict | None) -> str | None:
-    if (not isinstance(row, dict) or any(k not in row or not valid(row[k]) for k, valid in _FIELDS.items())
-            or not _finite(row.get("seconds", 0)) or row.get("seconds", 0) < 0):
+    if (
+        not isinstance(row, dict)
+        or any(k not in row or not valid(row[k]) for k, valid in _FIELDS.items())
+        or not _finite(row.get("seconds", 0))
+        or row.get("seconds", 0) < 0
+    ):
         return "malformed"
     try:
         if canonical(row["task"]) != canonical(task):
@@ -138,18 +154,27 @@ def _recoveries(folder, panel, tasks, digest, sampling):
                 raise ValueError("Ambiguous episode")
             gateway = path.parent / "gateway"
             sessions = read_json(gateway / "sessions.json")["sessions"]
-            session, = [s for s in sessions if s["session_id"] == sid]
-            if (session["status"] != "closed" or session["kind"] != "agent"
-                    or session["policy"]["weight_sha256"] != digest):
+            (session,) = [s for s in sessions if s["session_id"] == sid]
+            if (
+                session["status"] != "closed"
+                or session["kind"] != "agent"
+                or session["policy"]["weight_sha256"] != digest
+            ):
                 raise ValueError("Unverified session")
             with (gateway / "resource-trace.jsonl").open(encoding="utf-8") as trace:
-                final, = [e for e in map(json.loads, trace)
-                          if e["kind"] == "session.finalize" and e["session_id"] == sid]
+                (final,) = [
+                    e
+                    for e in map(json.loads, trace)
+                    if e["kind"] == "session.finalize" and e["session_id"] == sid
+                ]
             if not _finite(final["reward"]) or final["reward"] != episode["reward"]:
                 raise ValueError("Conflicting reward")
             row = case_record(tasks[index], session["policy"], episode)
-            if (_row_error(row, tasks[index], digest, sampling) or not row["calls"]
-                    or row["calls"] != len(episode["image_counts"])):
+            if (
+                _row_error(row, tasks[index], digest, sampling)
+                or not row["calls"]
+                or row["calls"] != len(episode["image_counts"])
+            ):
                 raise ValueError("Invalid scored episode")
             candidates[index] = dict(row, recovered_from_episode=True)
         except _ERRORS:
@@ -188,20 +213,38 @@ def _inspect_step(directory: Path, step: int, digest: str, panel: tuple, entry: 
     extra = sum(p.name not in names for p in directory.glob("case-*.json"))
     failed = [i for i in range(total) if (directory / f"attempt-failed-{i:05}.json").exists()]
     stats = None if missing or invalid or extra else _summarize(rows)
-    expected = None if stats is None else dict(
-        stats, step=step, digest=digest, recovered_cases=len(list(directory.glob("attempt-failed-*.json"))))
+    expected = (
+        None
+        if stats is None
+        else dict(
+            stats,
+            step=step,
+            digest=digest,
+            recovered_cases=len(list(directory.glob("attempt-failed-*.json"))),
+        )
+    )
     timed = [i for i in rows if "seconds" in rows[i]]
     slowest = max(timed, key=lambda i: rows[i]["seconds"], default=None)
     receipts = [row["sampling"] for row in rows.values()] if sampled else []
     report = dict(
-        step=step, digest=digest, complete=stats is not None, summary=_summary_status(entry, expected),
+        step=step,
+        digest=digest,
+        complete=stats is not None,
+        summary=_summary_status(entry, expected),
         stats=None if stats is None else {k: stats[k] for k in _STATS},
-        valid_cases=len(rows), missing=missing,
-        invalid=[dict(index=i, reason=invalid[i]) for i in sorted(invalid)], extra_case_files=extra,
-        failures=dict(recovered=[i for i in failed if i in rows], unresolved=[i for i in failed if i not in rows]),
+        valid_cases=len(rows),
+        missing=missing,
+        invalid=[dict(index=i, reason=invalid[i]) for i in sorted(invalid)],
+        extra_case_files=extra,
+        failures=dict(
+            recovered=[i for i in failed if i in rows], unresolved=[i for i in failed if i not in rows]
+        ),
         slowest=None if slowest is None else dict(index=slowest, seconds=rows[slowest]["seconds"]),
         draws=sum(len(r["draws"]) for r in receipts) if sampled else None,
-        rejected_after_terminal=sum(len(r.get("rejected_after_terminal", [])) for r in receipts) if sampled else None)
+        rejected_after_terminal=sum(len(r.get("rejected_after_terminal", [])) for r in receipts)
+        if sampled
+        else None,
+    )
     return report, expected
 
 
@@ -235,27 +278,47 @@ def _inspect(path: Path):
     tasks, steps, digests, sampling = plan["tasks"], plan["steps"], plan["digests"], plan.get("sampling")
     state, entries = _load_summaries(root, steps)
     folders = [root / f"step-{step}" for step in steps]
-    panels = [_load_cases(folder, tasks, digest, sampling) for folder, digest in zip(folders, digests, strict=True)]
-    recovery = [_recoveries(folder, panel, tasks, digest, sampling)
-                for folder, panel, digest in zip(folders, panels, digests, strict=True)]
+    panels = [
+        _load_cases(folder, tasks, digest, sampling) for folder, digest in zip(folders, digests, strict=True)
+    ]
+    recovery = [
+        _recoveries(folder, panel, tasks, digest, sampling)
+        for folder, panel, digest in zip(folders, panels, digests, strict=True)
+    ]
     _reject_duplicates(panels)
-    results, summaries = zip(*(
-        _inspect_step(folder, step, digest, panel, entries.get(step), sampling is not None)
-        for folder, step, digest, panel in zip(folders, steps, digests, panels, strict=True)
-    ))
+    results, summaries = zip(
+        *(
+            _inspect_step(folder, step, digest, panel, entries.get(step), sampling is not None)
+            for folder, step, digest, panel in zip(folders, steps, digests, panels, strict=True)
+        )
+    )
     pending = {}
-    for result, folder, cases, (candidates, conflicts) in zip(results, folders, panels, recovery, strict=True):
+    for result, folder, cases, (candidates, conflicts) in zip(
+        results, folders, panels, recovery, strict=True
+    ):
         result["recoverable_cases"] = sorted(candidates)
-        result["restored_cases"] = sorted(i for i, row in cases[0].items()
-                                          if row.get("recovered_from_episode") and i not in candidates)
+        result["restored_cases"] = sorted(
+            i for i, row in cases[0].items() if row.get("recovered_from_episode") and i not in candidates
+        )
         result["episode_conflicts"] = conflicts
         pending.update({folder / f"case-{i:05}.json": row for i, row in candidates.items()})
     rebuildable = all(r["complete"] and not r["episode_conflicts"] for r in results)
     safe = state in ("missing", "partial", "complete") and all(
-        r["summary"] in ("match", "missing") for r in results)
-    report = dict(complete=not pending and rebuildable and safe and state == "complete", rebuildable=rebuildable,
-                  can_finalize=rebuildable and safe, summaries=state, cases_per_step=len(tasks), steps=list(results))
-    return report, [entries.get(step, expected) for step, expected in zip(steps, summaries, strict=True)], pending
+        r["summary"] in ("match", "missing") for r in results
+    )
+    report = dict(
+        complete=not pending and rebuildable and safe and state == "complete",
+        rebuildable=rebuildable,
+        can_finalize=rebuildable and safe,
+        summaries=state,
+        cases_per_step=len(tasks),
+        steps=list(results),
+    )
+    return (
+        report,
+        [entries.get(step, expected) for step, expected in zip(steps, summaries, strict=True)],
+        pending,
+    )
 
 
 def inspect_panel(path: Path) -> dict:
@@ -267,13 +330,17 @@ def resume_prefix(path: Path) -> list[dict]:
     """Check all persisted rows before sampling. The caller holds the evaluator lock."""
     report, entries, pending = _inspect(path)
     if report["summaries"] in ("invalid", "unexpected") or any(
-        row["invalid"] or row["extra_case_files"] or row["episode_conflicts"] or row["summary"] in ("unverified", "mismatch")
-        or (not row["complete"] and not row["missing"]) for row in report["steps"]
+        row["invalid"]
+        or row["extra_case_files"]
+        or row["episode_conflicts"]
+        or row["summary"] in ("unverified", "mismatch")
+        or (not row["complete"] and not row["missing"])
+        for row in report["steps"]
     ):
         raise ValueError("Inconsistent evaluation data. Inspect the directory with panel-status")
     for case, record in pending.items():
         store_json(case, record, immutable=True)
-    return entries[:entries.index(None)] if None in entries else entries
+    return entries[: entries.index(None)] if None in entries else entries
 
 
 def finalize_panel(path: Path) -> dict:

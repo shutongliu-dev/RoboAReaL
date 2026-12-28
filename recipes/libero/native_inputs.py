@@ -23,8 +23,12 @@ def _sha(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     after = path.stat()
-    if (not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns
-            or before.st_ctime_ns != after.st_ctime_ns or before.st_size != after.st_size):
+    if (
+        not os.path.samestat(before, after)
+        or before.st_mtime_ns != after.st_mtime_ns
+        or before.st_ctime_ns != after.st_ctime_ns
+        or before.st_size != after.st_size
+    ):
         raise ValueError("Input changed during fingerprinting")
     return digest.hexdigest()
 
@@ -71,13 +75,16 @@ def _packages(role):
             raise ValueError(f"Cannot locate {name} sources")
         root = Path(next(iter(spec.submodule_search_locations)))
         record[name] = _sources(root, root.rglob("*.py"))
-    for name in (("openai-codex", "openai-codex-cli-bin") if role == "ura" else ("numpy", "robosuite", "mujoco")):
+    for name in (
+        ("openai-codex", "openai-codex-cli-bin") if role == "ura" else ("numpy", "robosuite", "mujoco")
+    ):
         try:
             record.setdefault("versions", {})[name] = version(name)
         except PackageNotFoundError:
             pass  # Source checkouts may have no dist-info.
     if role == "ura" and find_spec("codex_cli_bin"):
         from codex_cli_bin import bundled_codex_path
+
         record["bundled_cli_sha256"] = _sha(Path(bundled_codex_path()))
     return record
 
@@ -87,8 +94,14 @@ def _probe(env, role):
     child = dict(env, CUDA_VISIBLE_DEVICES="")
     if role == "ura" and env.get("URA_ROOT"):
         child["PYTHONPATH"] = os.pathsep.join(filter(None, (env["URA_ROOT"], env.get("PYTHONPATH"))))
-    process = subprocess.run([python, "-B", str(Path(__file__).resolve()), role], env=child,
-                             capture_output=True, text=True, check=True, timeout=90)
+    process = subprocess.run(
+        [python, "-B", str(Path(__file__).resolve()), role],
+        env=child,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=90,
+    )
     return json.loads(process.stdout.strip().split("\n")[-1])
 
 
@@ -107,7 +120,9 @@ def fingerprint_inputs(env):
         try:
             assets[name] = reader()
         except (OSError, ValueError, subprocess.SubprocessError):
-            problems.append(f"Cannot fingerprint {name} inputs. Check the study paths and interpreter packages")
+            problems.append(
+                f"Cannot fingerprint {name} inputs. Check the study paths and interpreter packages"
+            )
     return assets, problems
 
 

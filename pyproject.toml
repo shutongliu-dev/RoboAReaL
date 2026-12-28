@@ -29,3 +29,6 @@ workers = ["msgpack>=1"]
 [tool.pdm.build]
 includes = ["roboareal/**/*.py", "roboareal/viewer.html"]
 source-includes = ["requirements/alpha.txt"]
+
+[tool.ruff]
+line-length = 110

@@ -1,4 +1,5 @@
 """Launch one loopback-only policy service for a training run."""
+
 from contextlib import contextmanager
 import json
 import logging
@@ -16,10 +17,25 @@ from roboareal.backends.publication import verify_model_path, weight_kind, weigh
 
 
 def distributed_launch_keys(env):
-    return {key for key in env if key in {"RANK", "LOCAL_RANK", "GROUP_RANK", "ROLE_RANK", "WORLD_SIZE",
-                                           "LOCAL_WORLD_SIZE", "GROUP_WORLD_SIZE", "ROLE_WORLD_SIZE",
-                                           "MASTER_ADDR", "MASTER_PORT", "AREAL_SPMD_MODE"}
-            or key.startswith("TORCHELASTIC_")}
+    return {
+        key
+        for key in env
+        if key
+        in {
+            "RANK",
+            "LOCAL_RANK",
+            "GROUP_RANK",
+            "ROLE_RANK",
+            "WORLD_SIZE",
+            "LOCAL_WORLD_SIZE",
+            "GROUP_WORLD_SIZE",
+            "ROLE_WORLD_SIZE",
+            "MASTER_ADDR",
+            "MASTER_PORT",
+            "AREAL_SPMD_MODE",
+        }
+        or key.startswith("TORCHELASTIC_")
+    }
 
 
 def served_aliases(args, binding):
@@ -28,6 +44,7 @@ def served_aliases(args, binding):
     if weight_kind(binding) != "full":
         return [alias]
     import re
+
     match = re.fullmatch(r"(.*-v)(\d+)", alias)
     if match:
         prefix, first = match.group(1), int(match.group(2))
@@ -53,23 +70,39 @@ def engine_config(args, *, full, experiment, trial, concurrency):
             raise ValueError("The AReaL proxy requires LoRA")
         agent = AgentConfig(
             agent_cls_path="roboareal.inference.areal_proxy._Agent",
-            admin_api_key=secrets.token_urlsafe(32), engine_max_tokens=args.max_model_len,
-            **opts.get("proxy", {}))
+            admin_api_key=secrets.token_urlsafe(32),
+            engine_max_tokens=args.max_model_len,
+            **opts.get("proxy", {}),
+        )
         extra = {"agent": agent, "tokenizer_path": str(args.model)}
     return InferenceEngineConfig(
-        backend="sglang:d1" if proxy else "vllm:d1", **extra,
-        experiment_name=experiment, trial_name=trial,
-        use_lora=not full, lora_name="roboareal", request_timeout=120 if full else 60, request_retries=1,
-        consumer_batch_size=1, max_head_offpolicyness=args.max_lag,
+        backend="sglang:d1" if proxy else "vllm:d1",
+        **extra,
+        experiment_name=experiment,
+        trial_name=trial,
+        use_lora=not full,
+        lora_name="roboareal",
+        request_timeout=120 if full else 60,
+        request_retries=1,
+        consumer_batch_size=1,
+        max_head_offpolicyness=args.max_lag,
         max_concurrent_rollouts=concurrency,
-        check_trajectory_format=False, queue_size=max(4, args.max_lag + 2),
+        check_trajectory_format=False,
+        queue_size=max(4, args.max_lag + 2),
     )
 
 
 def sglang_text_dimensions(config):
     """Expose missing text dimensions to SGLang 0.5.10.post1's LoRA manager."""
-    fields = ("vocab_size", "hidden_size", "head_dim", "num_attention_heads", "num_key_value_heads",
-              "intermediate_size", "num_hidden_layers")
+    fields = (
+        "vocab_size",
+        "hidden_size",
+        "head_dim",
+        "num_attention_heads",
+        "num_key_value_heads",
+        "intermediate_size",
+        "num_hidden_layers",
+    )
     text = config.get("text_config", {})
     return {k: text[k] for k in fields if k not in config and k in text}
 
@@ -89,7 +122,8 @@ def sglang_lora_env(env):
         extra[processor] = extension
     else:
         logging.getLogger(__name__).warning(
-            "%s is already configured. Skipping the SGLang 0.5.10.post1 LoRA cleanup hook.", processor)
+            "%s is already configured. Skipping the SGLang 0.5.10.post1 LoRA cleanup hook.", processor
+        )
     return extra
 
 
@@ -119,21 +153,56 @@ def server_command(args, binding, names=None):
         if weight_kind(binding) != "lora":
             raise ValueError("The SGLang proxy currently requires LoRA bindings")
         python = options.get("sglang_python") or sys.executable
-        return [python, "-m", "sglang.launch_server", "--host", "127.0.0.1",
-                "--port", str(args.port), "--model-path", str(args.model),
-                "--dtype", "bfloat16", "--context-length", str(args.max_model_len),
-                "--mem-fraction-static", str(args.memory_fraction), "--disable-cuda-graph",
-                "--max-running-requests", str(max(4, getattr(args, "max_sequences", 0))),
-                "--lora-paths", binding["alias"] + "=" + binding["adapter"],
-                "--max-loras-per-batch", str(slots or max(2, args.max_lag + 1)),
-                *(["--random-seed", str(seed)] if seed is not None else []), *sglang_options(args, options)]
+        return [
+            python,
+            "-m",
+            "sglang.launch_server",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(args.port),
+            "--model-path",
+            str(args.model),
+            "--dtype",
+            "bfloat16",
+            "--context-length",
+            str(args.max_model_len),
+            "--mem-fraction-static",
+            str(args.memory_fraction),
+            "--disable-cuda-graph",
+            "--max-running-requests",
+            str(max(4, getattr(args, "max_sequences", 0))),
+            "--lora-paths",
+            binding["alias"] + "=" + binding["adapter"],
+            "--max-loras-per-batch",
+            str(slots or max(2, args.max_lag + 1)),
+            *(["--random-seed", str(seed)] if seed is not None else []),
+            *sglang_options(args, options),
+        ]
     model = weight_path(binding) if weight_kind(binding) == "full" and binding.get("path") else args.model
-    common = [sys.executable, "-m", "roboareal.inference.recorder",
-              "--host", "127.0.0.1", "--port", str(args.port), "--model", str(model),
-              "--max-num-seqs", str(max(4, len(args.render_gpus), getattr(args, "max_sequences", 0))),
-              "--gpu-memory-utilization", str(args.memory_fraction),
-              "--max-model-len", str(args.max_model_len), "--mm-processor-cache-gb", str(getattr(args, "processor_cache", 0)),
-              "--generation-config", "vllm", "--dtype", "bfloat16"]
+    common = [
+        sys.executable,
+        "-m",
+        "roboareal.inference.recorder",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(args.port),
+        "--model",
+        str(model),
+        "--max-num-seqs",
+        str(max(4, len(args.render_gpus), getattr(args, "max_sequences", 0))),
+        "--gpu-memory-utilization",
+        str(args.memory_fraction),
+        "--max-model-len",
+        str(args.max_model_len),
+        "--mm-processor-cache-gb",
+        str(getattr(args, "processor_cache", 0)),
+        "--generation-config",
+        "vllm",
+        "--dtype",
+        "bfloat16",
+    ]
     if seed is not None:
         common.extend(["--seed", str(seed)])
     compilation = options.get("vllm_compilation")
@@ -150,11 +219,25 @@ def server_command(args, binding, names=None):
         common.append("--enable-prefix-caching" if enabled else "--no-enable-prefix-caching")
     if weight_kind(binding) == "full":
         names = list(names or served_aliases(args, binding))
-        return [*common, "--served-model-name", *names,
-                "--worker-extension-cls", "areal.engine.vllm_ext.vllm_worker_extension.VLLMWorkerExtension"]
-    return [*common, "--served-model-name", "roboareal-base", "--enable-lora",
-            "--lora-modules", binding["alias"] + "=" + binding["adapter"],
-            "--max-loras", str(slots or 1), "--max-cpu-loras", str(max(4, args.max_lag + 2, slots or 1))]
+        return [
+            *common,
+            "--served-model-name",
+            *names,
+            "--worker-extension-cls",
+            "areal.engine.vllm_ext.vllm_worker_extension.VLLMWorkerExtension",
+        ]
+    return [
+        *common,
+        "--served-model-name",
+        "roboareal-base",
+        "--enable-lora",
+        "--lora-modules",
+        binding["alias"] + "=" + binding["adapter"],
+        "--max-loras",
+        str(slots or 1),
+        "--max-cpu-loras",
+        str(max(4, args.max_lag + 2, slots or 1)),
+    ]
 
 
 def check_loopback_port(port):
@@ -172,12 +255,16 @@ def serve_policy(args, logs, traces, registry, binding):
         del env[name]
     env.setdefault("VLLM_USE_DEEP_GEMM", "0")
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
-    env.update(CUDA_VISIBLE_DEVICES=str(args.policy_gpu), ROBOAREAL_POLICY_REGISTRY=str(registry),
-               ROBOAREAL_TRACES=str(traces), VLLM_SERVER_DEV_MODE="1",
-               VLLM_ALLOW_RUNTIME_LORA_UPDATING="1")
+    env.update(
+        CUDA_VISIBLE_DEVICES=str(args.policy_gpu),
+        ROBOAREAL_POLICY_REGISTRY=str(registry),
+        ROBOAREAL_TRACES=str(traces),
+        VLLM_SERVER_DEV_MODE="1",
+        VLLM_ALLOW_RUNTIME_LORA_UPDATING="1",
+    )
     if weight_kind(binding) == "full":
         env["ROBOAREAL_AREAL_SERVER"] = "1"
-    env["ROBOAREAL_FEATURES"] = "1" if getattr(args,"processor_cache",0) else "0"
+    env["ROBOAREAL_FEATURES"] = "1" if getattr(args, "processor_cache", 0) else "0"
     env["ROBOAREAL_PAIRED_DRAWS"] = "1" if getattr(args, "evaluation_sampling", None) is not None else "0"
     command = server_command(args, binding)
     if (getattr(args, "backend_options", None) or {}).get("provider") == "areal-sglang":
@@ -199,8 +286,9 @@ def serve_policy(args, logs, traces, registry, binding):
     log = logs / "policy.log"
     endpoint = f"http://127.0.0.1:{args.port}"
     with log.open("wb") as stream:
-        proc = subprocess.Popen(command, env=env, start_new_session=True,
-                                stdout=stream, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(
+            command, env=env, start_new_session=True, stdout=stream, stderr=subprocess.STDOUT
+        )
         try:
             deadline = time.monotonic() + args.startup_timeout
             while True:

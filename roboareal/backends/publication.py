@@ -42,8 +42,9 @@ def sync_checkpoint(path):
 @contextmanager
 def atomic_write(path, *, immutable=False, text=False):
     """Publish only after sync and close. Windows cannot unlink an open temporary file."""
-    stream = NamedTemporaryFile(dir=path.parent, delete=False, mode="w" if text else "wb",
-                                encoding="utf-8" if text else None)
+    stream = NamedTemporaryFile(
+        dir=path.parent, delete=False, mode="w" if text else "wb", encoding="utf-8" if text else None
+    )
     temporary = Path(stream.name)
     try:
         with stream:
@@ -134,7 +135,9 @@ def verify_weight(entry):
     checkpoints use the separate portable ``full_model_digest``.
     """
     if weight_kind(entry) != "lora":
-        raise ValueError("Full-weight bindings are verified by loading under FSDP; use full_model_digest for HF exports")
+        raise ValueError(
+            "Full-weight bindings are verified by loading under FSDP; use full_model_digest for HF exports"
+        )
     actual = adapter_digest(weight_path(entry))
     if actual != entry["weight_sha256"]:
         raise ValueError(f"Weight files do not match binding {entry['alias']}")
@@ -143,8 +146,16 @@ def verify_weight(entry):
 
 def loopback_address(endpoint):
     url = urlsplit(endpoint)
-    if (url.scheme != "http" or url.hostname != "127.0.0.1" or not url.port
-            or url.username or url.password or url.path or url.query or url.fragment):
+    if (
+        url.scheme != "http"
+        or url.hostname != "127.0.0.1"
+        or not url.port
+        or url.username
+        or url.password
+        or url.path
+        or url.query
+        or url.fragment
+    ):
         raise ValueError("The publication adapter requires an explicit private loopback server")
     return url.netloc
 
@@ -152,22 +163,28 @@ def loopback_address(endpoint):
 def verify_model_path(endpoint, alias, adapter):
     with urlopen(f"{endpoint}/v1/models", timeout=10) as response:
         paths = [item["root"] for item in json.load(response)["data"] if item["id"] == alias]
-    if len(paths) != 1 or not (paths[0] == str(adapter.resolve())
-                                or (adapter.is_absolute() and paths[0] == str(adapter))):
+    if len(paths) != 1 or not (
+        paths[0] == str(adapter.resolve()) or (adapter.is_absolute() and paths[0] == str(adapter))
+    ):
         raise ValueError(f"{endpoint} did not register {alias} with the exported weights")
 
 
 def restore_served_binding(endpoint, entry, *, sglang=False):
     loopback_address(endpoint)
     if weight_kind(entry) != "lora":
-        raise ValueError("Full-weight bindings are published through the weight synchronizer, not by adapter reload")
+        raise ValueError(
+            "Full-weight bindings are published through the weight synchronizer, not by adapter reload"
+        )
     adapter = Path(entry["adapter"])
     if adapter_digest(adapter) != entry["weight_sha256"]:
         raise ValueError(f"Archived weights changed for {entry['alias']}")
     route = "/load_lora_adapter" if sglang else "/v1/load_lora_adapter"
-    request = Request(endpoint + route,
-                      data=json.dumps({"lora_name": entry["alias"], "lora_path": str(adapter)}).encode(),
-                      headers={"Content-Type": "application/json"}, method="POST")
+    request = Request(
+        endpoint + route,
+        data=json.dumps({"lora_name": entry["alias"], "lora_path": str(adapter)}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
     with urlopen(request, timeout=30) as response:
         response.read()
     verify_model_path(endpoint, entry["alias"], adapter)
@@ -216,8 +233,12 @@ def disk_update(registry, revision):
     from areal.api.io_struct import WeightUpdateMeta
 
     return WeightUpdateMeta(
-        type="disk", path=str(registry / "weights" / f"weight_update_v{revision}"),
-        use_lora=True, lora_name="roboareal", version=revision, clear_checkpoint_after_load=False,
+        type="disk",
+        path=str(registry / "weights" / f"weight_update_v{revision}"),
+        use_lora=True,
+        lora_name="roboareal",
+        version=revision,
+        clear_checkpoint_after_load=False,
     )
 
 
@@ -243,9 +264,13 @@ def publish_native(actor, *, endpoint, registry, revision, digest, rollout=None,
             raise FileExistsError(f"Use a new registry after an incomplete export: {adapter}")
         if rollout is None:
             config = InferenceEngineConfig(
-                backend="vllm:d1", experiment_name=actor.config.experiment_name,
-                trial_name=actor.config.trial_name, use_lora=True, lora_name="roboareal",
-                request_timeout=60, request_retries=1,
+                backend="vllm:d1",
+                experiment_name=actor.config.experiment_name,
+                trial_name=actor.config.trial_name,
+                use_lora=True,
+                lora_name="roboareal",
+                request_timeout=60,
+                request_retries=1,
             )
             engine = native_rollout(endpoint, registry, config)
         else:
@@ -272,13 +297,20 @@ def publish_native(actor, *, endpoint, registry, revision, digest, rollout=None,
             sync_checkpoint(adapter)
             entry = make_binding(alias, revision, digest, adapter)
             store_json(binding_path(registry, alias), entry, immutable=True)
-            report = {"previous": old, "active": entry, "native_actor_revision": revision,
-                      "native_rollout_revision": revision, "publish_started_ns": started,
-                      "routing_committed_ns": time.time_ns()}
+            report = {
+                "previous": old,
+                "active": entry,
+                "native_actor_revision": revision,
+                "native_rollout_revision": revision,
+                "publish_started_ns": started,
+                "routing_committed_ns": time.time_ns(),
+            }
             if prepare_commit is not None:
                 prepare_commit(report)
                 report = {**report, "routing_committed_ns": time.time_ns()}
             actor.set_version(revision)
             rollout.set_version(revision)
-            store_json(registry / "active.json", {"alias": alias, "committed_ns": report["routing_committed_ns"]})
+            store_json(
+                registry / "active.json", {"alias": alias, "committed_ns": report["routing_committed_ns"]}
+            )
             return report

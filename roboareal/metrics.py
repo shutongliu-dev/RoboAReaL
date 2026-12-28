@@ -32,9 +32,17 @@ def device_samples(path, devices):
     indices = sorted(set(devices))
     if not indices or any(type(i) is not int or i < 0 for i in indices):
         raise ValueError("Require nonnegative GPU indices to profile")
-    command = guarded_command(["nvidia-smi", "-i", ",".join(map(str, indices)),
-                               "--query-gpu=timestamp,index,utilization.gpu,memory.used",
-                               "--format=csv,noheader,nounits", "-lms", "500"])
+    command = guarded_command(
+        [
+            "nvidia-smi",
+            "-i",
+            ",".join(map(str, indices)),
+            "--query-gpu=timestamp,index,utilization.gpu,memory.used",
+            "--format=csv,noheader,nounits",
+            "-lms",
+            "500",
+        ]
+    )
     with path.open("a") as stream:
         with subprocess.Popen(command, stdout=stream, start_new_session=True) as monitor:
             try:
@@ -62,8 +70,14 @@ def utilization(file, begin, end):
                 readings.setdefault(index, []).append((float(percent), float(mib)))
         except ValueError:
             continue
-    return {k:dict(mean_percent=round(mean(r[0] for r in rows),2),
-                   peak_mib=max(r[1] for r in rows), readings=len(rows)) for k,rows in readings.items()}
+    return {
+        k: dict(
+            mean_percent=round(mean(r[0] for r in rows), 2),
+            peak_mib=max(r[1] for r in rows),
+            readings=len(rows),
+        )
+        for k, rows in readings.items()
+    }
 
 
 def truncated_outcomes(success_flags):
@@ -77,8 +91,9 @@ def truncated_outcomes(success_flags):
 
 def percentiles(values):
     data = sorted(values)
-    return {f"p{p}": round(data[math.ceil(len(data) * p / 100)-1], 5) if data else None
-            for p in (50, 95, 99)}
+    return {
+        f"p{p}": round(data[math.ceil(len(data) * p / 100) - 1], 5) if data else None for p in (50, 95, 99)
+    }
 
 
 def stage_timings(row):
@@ -179,13 +194,15 @@ def evidence(root):
         if group["policy"] != admission["policy"] or group["group"] != gid:
             raise ValueError("Rollout identity differs from its admission")
         ends.append(group["completed_ns"])
-        group_s.append((group["completed_ns"] - admission["admitted_ns"])/1e9)
+        group_s.append((group["completed_ns"] - admission["admitted_ns"]) / 1e9)
         if gid in consumed:
             record = consumed[gid]
-            if (record["behavior_sha256"] != group["policy"]["weight_sha256"]
-                    or record["behavior_revision"] != group["policy"]["revision"]
-                    or not 0 <= record["lag"] <= config["configuration"]["max_lag"]
-                    or record["lag"] != record["source_revision"] - record["behavior_revision"]):
+            if (
+                record["behavior_sha256"] != group["policy"]["weight_sha256"]
+                or record["behavior_revision"] != group["policy"]["revision"]
+                or not 0 <= record["lag"] <= config["configuration"]["max_lag"]
+                or record["lag"] != record["source_revision"] - record["behavior_revision"]
+            ):
                 raise ValueError("Invalid behavior version or lag")
         for ep in group["episodes"]:
             version = ep.get("policy_version")
@@ -243,7 +260,7 @@ def evidence(root):
     rank_updates = 0
     for row in updates:
         for stage, (t0, t1) in stage_timings(row).items():
-            stage_seconds.setdefault(stage, []).append((t1-t0)/1e9)
+            stage_seconds.setdefault(stage, []).append((t1 - t0) / 1e9)
         ends.append(row["publication"]["routing_committed_ns"])
         accumulated.update(row["masks"])
         ranks = row.get("ranks", [])
@@ -255,8 +272,9 @@ def evidence(root):
             raise ValueError("Data parallel supervision does not match the committed token count")
         rank_updates += 1
         for rank in ranks:
-            lane = lanes.setdefault(str(rank["rank"]), {"responses": 0, "inputs": 0,
-                                                        "peak_mib": 0, "microbatches": 0})
+            lane = lanes.setdefault(
+                str(rank["rank"]), {"responses": 0, "inputs": 0, "peak_mib": 0, "microbatches": 0}
+            )
             lane["responses"] += rank["response_tokens"]
             lane["inputs"] += rank["input_tokens"]
             lane["microbatches"] += rank["microbatches"]
@@ -267,66 +285,95 @@ def evidence(root):
                     raise ValueError("Noncontiguous training phase timings")
                 last += phase["elapsed_ns"]
                 values = rank_phases.setdefault(str(rank["rank"]), {}).setdefault(
-                    phase["stage"], dict(wall_ms=[], cpu_ms=[], stream_ms=[]))
-                values["wall_ms"].append(phase["elapsed_ns"]/1e6)
-                values["cpu_ms"].append(phase["cpu_ns"]/1e6)
+                    phase["stage"], dict(wall_ms=[], cpu_ms=[], stream_ms=[])
+                )
+                values["wall_ms"].append(phase["elapsed_ns"] / 1e6)
+                values["cpu_ms"].append(phase["cpu_ns"] / 1e6)
                 if "stream_ms" in phase:
                     values["stream_ms"].append(phase["stream_ms"])
     if accumulated["context_tokens_in_loss"] or accumulated["turns"] != len(unique):
         raise ValueError("Mask or trace accounting failed")
     start = min(starts, default=0)
     end = max([*starts, *ends], default=0)
-    elapsed = (end-start)/1e9
+    elapsed = (end - start) / 1e9
     trained = sum(r["masks"].get("trained_tokens", r["masks"]["response_tokens"]) for r in updates)
     result = read_json(root / "result.json") if (root / "result.json").exists() else {}
     report = {
         "status": result.get("status", "completed" if result else "partial"),
         "startup_count": len(list(root.glob("startup-*.json"))),
-        "target_updates": training["steps"], "updates": len(updates),
-        "actor_world_size": world, "ranks": lanes, "updates_with_rank_receipts": rank_updates,
+        "target_updates": training["steps"],
+        "updates": len(updates),
+        "actor_world_size": world,
+        "ranks": lanes,
+        "updates_with_rank_receipts": rank_updates,
         "parameterization": config["initial"].get("kind", "lora"),
         "checkpoint_bytes": artifact_bytes(journal.checkpoints),
         "stage_s": {key: dict(n=len(values), **percentiles(values)) for key, values in stage_seconds.items()},
-        "initial_sha256": config["initial"]["weight_sha256"], "final_sha256": current["weight_sha256"],
-        "optimizer_restored": result.get("optimizer_restored"), "rng_restored": result.get("rng_restored"),
-        "admissions": len(starts), "completed_groups": len(group_s), "rejections": dict(reasons),
-        "complete_episodes": dict(agents), "consumed_episodes": dict(used_agents),
-        "calls": dict(counters), "tools": dict(tools), "consumed_masks": dict(accumulated),
+        "initial_sha256": config["initial"]["weight_sha256"],
+        "final_sha256": current["weight_sha256"],
+        "optimizer_restored": result.get("optimizer_restored"),
+        "rng_restored": result.get("rng_restored"),
+        "admissions": len(starts),
+        "completed_groups": len(group_s),
+        "rejections": dict(reasons),
+        "complete_episodes": dict(agents),
+        "consumed_episodes": dict(used_agents),
+        "calls": dict(counters),
+        "tools": dict(tools),
+        "consumed_masks": dict(accumulated),
         "lag": dict(Counter(str(r["lag"]) for r in updates)),
         "behavior_mae_on_policy": percentiles(r["logp_mae"] for r in updates if r["lag"] == 0),
-        "group_latency_s": percentiles(group_s), "episode_latency_s": percentiles(episode_s),
+        "group_latency_s": percentiles(group_s),
+        "episode_latency_s": percentiles(episode_s),
         "components": {k: percentiles(v) for k, v in components.items() if v},
-        "update_s": percentiles((r["optimizer_finished_ns"]-r["training_started_ns"])/1e9 for r in updates),
-        "publish_s": percentiles((r["publication"]["routing_committed_ns"] -
-                                  r["publication"]["publish_started_ns"])/1e9 for r in updates),
-        "observation_s": elapsed, "completed_episodes_s": sum(agents.values())/elapsed if elapsed else None,
-        "updates_per_hour": 3600*len(updates)/elapsed if elapsed else None,
-        "trained_tokens_s": trained/elapsed if elapsed else None,
-        "physics_steps_s": counters["physics_steps"]/elapsed if elapsed and
-                           counters["episodes_with_steps"] == sum(agents.values()) else None,
+        "update_s": percentiles(
+            (r["optimizer_finished_ns"] - r["training_started_ns"]) / 1e9 for r in updates
+        ),
+        "publish_s": percentiles(
+            (r["publication"]["routing_committed_ns"] - r["publication"]["publish_started_ns"]) / 1e9
+            for r in updates
+        ),
+        "observation_s": elapsed,
+        "completed_episodes_s": sum(agents.values()) / elapsed if elapsed else None,
+        "updates_per_hour": 3600 * len(updates) / elapsed if elapsed else None,
+        "trained_tokens_s": trained / elapsed if elapsed else None,
+        "physics_steps_s": counters["physics_steps"] / elapsed
+        if elapsed and counters["episodes_with_steps"] == sum(agents.values())
+        else None,
         "trace_bytes_including_eval": artifact_bytes(root / "policy-traces"),
-        "gpu_whole_device": utilization(root.with_suffix(".gpu"), start/1e9, end/1e9),
+        "gpu_whole_device": utilization(root.with_suffix(".gpu"), start / 1e9, end / 1e9),
     }
     if rank_phases:
         report["rank_phases"] = {
-            rank: {phase: {key: dict(n=len(values), **percentiles(values))
-                           for key, values in times.items() if values}
-                   for phase, times in phases.items()}
-            for rank, phases in rank_phases.items()}
+            rank: {
+                phase: {
+                    key: dict(n=len(values), **percentiles(values)) for key, values in times.items() if values
+                }
+                for phase, times in phases.items()
+            }
+            for rank, phases in rank_phases.items()
+        }
     if reused_ms or executed_ms:
         report["physical_transitions"] = dict(
-            logical_chunks=len(reused_ms) + len(executed_ms), executed_chunks=len(executed_ms),
-            reused_chunks=len(reused_ms), reused_ms=percentiles(reused_ms),
-            executed_ms=percentiles(executed_ms), **transitions)
+            logical_chunks=len(reused_ms) + len(executed_ms),
+            executed_chunks=len(executed_ms),
+            reused_chunks=len(reused_ms),
+            reused_ms=percentiles(reused_ms),
+            executed_ms=percentiles(executed_ms),
+            **transitions,
+        )
         if transitions["logical_controls"]:
             report["physical_transitions"]["control_reuse_fraction"] = (
-                transitions["reused_controls"] / transitions["logical_controls"])
+                transitions["reused_controls"] / transitions["logical_controls"]
+            )
         # Per-task physics_steps can include controls served from the cache.
         report["logical_physics_steps_s"] = report.pop("physics_steps_s")
     if checkpoints or recoveries:
         report["simulator_continuations"] = dict(
-            checkpoints=len(checkpoints), checkpoint_ms=percentiles(checkpoints),
-            replacements=len(recoveries), recovery_ms=percentiles(recoveries),
+            checkpoints=len(checkpoints),
+            checkpoint_ms=percentiles(checkpoints),
+            replacements=len(recoveries),
+            recovery_ms=percentiles(recoveries),
             replayed_chunks=replayed,
         )
     report.update(_session_metrics(root))

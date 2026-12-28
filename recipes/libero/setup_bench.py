@@ -33,9 +33,15 @@ def run_episode(adapter, env, task, root, name, cache):
                 gateway.call_tool("run_program", {"code": code}, session_id=name)
                 observations.append(digest(ep.observation))
         gateway.finalize_session(name)
-        return dict(seed=task["seed"], outcome=digest(observations), success=ep.observation["success"],
-                    prefix=ep.metrics["initial_steps"], final_step=ep.observation["step"],
-                    reset=report, elapsed_ms=(time.perf_counter_ns()-start)/1e6)
+        return dict(
+            seed=task["seed"],
+            outcome=digest(observations),
+            success=ep.observation["success"],
+            prefix=ep.metrics["initial_steps"],
+            final_step=ep.observation["step"],
+            reset=report,
+            elapsed_ms=(time.perf_counter_ns() - start) / 1e6,
+        )
     finally:
         gateway.close()
 
@@ -51,8 +57,10 @@ def main():
     parser.add_argument("--prefetch", action="store_true", help="Compare cold reuse with one spare worker")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
-    adapter = BowlTransfer(SimpleNamespace(output=args.output),
-                           dict(python=args.python, data=args.data, demos=list(range(args.seeds))))
+    adapter = BowlTransfer(
+        SimpleNamespace(output=args.output),
+        dict(python=args.python, data=args.data, demos=list(range(args.seeds))),
+    )
     if args.workers < 1 or args.seeds < 1:
         parser.error("Expected positive workers and seeds")
     envs = []
@@ -79,16 +87,20 @@ def main():
                     lookahead.worker.reset(400)
                 rows = []
                 for i in range(args.seeds):
-                    direction = 1 if trial < len(order)//2 else -1
+                    direction = 1 if trial < len(order) // 2 else -1
                     seed = i if direction == 1 else args.seeds - 1 - i
                     task = adapter.task(seed * len(adapter.agents))
                     start = time.perf_counter_ns()
                     if lookahead and i + 1 < args.seeds:
-                        lookahead.submit(adapter.preview_reset, (seed+direction) * len(adapter.agents))
-                    calls = [pool.submit(run_episode, adapter, env, task, args.output,
-                                         f"b{trial}-s{seed}-w{w}", cache) for w, env in enumerate(envs)]
+                        lookahead.submit(adapter.preview_reset, (seed + direction) * len(adapter.agents))
+                    calls = [
+                        pool.submit(
+                            run_episode, adapter, env, task, args.output, f"b{trial}-s{seed}-w{w}", cache
+                        )
+                        for w, env in enumerate(envs)
+                    ]
                     group = [call.result() for call in calls]
-                    seconds = (time.perf_counter_ns()-start)/1e9
+                    seconds = (time.perf_counter_ns() - start) / 1e9
                     for item in group:
                         if expected.setdefault(seed, item["outcome"]) != item["outcome"]:
                             raise ValueError(f"Observation or outcome changed for seed {seed}")
@@ -101,13 +113,19 @@ def main():
                         raise RuntimeError(f"Reset prefetch failed: {profile}")
                 samples = [entry for row in rows for entry in row["results"]]
                 seconds = sum(r["seconds"] for r in rows)
-                result = dict(mode=mode, cache=cache.stats(), prefetch=profile,
-                              seconds=seconds, episodes_s=len(samples)/seconds,
-                              saved_steps=(args.workers - 1) * sum(r["results"][0]["prefix"] for r in rows)
-                              if mode != "direct" else 0,
-                              hits=sum(s["success"] for s in samples),
-                              setup_ms=percentiles(s["reset"]["ms"] for s in samples),
-                              latency_ms=percentiles(s["elapsed_ms"] for s in samples))
+                result = dict(
+                    mode=mode,
+                    cache=cache.stats(),
+                    prefetch=profile,
+                    seconds=seconds,
+                    episodes_s=len(samples) / seconds,
+                    saved_steps=(args.workers - 1) * sum(r["results"][0]["prefix"] for r in rows)
+                    if mode != "direct"
+                    else 0,
+                    hits=sum(s["success"] for s in samples),
+                    setup_ms=percentiles(s["reset"]["ms"] for s in samples),
+                    latency_ms=percentiles(s["elapsed_ms"] for s in samples),
+                )
                 print(result, flush=True)
                 records.append(dict(**result, groups=rows))
                 store_json(args.output / "report.json", dict(workers=args.workers, trials=records))

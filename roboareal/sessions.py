@@ -4,6 +4,7 @@ Sessions record who owns which resources, the admitted policy revision, an
 optional physical-state handle and the capability contract. They deliberately
 do not contain prompt, planning or tool semantics.
 """
+
 from __future__ import annotations
 
 from collections import Counter
@@ -49,6 +50,7 @@ class Session:
 
 class SessionManager:
     """Thread-safe lifecycle and ownership store with optional JSON persistence."""
+
     def __init__(self, root=None):
         self.root = Path(root) if root is not None else None
         self.lock = threading.RLock()
@@ -79,8 +81,18 @@ class SessionManager:
     def _new_id(self, kind):
         return f"{kind[:3]}-{secrets.token_hex(8)}"
 
-    def create(self, kind, owner, *, session_id=None, policy=None, parent=None,
-               state_key=None, capabilities=None, metadata=None):
+    def create(
+        self,
+        kind,
+        owner,
+        *,
+        session_id=None,
+        policy=None,
+        parent=None,
+        state_key=None,
+        capabilities=None,
+        metadata=None,
+    ):
         if kind not in KINDS:
             raise SessionError(f"Unknown session kind: {kind}")
         if not owner:
@@ -92,10 +104,16 @@ class SessionManager:
             session_id = session_id or self._new_id(kind)
             if session_id in self.sessions:
                 raise SessionError(f"Duplicate session: {session_id}")
-            session = Session(session_id=session_id, kind=kind, owner=owner,
-                              policy=dict(policy) if policy is not None else None,
-                              state_key=state_key, capabilities=dict(capabilities or {}),
-                              parent=parent, metadata=dict(metadata or {}))
+            session = Session(
+                session_id=session_id,
+                kind=kind,
+                owner=owner,
+                policy=dict(policy) if policy is not None else None,
+                state_key=state_key,
+                capabilities=dict(capabilities or {}),
+                parent=parent,
+                metadata=dict(metadata or {}),
+            )
             self.sessions[session_id] = session
             if parent_session is not None:
                 parent_session.children.append(session_id)
@@ -134,7 +152,10 @@ class SessionManager:
                 ids.add(session.metadata["agent_session"])
             for sid in ids:
                 current = self._require_open(sid)
-                if current.status != "open" or self._exclusive.get(sid, threading.get_ident()) != threading.get_ident():
+                if (
+                    current.status != "open"
+                    or self._exclusive.get(sid, threading.get_ident()) != threading.get_ident()
+                ):
                     raise SessionError(f"Session {sid} is at a decision boundary")
             self._active.update(ids)
         try:
@@ -168,8 +189,16 @@ class SessionManager:
                 self._idle.notify_all()
 
     def update(self, session_id, **fields):
-        allowed = {"status", "policy", "state_key", "capabilities", "metadata", "heartbeat_ns",
-                   "generation", "closed_ns"}
+        allowed = {
+            "status",
+            "policy",
+            "state_key",
+            "capabilities",
+            "metadata",
+            "heartbeat_ns",
+            "generation",
+            "closed_ns",
+        }
         unknown = set(fields) - allowed
         if unknown:
             raise SessionError(f"Unsupported session fields: {sorted(unknown)}")
@@ -247,5 +276,4 @@ class SessionManager:
             counts = {}
             for session in self.sessions.values():
                 counts[session.status] = counts.get(session.status, 0) + 1
-            return {"sessions": len(self.sessions), "by_status": counts,
-                    "recovered": self.recovered}
+            return {"sessions": len(self.sessions), "by_status": counts, "recovered": self.recovered}

@@ -20,7 +20,7 @@ class BatchServiceTests(unittest.TestCase):
             calls.append((slot, items))
             return [f"result-{x}" for x in items]
 
-        call = self.owner.batch_service("policy", "actor", handler, max_batch=2, window_s=.5)
+        call = self.owner.batch_service("policy", "actor", handler, max_batch=2, window_s=0.5)
 
         def tool(i):
             sid = f"agent-{i}"
@@ -32,6 +32,7 @@ class BatchServiceTests(unittest.TestCase):
                 def execute(args, context):
                     ready.wait(4)
                     return call(i, key=f"revision-{i % 2}", session_id=sid)
+
                 gw.tools.register_local("step", execute, resources={"env": 1})
                 return gw.call_tool("step", {}, session_id=sid, timeout=6)
             finally:
@@ -85,12 +86,12 @@ class BatchServiceTests(unittest.TestCase):
                 release.wait(4)
             return items
 
-        call = self.owner.batch_service("policy", "actor", handler, max_batch=3, window_s=.002)
+        call = self.owner.batch_service("policy", "actor", handler, max_batch=3, window_s=0.002)
 
         async def queued(n):
             async with asyncio.timeout(3):
                 while len(call.batcher.waiting.get(None, [])) != n or None not in call.batcher.ready:
-                    await asyncio.sleep(.001)
+                    await asyncio.sleep(0.001)
 
         with ThreadPoolExecutor(4) as pool:
             futures = [pool.submit(call, 0)]
@@ -114,7 +115,7 @@ class BatchServiceTests(unittest.TestCase):
                 raise OSError("lost channel")
             return items
 
-        call = self.owner.batch_service("actor", "actor", handler, max_batch=2, window_s=.002)
+        call = self.owner.batch_service("actor", "actor", handler, max_batch=2, window_s=0.002)
         with self.assertRaisesRegex(ValueError, "one response"):
             call(0)
         with self.assertRaisesRegex(OSError, "lost channel"):

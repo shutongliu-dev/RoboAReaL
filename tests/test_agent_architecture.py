@@ -9,14 +9,12 @@ from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 
 from roboareal.backends.publication import binding_path, make_binding, store_json
-from roboareal.capabilities import (CapabilityLevel, CapabilityOffer,
-                                    negotiate_capabilities)
+from roboareal.capabilities import CapabilityLevel, CapabilityOffer, negotiate_capabilities
 from roboareal.inference.router import ReplicaPool, StalePolicyError
 from roboareal.physical_state import PhysicalStateVirtualizer, StateBundle
 from roboareal.resource_http import serve_gateway
 from roboareal.resource_plane import ResourceGateway
-from roboareal.scheduling import (BackpressureError, DynamicBatcher,
-                                  PhysicalAwareScheduler)
+from roboareal.scheduling import BackpressureError, DynamicBatcher, PhysicalAwareScheduler
 from roboareal.sessions import SessionError, SessionManager
 from roboareal.states import StateStore
 
@@ -72,9 +70,21 @@ class GatewayCleanupTests(unittest.TestCase):
 
 class CapabilityTests(unittest.TestCase):
     def test_level2_requires_every_recoverable_layer(self):
-        env = CapabilityOffer(level=2, features=frozenset({
-            "snapshot", "restore", "fork", "migrate", "tool_state",
-            "controller_state", "rng", "pending_ops"}))
+        env = CapabilityOffer(
+            level=2,
+            features=frozenset(
+                {
+                    "snapshot",
+                    "restore",
+                    "fork",
+                    "migrate",
+                    "tool_state",
+                    "controller_state",
+                    "rng",
+                    "pending_ops",
+                }
+            ),
+        )
         agent = CapabilityOffer(level=2, features=frozenset({"agent_context"}))
         result = negotiate_capabilities(agent, env, {}, requested_level=2)
         self.assertEqual(result.level, 2)
@@ -88,8 +98,9 @@ class CapabilityTests(unittest.TestCase):
         self.assertFalse(downgraded.supports("fork"))
         # A stateful tool without tool_state also blocks Level 2.
         tool = CapabilityOffer(level=2, features=frozenset())
-        blocked = negotiate_capabilities(agent, env, {"vla": tool}, requested_level=2,
-                                         stateful_tools=("vla",))
+        blocked = negotiate_capabilities(
+            agent, env, {"vla": tool}, requested_level=2, stateful_tools=("vla",)
+        )
         self.assertEqual(blocked.level, 1)
 
     def test_opaque_level0_is_episode_parallel_only(self):
@@ -107,11 +118,17 @@ class StateBundleTests(unittest.TestCase):
             store = StateStore(root / "a")
             virt = PhysicalStateVirtualizer(store)
             bundle = StateBundle(
-                session_id="ag-1", contract={"env": "fake", "version": 1},
-                environment={"value": 7}, agent_context={"messages": ["m1"]},
-                tool_state={"pending": [], "cursor": 2}, controller_state={"turn": 1},
-                rng={"seed": 9}, observations=[{"image": "hash"}],
-                policy_revision=3, trajectory_ref="trace.jsonl")
+                session_id="ag-1",
+                contract={"env": "fake", "version": 1},
+                environment={"value": 7},
+                agent_context={"messages": ["m1"]},
+                tool_state={"pending": [], "cursor": 2},
+                controller_state={"turn": 1},
+                rng={"seed": 9},
+                observations=[{"image": "hash"}],
+                policy_revision=3,
+                trajectory_ref="trace.jsonl",
+            )
             handle = virt.save(bundle, complete=True)
             loaded = virt.load(handle.key)
             self.assertEqual(loaded.environment, {"value": 7})
@@ -129,8 +146,7 @@ class StateBundleTests(unittest.TestCase):
     def test_complete_restore_rejects_missing_agent_layers(self):
         with TemporaryDirectory() as tmp:
             virt = PhysicalStateVirtualizer(StateStore(Path(tmp) / "a"))
-            partial = StateBundle(session_id="ag", contract={"env": "fake"},
-                                  environment={"value": 1})
+            partial = StateBundle(session_id="ag", contract={"env": "fake"}, environment={"value": 1})
             with self.assertRaises(ValueError):
                 virt.save(partial, complete=True)
             handle = virt.save(partial)
@@ -141,12 +157,14 @@ class SessionTests(unittest.TestCase):
     def test_ownership_lineage_persistence_and_recovery(self):
         with TemporaryDirectory() as tmp:
             manager = SessionManager(Path(tmp) / "sessions")
-            manager.create("agent", "alice", session_id="ag-1",
-                                   policy={"weight_sha256": "a" * 64, "revision": 1})
+            manager.create(
+                "agent", "alice", session_id="ag-1", policy={"weight_sha256": "a" * 64, "revision": 1}
+            )
             env = manager.create("environment", "alice", parent="ag-1")
             manager.bind_state("ag-1", "state-key")
-            self.assertEqual([s.session_id for s in manager.lineage(env.session_id)],
-                             ["ag-1", env.session_id])
+            self.assertEqual(
+                [s.session_id for s in manager.lineage(env.session_id)], ["ag-1", env.session_id]
+            )
             with self.assertRaises(SessionError):
                 manager.close("ag-1")
             manager.close(env.session_id)
@@ -162,9 +180,12 @@ class SessionTests(unittest.TestCase):
 
 class FakeEnv:
     contract = {"env": "fake", "version": 1}
-    capabilities = CapabilityOffer(level=2, features=frozenset({
-        "snapshot", "restore", "fork", "migrate", "tool_state",
-        "controller_state", "rng", "pending_ops"}))
+    capabilities = CapabilityOffer(
+        level=2,
+        features=frozenset(
+            {"snapshot", "restore", "fork", "migrate", "tool_state", "controller_state", "rng", "pending_ops"}
+        ),
+    )
 
     def __init__(self):
         self.value = 0
@@ -196,8 +217,9 @@ class ResourceGatewayTests(unittest.TestCase):
     def _gateway(self, root):
         gw = ResourceGateway(root)
         gw.environments.register("fake", FakeEnv)
-        gw.tools.register_local("echo", lambda args, context: {"echo": args["x"]},
-                                kind="motion", resources={"motion": 1})
+        gw.tools.register_local(
+            "echo", lambda args, context: {"echo": args["x"]}, kind="motion", resources={"motion": 1}
+        )
         return gw
 
     def test_inflight_robot_command_blocks_snapshot_even_after_a_client_timeout(self):
@@ -215,7 +237,7 @@ class ResourceGatewayTests(unittest.TestCase):
             gw.tools.register_local("slow", slow, kind="motion")
             try:
                 with self.assertRaises(TimeoutError):
-                    gw.call_tool("slow", {}, session_id="job", timeout=.05)
+                    gw.call_tool("slow", {}, session_id="job", timeout=0.05)
                 self.assertTrue(entered.wait(2))
                 for run in (gw.snapshot, gw.finalize_session):
                     with self.assertRaisesRegex(SessionError, "pending operations"):
@@ -232,15 +254,25 @@ class ResourceGatewayTests(unittest.TestCase):
     def test_recursive_fork_restores_tool_history_and_does_not_duplicate_prefix_rewards(self):
         with TemporaryDirectory() as tmp:
             gw = self._gateway(Path(tmp))
-            policy = {"revision": 2, "weight_sha256": "a"*64}
+            policy = {"revision": 2, "weight_sha256": "a" * 64}
             gw.open_agent_session("alice", session_id="root", policy=policy)
             env, _ = gw.open_environment("fake", "alice", seed=3, parent_agent="root")
             tools = {"root": 1}
-            gw.tools.register_local("cursor", lambda args, context: None, snapshot_state=tools.__getitem__,
-                                    restore_state=tools.__setitem__)
-            gw.reward("root", .5)
-            args = dict(agent_context={"memory": [2]}, controller_state={"step": 3},
-                        tool_state={"pending": []}, observations=["rgb"], rng={"seed": 3}, complete=True)
+            gw.tools.register_local(
+                "cursor",
+                lambda args, context: None,
+                snapshot_state=tools.__getitem__,
+                restore_state=tools.__setitem__,
+            )
+            gw.reward("root", 0.5)
+            args = dict(
+                agent_context={"memory": [2]},
+                controller_state={"step": 3},
+                tool_state={"pending": []},
+                observations=["rgb"],
+                rng={"seed": 3},
+                complete=True,
+            )
             k = gw.snapshot("root", **args).key
             tools["root"] = 9
             gw.reward("root", 4)
@@ -262,25 +294,33 @@ class ResourceGatewayTests(unittest.TestCase):
             self.assertEqual(tools, {"root": 1, "new": 3, "leaf": 3})
             self.assertEqual(gw.virtualizer.load(c.state_key).parent, old)
             self.assertEqual(gw.virtualizer.load(grandchild.state_key).parent, c.state_key)
-            self.assertEqual(gw.finalize_session("root")["reward"], .5)
+            self.assertEqual(gw.finalize_session("root")["reward"], 0.5)
             self.assertEqual(gw.environments.adapters, {})
             gw.close()
 
     def test_migration_requires_same_owner_policy_and_environment_profile(self):
         with TemporaryDirectory() as tmp:
-            source = self._gateway(Path(tmp)/"a")
-            policy = {"revision": 9, "weight_sha256": "a"*64}
+            source = self._gateway(Path(tmp) / "a")
+            policy = {"revision": 9, "weight_sha256": "a" * 64}
             source.open_agent_session("owner", session_id="sid", policy=policy)
             source.open_environment("fake", "owner", seed=12, parent_agent="sid")
-            key = source.snapshot("sid", agent_context=[1], controller_state={"step": 1},
-                                  rng={"seed": 12}, tool_state={"pending": []}, complete=True).key
+            key = source.snapshot(
+                "sid",
+                agent_context=[1],
+                controller_state={"step": 1},
+                rng={"seed": 12},
+                tool_state={"pending": []},
+                complete=True,
+            ).key
             transfer = source.virtualizer.migrate_export(key)
             for attempt, (user, weight) in enumerate([("another", "a"), ("owner", "b"), ("owner", "a")]):
-                other = ResourceGateway(Path(tmp)/f"b-{attempt}")
+                other = ResourceGateway(Path(tmp) / f"b-{attempt}")
                 other.environments.register("unrelated", lambda: self.fail("wrong profile"))
                 other.environments.register("fake", FakeEnv)
                 other.virtualizer.migrate_ingest(key, transfer)
-                other.open_agent_session(user, session_id="sid", policy=dict(policy, weight_sha256=weight*64))
+                other.open_agent_session(
+                    user, session_id="sid", policy=dict(policy, weight_sha256=weight * 64)
+                )
                 if attempt != 2:
                     with self.assertRaisesRegex(ValueError, "owner|behavior policy"):
                         other.restore("sid", key)
@@ -320,8 +360,14 @@ class ResourceGatewayTests(unittest.TestCase):
             self.assertEqual(gw.environments.step(env_id, {"delta": 3})["value"], 10)
             self.assertEqual(gw.reward("ag-1", 1.0, breakdown={"task": 1.0})["value"], 1.0)
             ctx = {"messages": ["m"]}
-            handle = gw.snapshot("ag-1", agent_context=ctx, controller_state={"turn": 2},
-                                 rng={"seed": 4}, tool_state={"pending": []}, complete=True)
+            handle = gw.snapshot(
+                "ag-1",
+                agent_context=ctx,
+                controller_state={"turn": 2},
+                rng={"seed": 4},
+                tool_state={"pending": []},
+                complete=True,
+            )
             gw.environments.step(env_id, {"delta": 5})
             bundle = gw.restore("ag-1", handle.key, require_complete=True)
             self.assertEqual(bundle.environment, {"value": 10})
@@ -342,27 +388,35 @@ class ResourceGatewayTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             gw = self._gateway(Path(tmp))
             with serve_gateway(gw, api_key="secret") as (_, url):
+
                 def call(method, path, payload=None, token="secret"):
                     headers = {"Authorization": f"Bearer {token}"} if token else {}
                     data = json.dumps(payload).encode() if payload is not None else None
-                    request = Request(url + path, data=data,
-                                      headers={"Content-Type": "application/json", **headers},
-                                      method=method)
+                    request = Request(
+                        url + path,
+                        data=data,
+                        headers={"Content-Type": "application/json", **headers},
+                        method=method,
+                    )
                     with urlopen(request, timeout=10) as response:
                         return json.load(response)
+
                 self.assertEqual(call("GET", "/health")["status"], "ok")
-                session = call("POST", "/v1/sessions",
-                               {"owner": "bob", "session_id": "ag-http"})
+                session = call("POST", "/v1/sessions", {"owner": "bob", "session_id": "ag-http"})
                 self.assertEqual(session["session"]["session_id"], "ag-http")
-                result = call("POST", "/v1/tools/echo/call",
-                              {"arguments": {"x": 3}, "session_id": "ag-http"})
+                result = call("POST", "/v1/tools/echo/call", {"arguments": {"x": 3}, "session_id": "ag-http"})
                 self.assertEqual(result["result"], {"echo": 3})
-                env = call("POST", "/v1/sessions/ag-http/environment/open",
-                           {"profile": "fake", "seed": 4})
+                env = call("POST", "/v1/sessions/ag-http/environment/open", {"profile": "fake", "seed": 4})
                 self.assertEqual(env["observation"]["value"], 4)
                 endpoint = "/v1/sessions/ag-http/state/"
-                payload = dict(agent_context={"x": 4}, controller_state={"turn": 2}, tool_state={"pending": []},
-                               rng={"seed": 3}, observations=["img"], complete=True)
+                payload = dict(
+                    agent_context={"x": 4},
+                    controller_state={"turn": 2},
+                    tool_state={"pending": []},
+                    rng={"seed": 3},
+                    observations=["img"],
+                    complete=True,
+                )
                 saved = call("POST", endpoint + "snapshot", payload)["handle"]
                 self.assertEqual(call("POST", endpoint + "restore", saved)["observations"], ["img"])
                 forked = call("POST", endpoint + "fork", {"session_id": "child"})
@@ -370,13 +424,31 @@ class ResourceGatewayTests(unittest.TestCase):
                 call("POST", "/v1/sessions/ag-http/reward", {"value": 0.5})
                 imported = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
                 self.assertEqual(imported["result"]["tools"][0]["name"], "echo")
-                computed = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                                                 "params": {"name": "echo", "arguments": {"x": 8}}})
+                computed = call(
+                    "POST",
+                    "/mcp",
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {"name": "echo", "arguments": {"x": 8}},
+                    },
+                )
                 self.assertIn("8", computed["result"]["content"][0]["text"])
-                gw.tools.register_local("views", lambda args, context: dict(
-                    step=3, images={"wrist": "d3Jpc3Q=", "base": "YmFzZQ=="}))
-                views = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                                               "params": {"name": "views", "arguments": {}}})["result"]
+                gw.tools.register_local(
+                    "views",
+                    lambda args, context: dict(step=3, images={"wrist": "d3Jpc3Q=", "base": "YmFzZQ=="}),
+                )
+                views = call(
+                    "POST",
+                    "/mcp",
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {"name": "views", "arguments": {}},
+                    },
+                )["result"]
                 self.assertEqual(views["structuredContent"], dict(step=3, view_order=["wrist", "base"]))
                 self.assertEqual(json.loads(views["content"][0]["text"]), views["structuredContent"])
                 self.assertEqual([part["data"] for part in views["content"][1:]], ["d3Jpc3Q=", "YmFzZQ=="])
@@ -386,9 +458,9 @@ class ResourceGatewayTests(unittest.TestCase):
                     call("GET", "/health", token="wrong")
                 self.assertEqual(denied.exception.code, 401)
 
-
     def test_tool_sessions_borrow_one_pool_but_cannot_reward_themselves(self):
         from urllib.error import HTTPError
+
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             owner = ResourceGateway(root / "shared")
@@ -398,13 +470,17 @@ class ResourceGatewayTests(unittest.TestCase):
                     gw = self._gateway(root / sid)
                     gw.share_scheduler(owner)
                     gw.open_agent_session("user", session_id=sid)
-                    with serve_gateway(gw, default_session_id=sid, api_key=sid,
-                                       tools_only=True) as (_, url):
+                    with serve_gateway(gw, default_session_id=sid, api_key=sid, tools_only=True) as (_, url):
+
                         def call(path, body):
-                            request = Request(url + path, data=json.dumps(body).encode(),
-                                              headers={"Authorization": "Bearer " + sid})
+                            request = Request(
+                                url + path,
+                                data=json.dumps(body).encode(),
+                                headers={"Authorization": "Bearer " + sid},
+                            )
                             with urlopen(request, timeout=5) as response:
                                 return json.load(response)
+
                         with self.assertRaises(HTTPError):
                             call(f"/v1/sessions/{sid}/reward", {"value": 123})
                         result = call("/v1/tools/echo/call", {"session_id": "foreign", "arguments": {"x": 2}})
@@ -476,14 +552,11 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(delay)
             return tuple(slots["gpu"])
 
-        first = await sched.submit(work, request_id="a", demands={"gpu": 1},
-                                   state_key="S", pin_state=True)
+        first = await sched.submit(work, request_id="a", demands={"gpu": 1}, state_key="S", pin_state=True)
         await first
-        second = await sched.submit(work, request_id="b", demands={"gpu": 1},
-                                    state_key="S", pin_state=True)
+        second = await sched.submit(work, request_id="b", demands={"gpu": 1}, state_key="S", pin_state=True)
         await second
-        third = await sched.submit(work, request_id="c", demands={"gpu": 1},
-                                   state_key="T", pin_state=True)
+        third = await sched.submit(work, request_id="c", demands={"gpu": 1}, state_key="T", pin_state=True)
         await third
         self.assertEqual(sched.done["b"].resources["gpu"], [0])
         self.assertEqual(sched.done["c"].resources["gpu"], [1])
@@ -505,9 +578,11 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         await task
         self.assertEqual(sched.done["one"].request_id, "one")
         calls = []
+
         def batch_fn(values):
             calls.append(list(values))
             return [v * 2 for v in values]
+
         batcher = DynamicBatcher(batch_fn, max_batch=2, window_s=0.01)
         results = await asyncio.gather(*(batcher.submit("k", i) for i in range(4)))
         self.assertEqual(results, [0, 2, 4, 6])
@@ -527,9 +602,10 @@ class RecorderFenceTests(unittest.TestCase):
 
             async def create_chat_completion(self, req, raw_request):
                 _, inputs = await self.render_chat_request(req)
-                item = NS(token_ids=[3], logprobs=NS(content=[NS(logprob=-.1)]), finish_reason="stop")
-                return NS(model="first-served-name", choices=[item],
-                          prompt_token_ids=inputs[0]["prompt_token_ids"])
+                item = NS(token_ids=[3], logprobs=NS(content=[NS(logprob=-0.1)]), finish_reason="stop")
+                return NS(
+                    model="first-served-name", choices=[item], prompt_token_ids=inputs[0]["prompt_token_ids"]
+                )
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -544,9 +620,17 @@ class RecorderFenceTests(unittest.TestCase):
             chat = Chat()
 
             async def request(alias, rid):
-                return await chat.create_chat_completion(NS(
-                    model=alias, request_id=rid, stream=False, return_token_ids=True,
-                    logprobs=True, top_logprobs=0), None)
+                return await chat.create_chat_completion(
+                    NS(
+                        model=alias,
+                        request_id=rid,
+                        stream=False,
+                        return_token_ids=True,
+                        logprobs=True,
+                        top_logprobs=0,
+                    ),
+                    None,
+                )
 
             with self.assertRaisesRegex(ValueError, "Stale full-weight"):
                 asyncio.run(request("v0", "stale"))

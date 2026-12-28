@@ -3,8 +3,9 @@
 
 def _require_nonreentrant(base):
     active = [layer for layer in base.modules() if getattr(layer, "gradient_checkpointing", False)]
-    settings = [getattr(getattr(layer, "_gradient_checkpointing_func", None), "keywords", None)
-                for layer in active]
+    settings = [
+        getattr(getattr(layer, "_gradient_checkpointing_func", None), "keywords", None) for layer in active
+    ]
     if not settings or any(not opts or opts.get("use_reentrant") is not False for opts in settings):
         raise ValueError("Frozen input optimization requires verified non-reentrant checkpointing")
     if any(opts != settings[0] for opts in settings):
@@ -30,7 +31,11 @@ def install_lora(base, install):
     through the owning model's API while it is still reachable.
     """
     options = _require_nonreentrant(base)
-    required = ("gradient_checkpointing_enable", "gradient_checkpointing_disable", "disable_input_require_grads")
+    required = (
+        "gradient_checkpointing_enable",
+        "gradient_checkpointing_disable",
+        "disable_input_require_grads",
+    )
     if any(not callable(getattr(base, method, None)) for method in required):
         raise ValueError("Model lacks the required Transformers checkpoint or input gradient API")
     if not getattr(base, "_require_grads_hooks", ()):

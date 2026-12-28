@@ -1,4 +1,5 @@
 """Weight identities shared by checkpoints, registries and synchronizers."""
+
 from __future__ import annotations
 
 import hashlib
@@ -17,6 +18,7 @@ def tensor_identity(digest, name, tensor):
 def full_state_digest(items):
     """Canonical SHA-256 over a sorted iterable of (name, full tensor)."""
     import torch
+
     digest = hashlib.sha256()
     for name, tensor in sorted(items, key=lambda pair: pair[0]):
         tensor = tensor.detach().to(dtype=torch.bfloat16 if tensor.dtype == torch.bfloat16 else tensor.dtype)
@@ -33,6 +35,7 @@ def full_model_files(path):
     single = path / "model.safetensors"
     if single.exists():
         from safetensors import safe_open
+
         with safe_open(single, framework="pt", device="cpu") as f:
             return path, {name: single.name for name in f.keys()}
     raise FileNotFoundError(f"No model.safetensors[.index.json] in {path}")
@@ -42,6 +45,7 @@ def full_model_digest(path):
     """Digest a full-parameter safetensors checkpoint without materializing a model."""
     from safetensors import safe_open
     from contextlib import ExitStack
+
     path, mapping = full_model_files(path)
     digest = hashlib.sha256()
     with ExitStack() as stack:
@@ -65,8 +69,11 @@ def full_parameters_digest(model):
     """
     from torch.distributed.tensor import DTensor
     import torch.distributed as dist
+
     digest = hashlib.sha256()
-    items = sorted((name, parameter) for name, parameter in model.named_parameters() if parameter.requires_grad)
+    items = sorted(
+        (name, parameter) for name, parameter in model.named_parameters() if parameter.requires_grad
+    )
     if not items:
         raise ValueError("Model has no trainable parameters")
     for name, parameter in items:
@@ -96,6 +103,7 @@ def optimizer_fingerprints(path, *, parallel=False):
 
     if parallel and len(files) > 1:
         from concurrent.futures import ThreadPoolExecutor
+
         with ThreadPoolExecutor(max_workers=min(4, len(files))) as pool:
             return dict(pool.map(fingerprint, [scheduler, *files]))
     return dict(map(fingerprint, [scheduler, *files]))

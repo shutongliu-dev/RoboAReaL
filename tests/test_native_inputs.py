@@ -25,19 +25,29 @@ class InputTests(unittest.TestCase):
         cli = self.root / "cli.js"
         cli.write_text("")
         (self.root / "package.json").write_text("{}")
-        self.env = dict(os.environ, LIBERO_DATA=str(self.root), QWEN_CLI=str(cli), NODE_BIN=sys.executable,
-                        URA_PYTHON=sys.executable, URA_ROOT=str(self.root / "agent"),
-                        LIBERO_PYTHON=sys.executable, PYTHONPATH=str(self.root / "simulation"),
-                        CUDA_VISIBLE_DEVICES="5")
-        for parent, names in [("agent", ["uni_robot_agent", "openai_codex", "codex_cli_bin"]),
-                              ("simulation", ["libero", "robosuite", "mujoco"])]:
+        self.env = dict(
+            os.environ,
+            LIBERO_DATA=str(self.root),
+            QWEN_CLI=str(cli),
+            NODE_BIN=sys.executable,
+            URA_PYTHON=sys.executable,
+            URA_ROOT=str(self.root / "agent"),
+            LIBERO_PYTHON=sys.executable,
+            PYTHONPATH=str(self.root / "simulation"),
+            CUDA_VISIBLE_DEVICES="5",
+        )
+        for parent, names in [
+            ("agent", ["uni_robot_agent", "openai_codex", "codex_cli_bin"]),
+            ("simulation", ["libero", "robosuite", "mujoco"]),
+        ]:
             for name in names:
                 path = self.root / parent / name
                 path.mkdir(parents=True)
                 (path / "__init__.py").write_text("raise RuntimeError('must not import')")
         (self.root / "agent/codex_cli_bin/__init__.py").write_text(
             "import os\nassert os.environ['CUDA_VISIBLE_DEVICES'] == ''\n"
-            "def bundled_codex_path(): return __file__\n")
+            "def bundled_codex_path(): return __file__\n"
+        )
 
     def read(self):
         assets, errors = fingerprint_inputs(self.env)

@@ -15,29 +15,44 @@ class CompareTests(unittest.TestCase):
         self.root = Path(tmp.name)
 
     def write_panel(self, name, steps, seeds, source="run", sampling=None):
-        path = self.root/name
+        path = self.root / name
         path.mkdir()
         tasks = [dict(agent=a, seed=s) for s in seeds for a in ("a", "b")]
         stats = []
         for step in steps:
-            folder = path/f"step-{step}"
+            folder = path / f"step-{step}"
             folder.mkdir()
             rows = []
             for index, task in enumerate(tasks):
                 success = task["seed"] == step or task["agent"] == "b"
-                row = dict(task=task, agent=task["agent"], success=success, reward=float(success),
-                           calls=1, images=2, tools=["test"], truncated=False, digest=str(step),
-                           episode=f"{name}-{index}-{step}")
+                row = dict(
+                    task=task,
+                    agent=task["agent"],
+                    success=success,
+                    reward=float(success),
+                    calls=1,
+                    images=2,
+                    tools=["test"],
+                    truncated=False,
+                    digest=str(step),
+                    episode=f"{name}-{index}-{step}",
+                )
                 if sampling:
                     key = case_key(sampling, task)
-                    row["sampling"] = dict(case_key=key, draws=[
-                        dict(seed=draw_seed(key, 0), prompt="a"*64, reply="c"*64)])
+                    row["sampling"] = dict(
+                        case_key=key, draws=[dict(seed=draw_seed(key, 0), prompt="a" * 64, reply="c" * 64)]
+                    )
                 rows.append(row)
                 (folder / f"case-{index:05}.json").write_text(json.dumps(row))
             stats.append(dict(step=step, digest=str(step), **summarize(rows)))
-        (path/"evaluation.json").write_text(json.dumps(stats))
-        (path/"evaluation-plan.json").write_text(json.dumps(dict(
-            source=source, tasks=tasks, steps=steps, digests=list(map(str, steps)), sampling=sampling)))
+        (path / "evaluation.json").write_text(json.dumps(stats))
+        (path / "evaluation-plan.json").write_text(
+            json.dumps(
+                dict(
+                    source=source, tasks=tasks, steps=steps, digests=list(map(str, steps)), sampling=sampling
+                )
+            )
+        )
         return path
 
     def test_pair_shards_and_reordered_cases_by_seed(self):
@@ -67,25 +82,30 @@ class CompareTests(unittest.TestCase):
         step = compare([a], against=[b], draws=0)["steps"][0]
         self.assertEqual((step["hits"], step["truncated"], step["against"]["equal_success"]), (3, 3, 4))
         self.assertEqual(step["truncated_outcomes"], dict(success=2, unsuccessful=1, unknown=0))
-        self.assertEqual(step["agents"]["a"]["truncated_outcomes"], dict(success=1, unsuccessful=1, unknown=0))
+        self.assertEqual(
+            step["agents"]["a"]["truncated_outcomes"], dict(success=1, unsuccessful=1, unknown=0)
+        )
         self.assertNotIn("truncated_outcomes", step["against"])
 
     def test_audit_draws_matches_reordered_shards_and_rejects_overlap(self):
         a = self.write_panel("a", [0], [0, 1], sampling=schedule(0))
         b = self.write_panel("b", [0], [1, 0], source="independent", sampling=schedule(0))
-        for index, change in enumerate(({"prompt": "b"*64}, {"reply": "d"*64}, {"prompt": None})):
+        for index, change in enumerate(({"prompt": "b" * 64}, {"reply": "d" * 64}, {"prompt": None})):
             path = b / "step-0" / f"case-{index:05}.json"
             case = json.loads(path.read_bytes())
             case["sampling"]["draws"][0].update(change)
             path.write_text(json.dumps(case))
         stats = compare([a], draws=0, against=[b])["steps"][0]["against"]
         self.assertTrue(stats["same_policy"])
-        self.assertEqual((stats["equal_initial_inputs"], stats["unknown_initial_inputs"],
-                          stats["equal_initial_pairs"]), (2, 1, 1))
+        self.assertEqual(
+            (stats["equal_initial_inputs"], stats["unknown_initial_inputs"], stats["equal_initial_pairs"]),
+            (2, 1, 1),
+        )
         self.assertEqual(sum(a["shared_draws"] for a in stats["agents"].values()), 4)
         self.assertEqual(stats["first_difference"], dict(identical=1, unknown_input=1, reply=1, prompt=1))
-        self.assertEqual((stats["equal_success"], stats["identical_prefix_calls"], stats["shared_draws"]),
-                         (4, 1, 4))
+        self.assertEqual(
+            (stats["equal_success"], stats["identical_prefix_calls"], stats["shared_draws"]), (4, 1, 4)
+        )
         with self.assertRaisesRegex(ValueError, "own episodes"):
             compare([a], against=[a])
         c = self.write_panel("c", [0], [2], sampling=schedule(1))
@@ -126,6 +146,6 @@ class CompareTests(unittest.TestCase):
             compare([a, b])
         with self.assertRaisesRegex(ValueError, "different source"):
             compare([a, c])
-        (a/"step-0"/"case-00000.json").unlink()
+        (a / "step-0" / "case-00000.json").unlink()
         with self.assertRaisesRegex(ValueError, "Missing"):
             compare([a])

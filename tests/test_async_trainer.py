@@ -17,7 +17,7 @@ class AsyncTrainerTests(unittest.TestCase):
 
         async def exercise(root):
             started, release = asyncio.Event(), asyncio.Event()
-            current = {"revision": 0, "weight_sha256": "a"*64}
+            current = {"revision": 0, "weight_sha256": "a" * 64}
             versions = []
 
             async def backend(group, binding, *args):
@@ -25,18 +25,21 @@ class AsyncTrainerTests(unittest.TestCase):
                     started.set()
                     await release.wait()
                 versions.append(binding["revision"])
-                return [dict(identity=str(i), policy_version=binding["weight_sha256"][:16], reward=i)
-                        for i in range(2)]
+                return [
+                    dict(identity=str(i), policy_version=binding["weight_sha256"][:16], reward=i)
+                    for i in range(2)
+                ]
 
-            args = SimpleNamespace(output=root, render_gpus=[1], max_groups=2, max_lag=1,
-                                   group_size=2, episode_timeout=1)
+            args = SimpleNamespace(
+                output=root, render_gpus=[1], max_groups=2, max_lag=1, group_size=2, episode_timeout=1
+            )
             flow = RolloutGroups(args, root, None, backend=backend)
             with patch("roboareal.rollout.groups.active_binding", side_effect=lambda _: dict(current)):
                 first = asyncio.create_task(flow.arun_episode(None, {}))
                 await started.wait()
                 barrier = asyncio.create_task(asyncio.to_thread(flow.quiesce))
                 while not flow.paused:
-                    await asyncio.sleep(.001)
+                    await asyncio.sleep(0.001)
                 self.assertFalse(barrier.done())
                 second = asyncio.create_task(flow.arun_episode(None, {}))
                 release.set()
@@ -44,7 +47,7 @@ class AsyncTrainerTests(unittest.TestCase):
                 await barrier
                 self.assertEqual(flow.collecting, set())
                 self.assertFalse(second.done())
-                current.update(revision=1, weight_sha256="b"*64)
+                current.update(revision=1, weight_sha256="b" * 64)
                 flow.reopen()
                 await asyncio.wait_for(second, 1)
                 self.assertEqual(versions, [0, 1])
@@ -58,10 +61,21 @@ class AsyncTrainerTests(unittest.TestCase):
         async def backend(*args):
             raise OSError("worker lost")
 
-        with tempfile.TemporaryDirectory() as directory, patch("roboareal.rollout.groups.active_binding",
-                return_value={"revision": 0, "weight_sha256": "a" * 64}):
-            args = SimpleNamespace(output=Path(directory), render_gpus=[1], max_groups=1, max_lag=1,
-                                   group_size=2, episode_timeout=.1)
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(
+                "roboareal.rollout.groups.active_binding",
+                return_value={"revision": 0, "weight_sha256": "a" * 64},
+            ),
+        ):
+            args = SimpleNamespace(
+                output=Path(directory),
+                render_gpus=[1],
+                max_groups=1,
+                max_lag=1,
+                group_size=2,
+                episode_timeout=0.1,
+            )
             flow = RolloutGroups(args, None, None, backend=backend)
             self.assertIsNone(asyncio.run(flow.arun_episode(None, {})))
             flow.quiesce()
@@ -74,14 +88,17 @@ class AsyncTrainerTests(unittest.TestCase):
         async def exercise(root):
             async def backend(*args):
                 return [dict(identity=str(i), policy_version="a" * 16, reward=i) for i in range(2)]
+
             args = SimpleNamespace(output=root, render_gpus=[1], max_groups=1, max_lag=2, group_size=2)
-            with patch("roboareal.rollout.groups.active_binding",
-                       return_value={"revision": 0, "weight_sha256": "a" * 64}):
+            with patch(
+                "roboareal.rollout.groups.active_binding",
+                return_value={"revision": 0, "weight_sha256": "a" * 64},
+            ):
                 flow = RolloutGroups(args, root, None, backend=backend, budget=2)
                 first = await flow.arun_episode(None, {})
                 self.assertTrue(flow.accept(first))
                 waiting = asyncio.create_task(flow.arun_episode(None, {}))
-                await asyncio.sleep(.08)
+                await asyncio.sleep(0.08)
                 self.assertFalse(waiting.done())
                 self.assertFalse(flow.has_capacity())
                 flow.check(first, "consumption")
@@ -108,7 +125,7 @@ class AsyncTrainerTests(unittest.TestCase):
                 second = await flow.arun_episode(None, {})
                 self.assertTrue(flow.accept(second))
                 waiting = asyncio.create_task(flow.arun_episode(None, {}))
-                await asyncio.sleep(.1)
+                await asyncio.sleep(0.1)
                 self.assertFalse(waiting.done())
                 self.assertFalse((root / "groups/0002").exists())
                 flow.stopping.set()
@@ -150,9 +167,11 @@ class AsyncTrainerTests(unittest.TestCase):
             root = Path(directory)
             workflow = RolloutGroups(SimpleNamespace(render_gpus=[]), root, None, backend=Mock())
             trainer = AgentTrainer(config, actor, rollout, "", root, root, 2, 3)
-            with (patch.object(trainer, "_update_weights_and_publish_version") as publish,
-                  patch.object(trainer, "_export_and_commit_stats"),
-                  patch("areal.trainer.rl_trainer.is_single_controller", return_value=False)):
+            with (
+                patch.object(trainer, "_update_weights_and_publish_version") as publish,
+                patch.object(trainer, "_export_and_commit_stats"),
+                patch("areal.trainer.rl_trainer.is_single_controller", return_value=False),
+            ):
                 trainer.train(workflow=workflow)
             self.assertEqual([entry.args[1] for entry in publish.call_args_list], [1, 2])
             self.assertEqual(actor.ppo_update.call_count, 2)
@@ -191,8 +210,9 @@ class AsyncTrainerTests(unittest.TestCase):
 
             def publish(revision):
                 alias = f"v{revision}"
-                store_json(root / f"{alias}.json", {"alias": alias, "revision": revision,
-                                                    "weight_sha256": "a" * 64})
+                store_json(
+                    root / f"{alias}.json", {"alias": alias, "revision": revision, "weight_sha256": "a" * 64}
+                )
                 store_json(root / "active.json", {"alias": alias})
                 provider.revision = revision
 
@@ -202,8 +222,12 @@ class AsyncTrainerTests(unittest.TestCase):
             publish(3)
             args = SimpleNamespace(output=root, max_lag=1, render_gpus=[])
             workflow = RolloutGroups(args, root, None, backend=Mock())
-            executor = WorkflowExecutor(InferenceEngineConfig(consumer_batch_size=1,
-                                        max_head_offpolicyness=1, check_trajectory_format=False), provider)
+            executor = WorkflowExecutor(
+                InferenceEngineConfig(
+                    consumer_batch_size=1, max_head_offpolicyness=1, check_trajectory_format=False
+                ),
+                provider,
+            )
             executor.initialize(train_data_parallel_size=1)
             manager = executor.staleness_manager
             manager.on_version_recovered(3)

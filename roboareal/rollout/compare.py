@@ -39,14 +39,21 @@ def _panels(paths):
 def _paired(rows, reference, draws):
     """Pair by complete task. Resample whole seed clusters when tasks expose a seed."""
     rewards = [r["reward"] for r in rows]
-    result = dict(n=len(rows), mean_reward=mean(rewards),
-                  delta_reward=mean(r["reward"]-b["reward"] for r, b in zip(rows, reference, strict=True)),
-                  truncated=sum(bool(r["truncated"]) for r in rows))
+    result = dict(
+        n=len(rows),
+        mean_reward=mean(rewards),
+        delta_reward=mean(r["reward"] - b["reward"] for r, b in zip(rows, reference, strict=True)),
+        truncated=sum(bool(r["truncated"]) for r in rows),
+    )
     if any(type(r["success"]) is not bool for r in rows + reference):
         return result
     diffs = [int(r["success"]) - int(b["success"]) for r, b in zip(rows, reference, strict=True)]
-    result.update(hits=sum(r["success"] for r in rows), gained=diffs.count(1), lost=diffs.count(-1),
-                  delta_pp=100*mean(diffs))
+    result.update(
+        hits=sum(r["success"] for r in rows),
+        gained=diffs.count(1),
+        lost=diffs.count(-1),
+        delta_pp=100 * mean(diffs),
+    )
     if draws and all(r["task"].get("seed") is not None for r in rows):
         by_seed = defaultdict(list)
         for row, diff in zip(rows, diffs, strict=True):
@@ -58,9 +65,9 @@ def _paired(rows, reference, draws):
             estimates = []
             for _ in range(draws):
                 sums, lengths = zip(*rng.choices(clusters, k=len(clusters)))
-                estimates.append(100*sum(sums)/sum(lengths))
+                estimates.append(100 * sum(sums) / sum(lengths))
             estimates.sort()
-            result["paired_seed_bootstrap_95_pp"] = [estimates[int((draws-1)*p)] for p in (.025, .975)]
+            result["paired_seed_bootstrap_95_pp"] = [estimates[int((draws - 1) * p)] for p in (0.025, 0.975)]
     return result
 
 
@@ -105,10 +112,16 @@ def _agreement(samples, reference):
         if type(row["success"]) is bool and type(other["success"]) is bool:
             n += 1
             outcome += row["success"] == other["success"]
-    return dict(first_difference=dict(first), identical_prefix_calls=matched, shared_draws=common,
-                equal_initial_inputs=initial_inputs, unknown_initial_inputs=initial_unknown,
-                equal_initial_pairs=initial_replies,
-                equal_rewards=reward, equal_success=outcome if n == len(samples) else None)
+    return dict(
+        first_difference=dict(first),
+        identical_prefix_calls=matched,
+        shared_draws=common,
+        equal_initial_inputs=initial_inputs,
+        unknown_initial_inputs=initial_unknown,
+        equal_initial_pairs=initial_replies,
+        equal_rewards=reward,
+        equal_success=outcome if n == len(samples) else None,
+    )
 
 
 def compare(paths, baseline=0, draws=5000, *, against=None, step_pairs=()):
@@ -135,12 +148,20 @@ def compare(paths, baseline=0, draws=5000, *, against=None, step_pairs=()):
     rows = []
     for step in sorted(versions):
         panel = panels[step]
-        if panel.keys() != panels[baseline].keys() or any(panel[k]["agent"] != panels[baseline][k]["agent"] for k in keys):
+        if panel.keys() != panels[baseline].keys() or any(
+            panel[k]["agent"] != panels[baseline][k]["agent"] for k in keys
+        ):
             raise ValueError("Require the same cases and agents at every step")
         samples = [panel[k] for k in keys]
-        per_agent = {a: _checkpoint([r for r in samples if r["agent"] == a],
-                                    [r for r in reference if r["agent"] == a], draws) for a in agents}
-        stats = dict(step=step, digest=versions[step], agents=per_agent, **_checkpoint(samples, reference, draws))
+        per_agent = {
+            a: _checkpoint(
+                [r for r in samples if r["agent"] == a], [r for r in reference if r["agent"] == a], draws
+            )
+            for a in agents
+        }
+        stats = dict(
+            step=step, digest=versions[step], agents=per_agent, **_checkpoint(samples, reference, draws)
+        )
         if sampling:
             stats["paired_inputs"] = _agreement(samples, reference)
         if against:
@@ -148,15 +169,27 @@ def compare(paths, baseline=0, draws=5000, *, against=None, step_pairs=()):
             if panel.keys() != other.keys() or any(panel[k]["agent"] != other[k]["agent"] for k in keys):
                 raise ValueError("Require the same cases and agents across runs")
             controls = [other[k] for k in keys]
-            by_agent = {a: _agreement([s for s in samples if s["agent"] == a],
-                                      [c for c in controls if c["agent"] == a]) for a in agents}
-            stats["against"] = dict(digest=other_versions[step], same_policy=versions[step] == other_versions[step],
-                                    agents=by_agent,
-                                    **_paired(samples, controls, draws), **_agreement(samples, controls))
+            by_agent = {
+                a: _agreement(
+                    [s for s in samples if s["agent"] == a], [c for c in controls if c["agent"] == a]
+                )
+                for a in agents
+            }
+            stats["against"] = dict(
+                digest=other_versions[step],
+                same_policy=versions[step] == other_versions[step],
+                agents=by_agent,
+                **_paired(samples, controls, draws),
+                **_agreement(samples, controls),
+            )
         rows.append(stats)
-    result = dict(baseline=baseline, bootstrap_draws=draws, steps=rows,
-                  **({"sampling": sampling} if sampling is not None else {}),
-                  panel_sha256=hashlib.sha256(canonical(keys).encode()).hexdigest())
+    result = dict(
+        baseline=baseline,
+        bootstrap_draws=draws,
+        steps=rows,
+        **({"sampling": sampling} if sampling is not None else {}),
+        panel_sha256=hashlib.sha256(canonical(keys).encode()).hexdigest(),
+    )
     if step_pairs:
         # Use the same validated cases and seed clusters as the equal-step comparisons.
         result["step_pairs"] = []

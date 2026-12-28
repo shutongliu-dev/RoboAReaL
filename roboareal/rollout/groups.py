@@ -53,8 +53,11 @@ class RolloutGroups(RolloutWorkflow):
 
     def has_capacity(self):
         with self.lock:
-            return (not self.stopping.is_set() and (self.budget is None or len(self.reserved) < self.budget)
-                    and (bool(self.pending) or self.next_id < self.args.max_groups))
+            return (
+                not self.stopping.is_set()
+                and (self.budget is None or len(self.reserved) < self.budget)
+                and (bool(self.pending) or self.next_id < self.args.max_groups)
+            )
 
     def quiesce(self):
         """Fence admissions, then drain entire episodes, including gaps between model calls."""
@@ -85,7 +88,7 @@ class RolloutGroups(RolloutWorkflow):
                         # AReaL prefetches beyond the final admissible group.
                         # Drain pending decisions before reporting end of input.
                         return {"exhausted": True}
-            await asyncio.sleep(.05)
+            await asyncio.sleep(0.05)
         else:
             return None
         try:
@@ -104,11 +107,17 @@ class RolloutGroups(RolloutWorkflow):
             admission = read_json(output / "admission.json")
         else:
             output.mkdir(parents=True)
-            admission = {"group": group_id, "policy": active_binding(self.registry), "admitted_ns": time.time_ns()}
+            admission = {
+                "group": group_id,
+                "policy": active_binding(self.registry),
+                "admitted_ns": time.time_ns(),
+            }
             store_json(output / "admission.json", admission)
         binding = admission["policy"]
         if policy_lag(active_binding(self.registry)["revision"], binding["revision"]) > self.args.max_lag:
-            store_json(output / "discard.json", {"reason": "stale_before_sampling", "checked_ns": time.time_ns()})
+            store_json(
+                output / "discard.json", {"reason": "stale_before_sampling", "checked_ns": time.time_ns()}
+            )
             with self.lock:
                 self.reserved.discard(group_id)
             return None
@@ -116,17 +125,23 @@ class RolloutGroups(RolloutWorkflow):
             rows = await self.backend(group_id, binding, output, self.slots, self.pool)
             rewards = [row["reward"] for row in rows]
             variable = getattr(self.backend, "incremental_pairs", False) is True
-            if ((len(rows) not in (2, 4) if variable else len(rows) != self.args.group_size)
-                    or len({row["identity"] for row in rows}) != len(rows)
-                    or not all(math.isfinite(reward) for reward in rewards)
-                    or any(row["policy_version"] != binding["weight_sha256"][:16] for row in rows)):
+            if (
+                (len(rows) not in (2, 4) if variable else len(rows) != self.args.group_size)
+                or len({row["identity"] for row in rows}) != len(rows)
+                or not all(math.isfinite(reward) for reward in rewards)
+                or any(row["policy_version"] != binding["weight_sha256"][:16] for row in rows)
+            ):
                 raise ValueError("Rollout backend returned an invalid or mixed-policy group")
         except (OSError, subprocess.TimeoutExpired, AmbiguousTerminalCall) as error:
             with self.lock:
                 self.reserved.discard(group_id)
-            reason = "ambiguous_terminal" if isinstance(error, AmbiguousTerminalCall) else "worker_unavailable"
-            store_json(output / "completion.json", {"accepted": False, "reason": reason,
-                                                     "checked_ns": time.time_ns(), "error": str(error)})
+            reason = (
+                "ambiguous_terminal" if isinstance(error, AmbiguousTerminalCall) else "worker_unavailable"
+            )
+            store_json(
+                output / "completion.json",
+                {"accepted": False, "reason": reason, "checked_ns": time.time_ns(), "error": str(error)},
+            )
             return None
         except Exception as error:
             raise WorkflowContractError(f"Rollout group {group_id} failed: {error}") from error
@@ -144,11 +159,19 @@ class RolloutGroups(RolloutWorkflow):
             reason = "equal_rewards"
         elif getattr(self.backend, "incremental_pairs", False) is True:
             from roboareal.allocation import corrected_advantages
+
             if not any(corrected_advantages(result["episodes"]).values()):
                 reason = "equal_pairs"
-        record = {"phase": phase, "group": result["group"], "active_revision": current,
-                  "behavior_revision": result["policy"]["revision"], "lag": age,
-                  "accepted": reason is None, "reason": reason, "checked_ns": time.time_ns()}
+        record = {
+            "phase": phase,
+            "group": result["group"],
+            "active_revision": current,
+            "behavior_revision": result["policy"]["revision"],
+            "lag": age,
+            "accepted": reason is None,
+            "reason": reason,
+            "checked_ns": time.time_ns(),
+        }
         store_json(self.args.output / "groups" / f"{result['group']:04d}" / f"{phase}.json", record)
         with self.lock:
             if reason:

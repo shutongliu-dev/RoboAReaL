@@ -5,6 +5,7 @@ optional session/state locality, dependencies, urgency and a deadline. It
 supports dynamic DAG insertion, state-affinity placement, straggler-aware slot
 choice, backpressure and a small dynamic batcher for homogeneous calls.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -61,6 +62,7 @@ class ScheduledRecord:
 
 class DynamicBatcher:
     """Collect simultaneous homogeneous calls into bounded batches."""
+
     def __init__(self, batch_fn, *, max_batch=4, window_s=0.01, replicas=None):
         if type(max_batch) is not int or max_batch < 1 or window_s < 0 or not math.isfinite(window_s):
             raise ValueError("Invalid batching limits")
@@ -141,7 +143,9 @@ class DynamicBatcher:
 
 class PhysicalAwareScheduler:
     def __init__(self, capacity, *, max_queue=512, max_inflight=128):
-        if not capacity or any(type(v) is not int or v < 1 for v in (*capacity.values(), max_queue, max_inflight)):
+        if not capacity or any(
+            type(v) is not int or v < 1 for v in (*capacity.values(), max_queue, max_inflight)
+        ):
             raise ValueError("Capacity must map resource kinds to positive integers")
         self.capacity = dict(capacity)
         self.max_queue, self.max_inflight = max_queue, max_inflight
@@ -169,9 +173,20 @@ class PhysicalAwareScheduler:
                 event.batch_size = batch_size
                 event.members = members
 
-    async def submit(self, fn, *, request_id=None, demands=None, depends=(), session_id=None,
-                     state_key=None, urgency=0.0, deadline_s=None, batch_key=None,
-                     pin_state=False):
+    async def submit(
+        self,
+        fn,
+        *,
+        request_id=None,
+        demands=None,
+        depends=(),
+        session_id=None,
+        state_key=None,
+        urgency=0.0,
+        deadline_s=None,
+        batch_key=None,
+        pin_state=False,
+    ):
         """Insert a node at any time; dependencies may be earlier requests only."""
         self._sequence += 1
         request_id = request_id or f"req-{self._sequence}"
@@ -179,8 +194,16 @@ class PhysicalAwareScheduler:
             raise ValueError(f"Duplicate request id: {request_id}")
         if any(dep not in self.tasks for dep in depends):
             raise ValueError("Dynamic DAG dependencies must already be submitted")
-        request = ResourceRequest(request_id, dict(demands or {"cpu": 1}), tuple(depends),
-                                  session_id, state_key, urgency, deadline_s, batch_key)
+        request = ResourceRequest(
+            request_id,
+            dict(demands or {"cpu": 1}),
+            tuple(depends),
+            session_id,
+            state_key,
+            urgency,
+            deadline_s,
+            batch_key,
+        )
         for kind, count in request.demands.items():
             if count > self.capacity.get(kind, 0):
                 raise ValueError(f"Impossible resource demand {kind}={count}")
@@ -205,9 +228,10 @@ class PhysicalAwareScheduler:
     def _choose_slots(self, request):
         chosen = {}
         for kind, count in request.demands.items():
-            slots = sorted(self.free_slots[kind], key=lambda i: (
-                self.resident[kind][i] != request.state_key,
-                self.slot_estimates[kind][i], i))
+            slots = sorted(
+                self.free_slots[kind],
+                key=lambda i: (self.resident[kind][i] != request.state_key, self.slot_estimates[kind][i], i),
+            )
             chosen[kind] = slots[:count]
         return chosen
 
@@ -220,10 +244,15 @@ class PhysicalAwareScheduler:
             async with self.condition:
                 self.ready[request.request_id] = request
                 while True:
-                    candidates = {rid: req for rid, req in self.ready.items()
-                                  if all(self.available[k] >= n for k, n in req.demands.items())}
+                    candidates = {
+                        rid: req
+                        for rid, req in self.ready.items()
+                        if all(self.available[k] >= n for k, n in req.demands.items())
+                    }
                     if candidates:
-                        winner = max(candidates, key=lambda rid: self._score(candidates[rid], time.monotonic()))
+                        winner = max(
+                            candidates, key=lambda rid: self._score(candidates[rid], time.monotonic())
+                        )
                         if winner == request.request_id:
                             break
                     await self.condition.wait()
@@ -251,15 +280,22 @@ class PhysicalAwareScheduler:
                     self.available[kind] += len(ids)
                     self.free_slots[kind].update(ids)
                     for i in ids:
-                        self.slot_estimates[kind][i] = (0.7 * self.slot_estimates[kind][i]
-                                                       + 0.3 * duration)
+                        self.slot_estimates[kind][i] = 0.7 * self.slot_estimates[kind][i] + 0.3 * duration
                         if ok and pin_state and request.state_key:
                             self.resident[kind][i] = request.state_key
                 self.pending -= 1
                 self.condition.notify_all()
-            record = ScheduledRecord(request.request_id, slots, started - request.queued_at,
-                                     duration, started_ns, ended_ns, ok, request.state_key,
-                                     request.session_id)
+            record = ScheduledRecord(
+                request.request_id,
+                slots,
+                started - request.queued_at,
+                duration,
+                started_ns,
+                ended_ns,
+                ok,
+                request.state_key,
+                request.session_id,
+            )
             self.events.append(record)
             self.done[request.request_id] = record
 
@@ -271,24 +307,38 @@ class PhysicalAwareScheduler:
         for event in self.events:
             for kind, slots in event.resources.items():
                 kinds[kind].append(event.service_s * len(slots))
-        return {"completed": len(self.events), "pending": self.pending,
-                "resource_time_s": {k: sum(v) for k, v in kinds.items()},
-                "p95_service_s": {k: sorted(v)[max(0, math.ceil(.95 * len(v)) - 1)] if v else 0.0
-                                  for k, v in kinds.items()}}
+        return {
+            "completed": len(self.events),
+            "pending": self.pending,
+            "resource_time_s": {k: sum(v) for k, v in kinds.items()},
+            "p95_service_s": {
+                k: sorted(v)[max(0, math.ceil(0.95 * len(v)) - 1)] if v else 0.0 for k, v in kinds.items()
+            },
+        }
 
     def profile(self, session_id=None, state_key=None):
         """Latency and wait percentiles for P50/P95/P99 analysis."""
-        rows = [e for e in self.events if (session_id is None or e.session_id == session_id or session_id in e.members)
-                and (state_key is None or e.state_key == state_key)]
+        rows = [
+            e
+            for e in self.events
+            if (session_id is None or e.session_id == session_id or session_id in e.members)
+            and (state_key is None or e.state_key == state_key)
+        ]
+
         def percentile(values, q):
             values = sorted(values)
             if not values:
                 return 0.0
             return values[min(len(values) - 1, max(0, math.ceil(q * len(values)) - 1))]
+
         waits = [e.queued_s for e in rows]
         services = [e.service_s for e in rows]
-        return {"n": len(rows), "wait_p50": percentile(waits, .5),
-                "wait_p95": percentile(waits, .95), "wait_p99": percentile(waits, .99),
-                "service_p50": percentile(services, .5),
-                "service_p95": percentile(services, .95),
-                "service_p99": percentile(services, .99)}
+        return {
+            "n": len(rows),
+            "wait_p50": percentile(waits, 0.5),
+            "wait_p95": percentile(waits, 0.95),
+            "wait_p99": percentile(waits, 0.99),
+            "service_p50": percentile(services, 0.5),
+            "service_p95": percentile(services, 0.95),
+            "service_p99": percentile(services, 0.99),
+        }

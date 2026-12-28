@@ -11,7 +11,7 @@ class ARealWorkflowIntegrationTests(unittest.TestCase):
         class IndependentHarness:
             async def run_episode(self, job):
                 await asyncio.sleep(0.02 * (3 - job))
-                return job ** 2
+                return job**2
 
         results = collect(IndependentHarness(), [1, 2, 3], slots=2, timeout=30, version=0)
         self.assertEqual(results, [1, 4, 9])

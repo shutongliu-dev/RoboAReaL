@@ -1,4 +1,5 @@
 """Check native visual actor inputs against an unpacked Qwen3.5 forward."""
+
 import logging
 import os
 from types import SimpleNamespace
@@ -39,9 +40,13 @@ class VisualPositionTests(unittest.TestCase):
             model = AutoModelForImageTextToText.from_config(cfg, attn_implementation="eager").eval()
             ids = torch.tensor([[2, 11, 10, 10, 10, 10, 12, 3, 4, 5]])
             types = (ids == 10).long()
-            payload = dict(pixel_values=torch.randn(16, 3 * 2 * 16 * 16), image_grid_thw=torch.tensor([[1, 4, 4]]))
+            payload = dict(
+                pixel_values=torch.randn(16, 3 * 2 * 16 * 16), image_grid_thw=torch.tensor([[1, 4, 4]])
+            )
             # A 4x4 patch grid becomes four image tokens with distinct spatial coordinates.
-            expected = model(input_ids=ids, mm_token_type_ids=types, **payload, use_cache=False).logits[:, 7:9]
+            expected = model(input_ids=ids, mm_token_type_ids=types, **payload, use_cache=False).logits[
+                :, 7:9
+            ]
             actor = object.__new__(RobotActor)
             actor.logger = logging.getLogger(__name__)
             actor.is_vision_model = True
@@ -49,15 +54,24 @@ class VisualPositionTests(unittest.TestCase):
             actor.model_config = cfg
             actor.parallel_helper = SimpleNamespace(sp_size=1, tp_size=1)
             actor.config = SimpleNamespace(mb_spec=MicroBatchSpec(), pad_to_maximum=False, is_critic=False)
-            data = dict(input_ids=ids, attention_mask=torch.ones_like(ids, dtype=torch.bool),
-                        loss_mask=torch.tensor([[0, 0, 0, 0, 0, 0, 0, 1, 1, 0]]),
-                        mm_token_type_ids=types, multi_modal_input=[payload])
+            data = dict(
+                input_ids=ids,
+                attention_mask=torch.ones_like(ids, dtype=torch.bool),
+                loss_mask=torch.tensor([[0, 0, 0, 0, 0, 0, 0, 1, 1, 0]]),
+                mm_token_type_ids=types,
+                multi_modal_input=[payload],
+            )
             with patch.object(dist, "get_rank", return_value=0):
                 layout = actor._prepare_mb_list(data)
                 inputs, _ = actor._prepare_mb_inputs(next(iter(layout)))
             actual = model(**inputs).logits
             torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-5)
             # Ensure this fixture detects a regression to the linear text path.
-            linear = model(input_ids=ids, position_ids=torch.arange(ids.size(1))[None],
-                           mm_token_type_ids=types, **payload, use_cache=False).logits[:, 7:9]
+            linear = model(
+                input_ids=ids,
+                position_ids=torch.arange(ids.size(1))[None],
+                mm_token_type_ids=types,
+                **payload,
+                use_cache=False,
+            ).logits[:, 7:9]
             self.assertGreater((linear - expected).abs().max().item(), 1e-4)

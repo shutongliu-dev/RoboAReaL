@@ -111,8 +111,13 @@ def _load(path: Path, worker: str) -> _Sample | None:
     if "dispatch" in row:
         token = ticket.get("id")
         size, index = _natural(ticket.get("size")), _natural(ticket.get("sample"))
-        if (not isinstance(token, str) or not _NATIVE_ID.fullmatch(token)
-                or not size or index is None or index >= size):
+        if (
+            not isinstance(token, str)
+            or not _NATIVE_ID.fullmatch(token)
+            or not size
+            or index is None
+            or index >= size
+        ):
             return None
         dispatch = (token, size, index)
     policy = _dict(row.get("policy"))
@@ -126,8 +131,9 @@ def _load(path: Path, worker: str) -> _Sample | None:
         digest=digest if isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest) else None,
         dispatch=dispatch,
         gpu=_natural(row.get("render_gpu")),
-        stop=metrics.get("ura_stop") if metrics.get("ura_stop") in (
-            "environment_terminal", "agent_finished", "max_turns") else None,
+        stop=metrics.get("ura_stop")
+        if metrics.get("ura_stop") in ("environment_terminal", "agent_finished", "max_turns")
+        else None,
         transport_closed=metrics.get("ura_transport_closed") is True,
         rejected_tool_calls=_natural(metrics.get("ura_rejected_tool_calls")),
         tool_calls=len(row["tool_calls"]) if isinstance(row.get("tool_calls"), list) else None,
@@ -179,13 +185,22 @@ def _program_activity(samples):
     invalid = [s.invalid_programs for s in measured]
     stalled = [s for s in measured if s.physics_steps == 0 and s.invalid_programs]
     durations = _durations(stalled)
-    return dict(program_activity=dict(
-        reported_episodes=len(measured), physics_steps=sum(s.physics_steps for s in measured),
-        invalid_programs=sum(invalid), episodes_with_invalid=sum(n > 0 for n in invalid),
-        max_invalid_per_episode=max(invalid), zero_step_episodes=sum(s.physics_steps == 0 for s in measured),
-        invalid_without_steps=dict(episodes=len(stalled), invalid_programs=sum(s.invalid_programs for s in stalled),
-                                   timed_episodes=len(durations), total_s=round(sum(durations), 6) if durations else None),
-    ))
+    return dict(
+        program_activity=dict(
+            reported_episodes=len(measured),
+            physics_steps=sum(s.physics_steps for s in measured),
+            invalid_programs=sum(invalid),
+            episodes_with_invalid=sum(n > 0 for n in invalid),
+            max_invalid_per_episode=max(invalid),
+            zero_step_episodes=sum(s.physics_steps == 0 for s in measured),
+            invalid_without_steps=dict(
+                episodes=len(stalled),
+                invalid_programs=sum(s.invalid_programs for s in stalled),
+                timed_episodes=len(durations),
+                total_s=round(sum(durations), 6) if durations else None,
+            ),
+        )
+    )
 
 
 def _policy_sampling(trial: Trial, complete: dict) -> dict:
@@ -208,20 +223,36 @@ def _policy_sampling(trial: Trial, complete: dict) -> dict:
         if event["reason"] != "equal_reward":
             continue
         rows = complete.get(token)
-        if (not rows or len(rows) != event.get("size")
-                or (rows[0].revision, rows[0].digest) != (revision, digest)
-                or len({s.reward for s in rows}) != 1):
+        if (
+            not rows
+            or len(rows) != event.get("size")
+            or (rows[0].revision, rows[0].digest) != (revision, digest)
+            or len({s.reward for s in rows}) != 1
+        ):
             counts["unverified"] += 1
         else:
             counts[{0: "all_zero", 1: "all_one"}.get(rows[0].reward, "other_reward")] += 1
-    return dict(unattributed_groups=missing, policies=[
-        dict(revision=revision, settled=c["settled"], informative=c["informative"],
-             informative_fraction=_ratio(c["informative"], c["settled"]), trained=c["trained"],
-             failed=c["failed"], stale=c["stale"], cancelled=c["cancelled"],
-             equal_reward=c["equal_reward"], all_zero=c["all_zero"], all_one=c["all_one"],
-             other_reward=c["other_reward"], unverified=c["unverified"])
-        for revision, c in sorted(revisions.items())
-    ])
+    return dict(
+        unattributed_groups=missing,
+        policies=[
+            dict(
+                revision=revision,
+                settled=c["settled"],
+                informative=c["informative"],
+                informative_fraction=_ratio(c["informative"], c["settled"]),
+                trained=c["trained"],
+                failed=c["failed"],
+                stale=c["stale"],
+                cancelled=c["cancelled"],
+                equal_reward=c["equal_reward"],
+                all_zero=c["all_zero"],
+                all_one=c["all_one"],
+                other_reward=c["other_reward"],
+                unverified=c["unverified"],
+            )
+            for revision, c in sorted(revisions.items())
+        ],
+    )
 
 
 def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | None, dict | None]:
@@ -238,8 +269,13 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
         sizes = {s.dispatch[1] for s in rows}
         indices = {s.dispatch[2] for s in rows}
         policies = {(s.revision, s.digest) for s in rows}
-        if (len(sizes) != 1 or len(indices) != len(rows) or len(policies) != 1
-                or rows[0].revision is None or rows[0].digest is None):
+        if (
+            len(sizes) != 1
+            or len(indices) != len(rows)
+            or len(policies) != 1
+            or rows[0].revision is None
+            or rows[0].digest is None
+        ):
             counts["inconsistent"] += 1
         elif len(rows) < rows[0].dispatch[1]:
             counts["incomplete"] += 1
@@ -253,17 +289,24 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
     # A sampled group can be filtered, queued, expired or superseded during
     # recovery. Start from the updates that survived, never from sample counts.
     fields = work_fields(trial.updates)
-    agents = {name: dict(groups=0, episodes=0, **dict.fromkeys(fields, 0))
-              for name in sorted({s.agent for s in samples})}
+    agents = {
+        name: dict(groups=0, episodes=0, **dict.fromkeys(fields, 0))
+        for name in sorted({s.agent for s in samples})
+    }
     published = defaultdict(list)
     missing = 0
     for update in trial.updates:
         for token in update.dispatches:
             rows = complete.get(token)
             event = trial.settled[token]
-            if (not rows or len(rows) != event.get("size") or len(rows) * len(update.dispatches) != update.episodes
-                    or len({s.agent for s in rows}) != 1 or len({s.reward for s in rows}) == 1
-                    or (rows[0].revision, rows[0].digest) != (event["revision"], event["weight_sha256"])):
+            if (
+                not rows
+                or len(rows) != event.get("size")
+                or len(rows) * len(update.dispatches) != update.episodes
+                or len({s.agent for s in rows}) != 1
+                or len({s.reward for s in rows}) == 1
+                or (rows[0].revision, rows[0].digest) != (event["revision"], event["weight_sha256"])
+            ):
                 missing += 1
                 continue
             owner = agents[rows[0].agent]
@@ -292,17 +335,24 @@ def _outcomes(samples: list[_Sample]) -> dict:
             "total_s": round(tail, 6) if tailed else None,
             "duration_fraction": _ratio(tail, sum(_durations(tailed))),
         },
-        "tool_calls": dict(reported_episodes=len(tools), total=sum(tools), maximum=max(tools, default=None),
-                           **percentiles(tools)),
+        "tool_calls": dict(
+            reported_episodes=len(tools),
+            total=sum(tools),
+            maximum=max(tools, default=None),
+            **percentiles(tools),
+        ),
         "ura_stops": dict(Counter(s.stop for s in samples if s.stop)),
         "ura_transport_closed": sum(s.transport_closed for s in samples),
         "ura_rejected_tool_calls": {
-            "reported_episodes": len(rejected), "affected_episodes": sum(n > 0 for n in rejected),
+            "reported_episodes": len(rejected),
+            "affected_episodes": sum(n > 0 for n in rejected),
             "calls": sum(rejected),
         },
         "mean_reward": _ratio(sum(s.reward for s in samples), len(samples)),
         "simulator_success": {
-            "reported": len(graded), "successes": sum(graded), "rate": _ratio(sum(graded), len(graded)),
+            "reported": len(graded),
+            "successes": sum(graded),
+            "rate": _ratio(sum(graded), len(graded)),
         },
         "truncated": sum(s.truncated for s in samples),
         "truncated_outcomes": truncated_outcomes(s.success for s in samples if s.truncated),
@@ -329,8 +379,9 @@ def _summary(samples: list[_Sample], issues: Counter) -> dict:
         "wall_s": round(wall, 6) if timed else None,
         "sampled_episodes_per_s": _ratio(len(timed), wall),
         "mean_concurrency": _ratio(sum(_durations(timed)), wall),
-        "policy_revisions": dict(Counter(
-            "unrecorded" if s.revision is None else str(s.revision) for s in samples)),
+        "policy_revisions": dict(
+            Counter("unrecorded" if s.revision is None else str(s.revision) for s in samples)
+        ),
         "slot_reuse": {"reported": len(known), "reused": sum(known), "rate": _ratio(sum(known), len(known))},
         "cache": dict(cache) or None,
     }

@@ -1,4 +1,5 @@
 """Export a runtime trace for Perfetto and compute overlap without double counting."""
+
 import argparse
 from collections import defaultdict
 from datetime import datetime
@@ -65,15 +66,19 @@ def coverage(events):
             windows[event["name"]].append((start, start + event["dur"]))
     summary = {}
     for key, intervals in windows.items():
-        summary[key] = dict(count=len(intervals),
-                            occupied_s=sum(b-a for a, b in merged(intervals))/1e6,
-                            latency_ms=percentiles((b-a)/1000 for a, b in intervals))
+        summary[key] = dict(
+            count=len(intervals),
+            occupied_s=sum(b - a for a, b in merged(intervals)) / 1e6,
+            latency_ms=percentiles((b - a) / 1000 for a, b in intervals),
+        )
     periods = merged(interval for values in windows.values() for interval in values)
-    elapsed = (periods[-1][1] - periods[0][0])/1e6 if periods else 0
+    elapsed = (periods[-1][1] - periods[0][0]) / 1e6 if periods else 0
     overlap_stages = ("agent", "model", "group", "physics", "tool", "prepare", "prefix")
-    result = dict(elapsed_s=elapsed, stages=summary,
-                  overlap_with_train_s={key: overlap(windows["train"], windows[key]) / 1e6
-                                        for key in overlap_stages})
+    result = dict(
+        elapsed_s=elapsed,
+        stages=summary,
+        overlap_with_train_s={key: overlap(windows["train"], windows[key]) / 1e6 for key in overlap_stages},
+    )
     activity = environment_activity(windows)
     if activity:
         result["environment_activity"] = activity
@@ -93,8 +98,16 @@ def gpu_events(path, events):
                 util, memory = float(util), float(memory)
                 if not (begin <= stamp <= end and 0 <= util <= 100 and math.isfinite(memory)):
                     continue
-                events.append(dict(ph="C", pid=4, tid=int(index), name="GPU "+index+" utilization",
-                                   ts=stamp, args={"percent": util, "mib": memory}))
+                events.append(
+                    dict(
+                        ph="C",
+                        pid=4,
+                        tid=int(index),
+                        name="GPU " + index + " utilization",
+                        ts=stamp,
+                        args={"percent": util, "mib": memory},
+                    )
+                )
             except ValueError:
                 continue
 
@@ -102,32 +115,55 @@ def gpu_events(path, events):
 def timeline(run, *, legacy=False):
     def load(path):
         return json.loads(path.read_text(encoding="utf-8"))
+
     if (run / "run.json").exists():
         from .backends.journal import RunJournal
         from .backends.publication import active_binding
+
         journal = RunJournal(run)
         updates = journal.history(load(run / "run.json")["initial"], active_binding(journal.registry))
     else:
-        updates = load(run / ("result.json" if (run / "result.json").exists() else "progress.json"))["updates"]
+        updates = load(run / ("result.json" if (run / "result.json").exists() else "progress.json"))[
+            "updates"
+        ]
     events = []
 
     def span(pid, tid, name, start, end, **details):
         if end < start:
             raise ValueError(f"Negative {name} interval")
-        events.append(dict(ph="X", pid=pid, tid=tid, name=name,
-                           ts=start//1000, dur=(end-start)//1000, args=details))
+        events.append(
+            dict(
+                ph="X", pid=pid, tid=tid, name=name, ts=start // 1000, dur=(end - start) // 1000, args=details
+            )
+        )
 
     for row in updates:
         p = row.get("publication")
-        span(1, 1, "train", row["training_started_ns"], row["optimizer_finished_ns"],
-             group=row["group"], lag=row["lag"], tokens=row["masks"]["response_tokens"])
+        span(
+            1,
+            1,
+            "train",
+            row["training_started_ns"],
+            row["optimizer_finished_ns"],
+            group=row["group"],
+            lag=row["lag"],
+            tokens=row["masks"]["response_tokens"],
+        )
         for rank in row.get("ranks", ()):
             for phase in rank.get("phases", ()):
                 # Relative offsets share rank zero's origin. They do not assume synchronized node clocks.
                 start = row["training_started_ns"] + phase["offset_ns"]
-                span(13, rank["rank"], phase["stage"], start, start+phase["elapsed_ns"],
-                     group=row["group"], cpu_ms=round(phase["cpu_ns"]/1e6, 3),
-                     stream_ms=phase.get("stream_ms"), input_tokens=rank["input_tokens"])
+                span(
+                    13,
+                    rank["rank"],
+                    phase["stage"],
+                    start,
+                    start + phase["elapsed_ns"],
+                    group=row["group"],
+                    cpu_ms=round(phase["cpu_ns"] / 1e6, 3),
+                    stream_ms=phase.get("stream_ms"),
+                    input_tokens=rank["input_tokens"],
+                )
         if p is None:
             continue  # Offline actor replay has no publication.
         stages = stage_timings(row)
@@ -135,20 +171,38 @@ def timeline(run, *, legacy=False):
             end = p.get("sync_started_ns", p["publish_started_ns"])
             if end > row["optimizer_finished_ns"]:
                 span(1, 1, "checkpoint", row["optimizer_finished_ns"], end)
-        for lane, key in enumerate(("actor_digest", "checkpoint_write", "checkpoint_verify", "drain", "xccl"), 2):
+        for lane, key in enumerate(
+            ("actor_digest", "checkpoint_write", "checkpoint_verify", "drain", "xccl"), 2
+        ):
             if key in stages:
                 span(1, lane, key, *stages[key], revision=p["active"]["revision"])
-        span(1, 1, "publish", p.get("sync_started_ns", p["publish_started_ns"]), p["routing_committed_ns"],
-             revision=p["active"]["revision"])
+        span(
+            1,
+            1,
+            "publish",
+            p.get("sync_started_ns", p["publish_started_ns"]),
+            p["routing_committed_ns"],
+            revision=p["active"]["revision"],
+        )
     used = {row["group"]: row["lag"] for row in updates}
     for path in sorted(run.glob("groups/*/rollouts.json")):
         data = load(path)
         gid = data["group"]
         discard = path.parent / "discard.json"
         decision = "trained" if gid in used else "discarded" if discard.exists() else "unconsumed"
-        span(2, gid, "group", data["admitted_ns"], data["completed_ns"], group=gid,
-             rewards=data.get("rewards", []), revision=data["policy"]["revision"], decision=decision,
-             lag=used.get(gid), episodes=len(data.get("episodes", [])))
+        span(
+            2,
+            gid,
+            "group",
+            data["admitted_ns"],
+            data["completed_ns"],
+            group=gid,
+            rewards=data.get("rewards", []),
+            revision=data["policy"]["revision"],
+            decision=decision,
+            lag=used.get(gid),
+            episodes=len(data.get("episodes", [])),
+        )
         for index, episode in enumerate(data.get("episodes", [])):
             episode_spans(run, path.parent, data, episode, index, span, legacy=legacy)
     for path in run.glob("decision-runs/*/preparation.json"):
@@ -160,9 +214,18 @@ def timeline(run, *, legacy=False):
             if "end_ns" not in row:
                 continue  # Older logs have no reliable conversion from monotonic to wall time.
             end = row["end_ns"]
-            start = end-round(row["service_s"]*1e9)
-            span(3, row["worker"], row["kind"], start, end, node=row["node"],
-                 deps=row["deps"], wait_ms=row["wait_s"]*1000, resources=row["resources"])
+            start = end - round(row["service_s"] * 1e9)
+            span(
+                3,
+                row["worker"],
+                row["kind"],
+                start,
+                end,
+                node=row["node"],
+                deps=row["deps"],
+                wait_ms=row["wait_s"] * 1000,
+                resources=row["resources"],
+            )
     summary = coverage(events)
     gpu_events(run.with_suffix(".gpu"), events)
     return {"traceEvents": events, "displayTimeUnit": "ms", "otherData": summary}

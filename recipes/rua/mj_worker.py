@@ -39,9 +39,7 @@ def main():
     data = mj.MjData(model)
     mode = mj.mjtState.mjSTATE_INTEGRATION
     vector = np.empty(mj.mj_stateSize(model, mode))
-    contract = dict(
-        model=hashlib.sha256(XML.encode()).hexdigest(), version=mj.__version__, size=len(vector)
-    )
+    contract = dict(model=hashlib.sha256(XML.encode()).hexdigest(), version=mj.__version__, size=len(vector))
     cache = {}
     for request in requests(sys.stdin.buffer):
         op = request["op"]

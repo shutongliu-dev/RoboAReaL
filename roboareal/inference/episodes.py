@@ -1,4 +1,5 @@
 """Join model calls to a black-box session without access to its messages."""
+
 from pathlib import Path
 from contextlib import contextmanager
 import hashlib
@@ -15,9 +16,13 @@ class AmbiguousTerminalCall(ValueError):
 
 def call_timing(row):
     """Keep a compact timing record separate from token IDs and image tensors."""
-    return dict(started_ns=row["captured_at_ns"], ended_ns=row["completed_at_ns"],
-                inputs=len(row["prompt_ids"]), outputs=len(row["response_ids"]),
-                images=len(row["vision_layout"].get("image", [])))
+    return dict(
+        started_ns=row["captured_at_ns"],
+        ended_ns=row["completed_at_ns"],
+        inputs=len(row["prompt_ids"]),
+        outputs=len(row["response_ids"]),
+        images=len(row["vision_layout"].get("image", [])),
+    )
 
 
 def call_disposition(start, end, *, start_ns, end_ns, terminal_ns, stream=None):
@@ -32,8 +37,9 @@ def call_disposition(start, end, *, start_ns, end_ns, terminal_ns, stream=None):
     return "train"
 
 
-def episode_from_calls(calls, *, binding, session_digest, identity, case, reward,
-                       start_ns, end_ns, terminal_ns):
+def episode_from_calls(
+    calls, *, binding, session_digest, identity, case, reward, start_ns, end_ns, terminal_ns
+):
     if not re.fullmatch("[0-9a-f]{64}", session_digest) or not math.isfinite(reward):
         raise ValueError("Invalid session or reward")
     if start_ns >= end_ns or terminal_ns < start_ns:
@@ -45,10 +51,14 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
         if row.get("session_digest") != session_digest:
             continue
         start, end = row["captured_at_ns"], row["completed_at_ns"]
-        disposition = call_disposition(start, end, start_ns=start_ns, end_ns=end_ns,
-                                       terminal_ns=terminal_ns, stream=row.get("stream"))
+        disposition = call_disposition(
+            start, end, start_ns=start_ns, end_ns=end_ns, terminal_ns=terminal_ns, stream=row.get("stream")
+        )
         if (row["model_alias"], row["policy_revision"], row["policy_version"]) != (
-                binding["alias"], binding["revision"], version):
+            binding["alias"],
+            binding["revision"],
+            version,
+        ):
             raise ValueError("Mixed behavior policies within one session")
         if disposition == "post_terminal":
             post_terminal += 1
@@ -62,11 +72,20 @@ def episode_from_calls(calls, *, binding, session_digest, identity, case, reward
     paths = [path for _, path, _ in selected]
     if not paths or len(paths) != len(set(paths)):
         raise ValueError("Missing or duplicate model calls")
-    return dict(identity=identity, case=case, reward=reward, turns=paths, policy_version=version,
-                post_terminal_calls=post_terminal, undelivered_at_terminal=undelivered,
-                image_counts=[timing["images"] for _, _, timing in selected],
-                model_calls=[timing for _, _, timing in selected],
-                process_started_ns=start_ns, process_ended_ns=end_ns, terminal_ns=terminal_ns)
+    return dict(
+        identity=identity,
+        case=case,
+        reward=reward,
+        turns=paths,
+        policy_version=version,
+        post_terminal_calls=post_terminal,
+        undelivered_at_terminal=undelivered,
+        image_counts=[timing["images"] for _, _, timing in selected],
+        model_calls=[timing for _, _, timing in selected],
+        process_started_ns=start_ns,
+        process_ended_ns=end_ns,
+        terminal_ns=terminal_ns,
+    )
 
 
 @contextmanager
@@ -78,6 +97,7 @@ def scoped_capture(folder, alias, *, draw_key=None):
     directory.mkdir(parents=True, mode=0o700)
     if draw_key is not None:
         from .draws import prepare
+
         prepare(directory, draw_key)
     admission = directory / "alias"
     admission.write_text(alias, encoding="utf-8")

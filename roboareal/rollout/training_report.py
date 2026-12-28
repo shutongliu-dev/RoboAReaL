@@ -18,8 +18,16 @@ from .ledger import LOGP_ERROR_LIMITS, WORKER_FILE, launches, read_ledger, role_
 _REASONS = ("equal_reward", "stale", "failed", "cancelled")
 WORK_FIELDS = ("calls", "input_tokens", "response_tokens")
 _PREFIX_FIELDS = ("learner_rows", "unpacked_input_tokens")
-_PLACEMENT = ("scheduler", "nodes", "gpus_per_node", "allocated_gpus", "actor", "rollout", "max_concurrent_rollouts",
-              "workers_per_gpu")
+_PLACEMENT = (
+    "scheduler",
+    "nodes",
+    "gpus_per_node",
+    "allocated_gpus",
+    "actor",
+    "rollout",
+    "max_concurrent_rollouts",
+    "workers_per_gpu",
+)
 
 
 @dataclass
@@ -38,7 +46,7 @@ class Update:
     publish_started_ns: int
     published_ns: int
     # Controller seconds over all launches so far, without the time between them.
-    active_s: float = 0.
+    active_s: float = 0.0
     # Optional on older ledgers. These counts exclude padding for rank synchronization.
     work: dict[str, dict] | None = None
     logp_error: tuple[float, float] | None = None
@@ -83,17 +91,24 @@ def _group_work(step: dict) -> dict | None:
     for row in groups:
         rank, calls, inputs = row.get("rank"), row.get("calls"), row.get("input_tokens")
         responses = row["tokens"]
-        if (any(type(n) is not int for n in (rank, calls, inputs, responses, row["episodes"]))
-                or not 0 <= rank < len(counts) or not 0 < row["episodes"] <= calls <= responses
-                or inputs < calls + responses):
+        if (
+            any(type(n) is not int for n in (rank, calls, inputs, responses, row["episodes"]))
+            or not 0 <= rank < len(counts)
+            or not 0 < row["episodes"] <= calls <= responses
+            or inputs < calls + responses
+        ):
             raise ValueError("Invalid rank or token counts")
         observed[rank] += responses
         work[row["dispatch"]] = dict(rank=rank, calls=calls, input_tokens=inputs, response_tokens=responses)
         if packed:
             rows, unpacked = (row.get(k) for k in _PREFIX_FIELDS)
-            if (type(rows) is not int or type(unpacked) is not int or not row["episodes"] <= rows <= calls
-                    or not inputs <= unpacked <= inputs * (calls - rows + 1)
-                    or (rows == calls) != (inputs == unpacked)):
+            if (
+                type(rows) is not int
+                or type(unpacked) is not int
+                or not row["episodes"] <= rows <= calls
+                or not inputs <= unpacked <= inputs * (calls - rows + 1)
+                or (rows == calls) != (inputs == unpacked)
+            ):
                 raise ValueError("Inconsistent prefix sharing counters")
             work[row["dispatch"]].update(learner_rows=rows, unpacked_input_tokens=unpacked)
     if observed != counts or len(work) != len(groups):
@@ -133,10 +148,15 @@ def _logp_error(step, trial):
         return None
     error = step["logp_error"]
     # The training check uses float32. Its representation of 0.15 is 0.15000000596...
-    if (not isinstance(error, list) or len(error) != len(LOGP_ERROR_LIMITS)
-            or not all(type(x) in (float, int) and 0 <= x <= limit + 1e-8
-                       for x, limit in zip(error, LOGP_ERROR_LIMITS, strict=True))
-            or not any(g["revision"] == step["version"] for g in step["groups"])):
+    if (
+        not isinstance(error, list)
+        or len(error) != len(LOGP_ERROR_LIMITS)
+        or not all(
+            type(x) in (float, int) and 0 <= x <= limit + 1e-8
+            for x, limit in zip(error, LOGP_ERROR_LIMITS, strict=True)
+        )
+        or not any(g["revision"] == step["version"] for g in step["groups"])
+    ):
         trial.problems["invalid_logp_error"] += 1
         return None
     return tuple(error)
@@ -165,8 +185,11 @@ def _launch(events: list[dict], steps: dict[int, dict], trial: Trial) -> list[Up
                 continue
             used.add(event["revision"])
             consumed = Counter((g["dispatch"], g["revision"]) for g in step["groups"])
-            if (not step["applied"] or step["version"] + 1 != event["revision"]
-                    or consumed != Counter(map(tuple, taken["groups"]))):
+            if (
+                not step["applied"]
+                or step["version"] + 1 != event["revision"]
+                or consumed != Counter(map(tuple, taken["groups"]))
+            ):
                 trial.problems["batch_and_step_disagree"] += 1
                 continue
             try:
@@ -174,14 +197,23 @@ def _launch(events: list[dict], steps: dict[int, dict], trial: Trial) -> list[Up
             except ValueError:
                 trial.problems["invalid_learner_workload"] += 1
                 work = None
-            updates.append(Update(
-                work=work, logp_error=_logp_error(step, trial),
-                revision=event["revision"], weight_sha256=event["weight_sha256"],
-                lags=[step["version"] - g["revision"] for g in step["groups"]],
-                episodes=sum(g["episodes"] for g in step["groups"]), tokens=sum(g["tokens"] for g in step["groups"]),
-                dispatches=[g["dispatch"] for g in step["groups"]], batch_started_ns=taken["started_ns"],
-                batch_ready_ns=taken["at_ns"], step_ns=step["at_ns"],
-                publish_started_ns=event["started_ns"], published_ns=event["at_ns"]))
+            updates.append(
+                Update(
+                    work=work,
+                    logp_error=_logp_error(step, trial),
+                    revision=event["revision"],
+                    weight_sha256=event["weight_sha256"],
+                    lags=[step["version"] - g["revision"] for g in step["groups"]],
+                    episodes=sum(g["episodes"] for g in step["groups"]),
+                    tokens=sum(g["tokens"] for g in step["groups"]),
+                    dispatches=[g["dispatch"] for g in step["groups"]],
+                    batch_started_ns=taken["started_ns"],
+                    batch_ready_ns=taken["at_ns"],
+                    step_ns=step["at_ns"],
+                    publish_started_ns=event["started_ns"],
+                    published_ns=event["at_ns"],
+                )
+            )
     trial.unpublished += len(steps.keys() - used)
     return updates
 
@@ -214,14 +246,21 @@ def load_trial(root: Path) -> Trial | None:
         for update in updates:
             update.active_s = earlier + (update.published_ns - header["at_ns"]) / 1e9
         trial.updates += updates
-        trial.launches.append(dict(
-            status=last["status"] if last["kind"] == "finished" else "running_or_killed",
-            error=last.get("error"), seconds=(last["at_ns"] - header["at_ns"]) / 1e9,
-            allocated_gpus=header["allocated_gpus"], groups_per_batch=header["groups_per_batch"],
-            samples_per_group=header["samples_per_group"], max_lag=header["max_lag"],
-            # Recovery may continue elsewhere, so the receipt covers only the first launch.
-            deployment={k: header.get(k) for k in _PLACEMENT}, source_sha256=header.get("source_sha256"),
-            queue=next((e["queue"] for e in reversed(events) if e["kind"] == "published"), None)))
+        trial.launches.append(
+            dict(
+                status=last["status"] if last["kind"] == "finished" else "running_or_killed",
+                error=last.get("error"),
+                seconds=(last["at_ns"] - header["at_ns"]) / 1e9,
+                allocated_gpus=header["allocated_gpus"],
+                groups_per_batch=header["groups_per_batch"],
+                samples_per_group=header["samples_per_group"],
+                max_lag=header["max_lag"],
+                # Recovery may continue elsewhere, so the receipt covers only the first launch.
+                deployment={k: header.get(k) for k in _PLACEMENT},
+                source_sha256=header.get("source_sha256"),
+                queue=next((e["queue"] for e in reversed(events) if e["kind"] == "published"), None),
+            )
+        )
     for path in sorted(root.glob(f"*/{WORKER_FILE}")):
         for event in _load(path, trial.problems, "worker"):
             if event["kind"] == "group":
@@ -255,8 +294,9 @@ def _check(trial: Trial) -> None:
             elif event["reason"] is not None:
                 trial.problems["rejected_group_trained"] += 1
             # A missing intermediate revision is already reported as a gap.
-            elif (event["revision"] != revision
-                  or (revision in weights and event["weight_sha256"] != weights[revision])):
+            elif event["revision"] != revision or (
+                revision in weights and event["weight_sha256"] != weights[revision]
+            ):
                 trial.problems["behavior_policy_mismatch"] += 1
         weights[update.revision] = update.weight_sha256
 
@@ -273,7 +313,8 @@ def _phases(updates: list[Update], settled: dict) -> dict:
         rollout_wait_s=_seconds((u.batch_started_ns, u.batch_ready_ns) for u in updates),
         train_s=_seconds((u.batch_ready_ns, u.publish_started_ns) for u in updates),
         publish_s=_seconds((u.publish_started_ns, u.published_ns) for u in updates),
-        group_queue_s=_seconds(waited))
+        group_queue_s=_seconds(waited),
+    )
 
 
 def _bottleneck(phases: dict) -> dict:
@@ -293,7 +334,9 @@ def shortfall(report: dict | None, updates: int) -> list[str]:
         reasons.append("inconsistent records " + ", ".join(sorted(report["problems"])))
     last = report["launches"][-1] if report["launches"] else dict(status="unreadable", error=None)
     if last["status"] != "completed":
-        reasons.append(f"last launch is {last['status']}" + (f" with {last['error']}" if last["error"] else ""))
+        reasons.append(
+            f"last launch is {last['status']}" + (f" with {last['error']}" if last["error"] else "")
+        )
     if report["updates"] < updates:
         reasons.append(f"{report['updates']} of {updates} updates were published")
     return reasons
@@ -318,15 +361,22 @@ def summarize_trial(trial: Trial | None) -> dict | None:
     trained = [token for update in updates for token in update.dispatches]
     phases = _phases(updates, trial.settled)
     report = dict(
-        launches=[{k: v for k, v in e.items() if k in ("status", "error", "seconds", "allocated_gpus", "queue")}
-                  for e in trial.launches],
+        launches=[
+            {k: v for k, v in e.items() if k in ("status", "error", "seconds", "allocated_gpus", "queue")}
+            for e in trial.launches
+        ],
         accounting=trial.accounting,
         verified=trial.accounting and not trial.problems,
         problems=dict(trial.problems),
-        controller_hours=round(seconds / 3600, 6), allocated_gpu_hours=round(gpu_hours, 6),
-        settled_groups=dict(total=len(trial.settled), informative=groups["informative"],
-                            **{reason: groups[reason] for reason in _REASONS}),
-        failure_types=dict(errors))
+        controller_hours=round(seconds / 3600, 6),
+        allocated_gpu_hours=round(gpu_hours, 6),
+        settled_groups=dict(
+            total=len(trial.settled),
+            informative=groups["informative"],
+            **{reason: groups[reason] for reason in _REASONS},
+        ),
+        failure_types=dict(errors),
+    )
     if not trial.accounting:
         return report
     if workload := _workload(updates):
@@ -339,15 +389,24 @@ def summarize_trial(trial: Trial | None) -> dict | None:
             max_group_p95=max(u.logp_error[1] for u in current),
         )
     return dict(
-        report, updates=len(updates), revision=updates[-1].revision if updates else 0,
-        superseded_updates=trial.superseded, unpublished_steps=trial.unpublished,
-        initial_sha256=trial.initial_sha256, final_sha256=updates[-1].weight_sha256 if updates else trial.initial_sha256,
-        trained_groups=len(trained), expired_in_queue=len(trial.expired),
-        trained_episodes=sum(u.episodes for u in updates), trained_tokens=sum(u.tokens for u in updates),
+        report,
+        updates=len(updates),
+        revision=updates[-1].revision if updates else 0,
+        superseded_updates=trial.superseded,
+        unpublished_steps=trial.unpublished,
+        initial_sha256=trial.initial_sha256,
+        final_sha256=updates[-1].weight_sha256 if updates else trial.initial_sha256,
+        trained_groups=len(trained),
+        expired_in_queue=len(trial.expired),
+        trained_episodes=sum(u.episodes for u in updates),
+        trained_tokens=sum(u.tokens for u in updates),
         # Still queued, trained by a superseded update, or lost with a controller.
-        informative_untrained=len({t for t, e in trial.settled.items() if e["reason"] is None}
-                                  - set(trained) - trial.expired.keys()),
+        informative_untrained=len(
+            {t for t, e in trial.settled.items() if e["reason"] is None} - set(trained) - trial.expired.keys()
+        ),
         policy_lag=dict(sorted(Counter(str(lag) for u in updates for lag in u.lags).items())),
         updates_per_hour=round(3600 * len(updates) / seconds, 6) if seconds and updates else None,
         gpu_hours_per_update=round(gpu_hours / len(updates), 6) if updates else None,
-        phases=phases, loop_share=_bottleneck(phases))
+        phases=phases,
+        loop_share=_bottleneck(phases),
+    )

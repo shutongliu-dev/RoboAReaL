@@ -31,8 +31,9 @@ def validate(frame, key):
             raise ValueError(f"Checkpoint missing {field}")
     if not isinstance(frame["physical"], dict) or not isinstance(frame["tools"], dict):
         raise ValueError("Expected physical and tool state mappings")
-    if frame["parent"] is not None and (not isinstance(frame["parent"], str) or
-                                         not re.fullmatch("[0-9a-f]{64}", frame["parent"])):
+    if frame["parent"] is not None and (
+        not isinstance(frame["parent"], str) or not re.fullmatch("[0-9a-f]{64}", frame["parent"])
+    ):
         raise ValueError("Invalid lineage reference")
     if not frame["contract"] or frame["physical"].get("terminal") or frame["tools"].get("pending"):
         raise ValueError("Snapshots require a live, quiescent decision boundary")
@@ -65,9 +66,23 @@ class StateStore:
             raise ValueError("Invalid physical state key")
         return self.root / (key + ".json")
 
-    def save(self, *, contract, node, physical, context, tools, rng, parent=None,
-             controller=None, pending_ops=None, observations=None, policy_revision=None,
-             trajectory_ref=None, metadata=None):
+    def save(
+        self,
+        *,
+        contract,
+        node,
+        physical,
+        context,
+        tools,
+        rng,
+        parent=None,
+        controller=None,
+        pending_ops=None,
+        observations=None,
+        policy_revision=None,
+        trajectory_ref=None,
+        metadata=None,
+    ):
         frame = dict(
             schema=1,
             contract=contract,
@@ -80,9 +95,14 @@ class StateStore:
         )
         # Optional layers keep the original schema-1 frame digest unchanged when
         # omitted and let PhysicalStateVirtualizer persist complete Level 2 state.
-        for key, value in (("controller", controller), ("pending_ops", pending_ops),
-                           ("observations", observations), ("policy_revision", policy_revision),
-                           ("trajectory_ref", trajectory_ref), ("metadata", metadata)):
+        for key, value in (
+            ("controller", controller),
+            ("pending_ops", pending_ops),
+            ("observations", observations),
+            ("policy_revision", policy_revision),
+            ("trajectory_ref", trajectory_ref),
+            ("metadata", metadata),
+        ):
             if value is not None:
                 frame[key] = value
         with self.lock:
@@ -144,6 +164,7 @@ class StateStore:
         frame = json.loads(data)
         dependencies = []
         if frame.get("format") == state_pages.FORMAT:
+
             def read_page(ref):
                 file = state_pages.page_path(self.root, ref)
                 dependencies.append((file, _version(file)))
@@ -262,8 +283,9 @@ class StateStore:
             if current in known:
                 break
         if len(manifests) == len(path):
-            return state_pages.pack(manifests, lambda ref: state_pages.page_path(self.root, ref).read_bytes(),
-                                    known_pages)
+            return state_pages.pack(
+                manifests, lambda ref: state_pages.page_path(self.root, ref).read_bytes(), known_pages
+            )
         payload = path[0] if len(path) == 1 else {"chain": path}
         return zlib.compress(canonical(payload))
 
@@ -276,6 +298,7 @@ class StateStore:
 
     def _ingest(self, key, payload):
         if payload[:4] == state_pages.MAGIC:
+
             def local(ref):
                 try:
                     return state_pages.decode_page(ref, state_pages.page_path(self.root, ref).read_bytes())

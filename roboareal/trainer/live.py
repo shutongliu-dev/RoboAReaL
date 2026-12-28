@@ -75,18 +75,30 @@ class LiveGroups:
         self.rollout = None
         if self.kind == "full":
             from areal.api.cli_args import InferenceEngineConfig
+
             engine_config = InferenceEngineConfig(
-                backend="vllm:d1", experiment_name="roboareal", trial_name=self.root.name,
-                use_lora=False, request_timeout=120, request_retries=1,
+                backend="vllm:d1",
+                experiment_name="roboareal",
+                trial_name=self.root.name,
+                use_lora=False,
+                request_timeout=120,
+                request_retries=1,
             )
-            self.rollout = self.stack.enter_context(native_rollout(
-                f"http://127.0.0.1:{self.ports[0]}", self.registry, engine_config,
-                keep_requests=False, full_weight=True,
-            ))
+            self.rollout = self.stack.enter_context(
+                native_rollout(
+                    f"http://127.0.0.1:{self.ports[0]}",
+                    self.registry,
+                    engine_config,
+                    keep_requests=False,
+                    full_weight=True,
+                )
+            )
             self.rollout.set_version(self.initial["revision"])
         if hasattr(self.backend, "close"):
             self.stack.callback(self.backend.close)
-        workers = self.stack.enter_context(ThreadPoolExecutor(max_workers=getattr(self.backend, "workers", cfg.workers)))
+        workers = self.stack.enter_context(
+            ThreadPoolExecutor(max_workers=getattr(self.backend, "workers", cfg.workers))
+        )
         self.workflow = RolloutGroups(cfg, self.registry, workers, backend=self.backend)
         self.producer = self.stack.enter_context(ThreadPoolExecutor(max_workers=1))
         self.stack.callback(self.workflow.stopping.set)
@@ -105,8 +117,10 @@ class LiveGroups:
         """
         old = active_binding(self.registry)
         self.router.retire(old["alias"], old["weight_sha256"])
-        store_json(self.registry / "updating.json",
-                   {"previous": old, "target_revision": revision, "started_ns": time.time_ns()})
+        store_json(
+            self.registry / "updating.json",
+            {"previous": old, "target_revision": revision, "started_ns": time.time_ns()},
+        )
         return old
 
     def end_inplace_publish(self):

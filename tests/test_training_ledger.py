@@ -30,7 +30,13 @@ class SimulatedTrial:
     """Drive the real writers with a manual clock, one method per controller event."""
 
     def __init__(self, root, *, batch=2, samples=3, max_lag=1, gpus=6):
-        self.root, self.batch, self.samples, self.max_lag, self.gpus = Path(root), batch, samples, max_lag, gpus
+        self.root, self.batch, self.samples, self.max_lag, self.gpus = (
+            Path(root),
+            batch,
+            samples,
+            max_lag,
+            gpus,
+        )
         self.now, self.worker, self.next = 10**18, None, 0
         self.weights = {0: "0" * 64}
 
@@ -47,10 +53,17 @@ class SimulatedTrial:
     def launch(self, recovered=None):
         self.close()
         self.name = f"{self.now:020d}-{'0' * 8}"
-        header = dict(accounting=True, allocated_gpus=self.gpus, groups_per_batch=self.batch,
-                      samples_per_group=self.samples, max_lag=self.max_lag)
+        header = dict(
+            accounting=True,
+            allocated_gpus=self.gpus,
+            groups_per_batch=self.batch,
+            samples_per_group=self.samples,
+            max_lag=self.max_lag,
+        )
         with patch("roboareal.rollout.ledger.time.time_ns", return_value=self.now):
-            self.controller = Ledger(role_path(self.root, "controller", self.name), "controller", durable=True, **header)
+            self.controller = Ledger(
+                role_path(self.root, "controller", self.name), "controller", durable=True, **header
+            )
             self.learner = Ledger(role_path(self.root, "learner", self.name), "learner", durable=True)
             self.worker = Ledger(self.root / os.urandom(16).hex() / WORKER_FILE, "worker", durable=False)
         self.write(self.controller, "initial", 0, revision=0, weight_sha256="0" * 64)
@@ -62,7 +75,9 @@ class SimulatedTrial:
         tally = GroupTally(token(self.next), self.samples)
         for sample, reward in enumerate(rewards):
             last = sample == self.samples - 1
-            done = tally.finish(sample, outcome if last else "scored", reward=reward, error=error if last else None)
+            done = tally.finish(
+                sample, outcome if last else "scored", reward=reward, error=error if last else None
+            )
         assert done
         policy = dict(revision=revision, weight_sha256=self.weights[revision])
         self.write(self.worker, "group", **tally.record(policy, revision))
@@ -70,18 +85,40 @@ class SimulatedTrial:
 
     def take(self, version, groups, expired=()):
         started = self.now
-        self.write(self.controller, "batch", 4, version=version, started_ns=started, held=0,
-                   groups=[(token(i), r) for i, r in groups], expired=[(token(i), r) for i, r in expired])
+        self.write(
+            self.controller,
+            "batch",
+            4,
+            version=version,
+            started_ns=started,
+            held=0,
+            groups=[(token(i), r) for i, r in groups],
+            expired=[(token(i), r) for i, r in expired],
+        )
 
     def step(self, version, groups, applied=True):
-        self.write(self.learner, "step", 3, version=version, revision=version + 1, applied=applied, groups=[
-            dict(dispatch=token(i), revision=r, episodes=self.samples, tokens=10) for i, r in groups])
+        self.write(
+            self.learner,
+            "step",
+            3,
+            version=version,
+            revision=version + 1,
+            applied=applied,
+            groups=[dict(dispatch=token(i), revision=r, episodes=self.samples, tokens=10) for i, r in groups],
+        )
 
     def publish(self, revision, salt=0):
         started = self.now
         self.weights[revision] = f"{revision + salt:064x}"
-        self.write(self.controller, "published", 1, revision=revision, started_ns=started,
-                   weight_sha256=f"{revision + salt:064x}", queue=dict(accepted=2, rejected=0, running=1))
+        self.write(
+            self.controller,
+            "published",
+            1,
+            revision=revision,
+            started_ns=started,
+            weight_sha256=f"{revision + salt:064x}",
+            queue=dict(accepted=2, rejected=0, running=1),
+        )
 
     def update(self, version, lag=0, salt=0):
         groups = [self.settle(version - lag) for _ in range(self.batch)]
@@ -149,11 +186,11 @@ class LedgerTests(unittest.TestCase):
 
     def test_group_settles_once_with_its_worst_sample(self):
         tally = GroupTally(token(1), 3)
-        self.assertFalse(tally.finish(0, "scored", reward=1.))
+        self.assertFalse(tally.finish(0, "scored", reward=1.0))
         self.assertFalse(tally.finish(2, "failed", error=TimeoutError("private detail")))
         self.assertFalse(tally.finish(2, "failed", error=TimeoutError("retry")))
-        self.assertTrue(tally.finish(1, "stale", reward=0.))
-        self.assertFalse(tally.finish(1, "scored", reward=0.))
+        self.assertTrue(tally.finish(1, "stale", reward=0.0))
+        self.assertFalse(tally.finish(1, "scored", reward=0.0))
         record = tally.record(None, 4)
         self.assertEqual((record["reason"], record["errors"]), ("failed", {"TimeoutError": 2}))
         self.assertNotIn("private", json.dumps(record))
@@ -185,10 +222,16 @@ class ReadyGroupTests(unittest.TestCase):
         self.assertEqual(ready.take(1, self.fail, self.fail)[0]["index"], 2)
 
     def test_invalid_deliveries_are_rejected(self):
-        for items, message in [([group(1, 5)], "future"), ([group(1, 0), group(1, 0)], "twice"), ([], "empty"),
-                               ([dict(robot_dispatch=[])], "identity"),
-                               ([dict(robot_dispatch=group(1, 0)["robot_dispatch"] + group(2, 0)["robot_dispatch"])],
-                                "identity")]:
+        for items, message in [
+            ([group(1, 5)], "future"),
+            ([group(1, 0), group(1, 0)], "twice"),
+            ([], "empty"),
+            ([dict(robot_dispatch=[])], "identity"),
+            (
+                [dict(robot_dispatch=group(1, 0)["robot_dispatch"] + group(2, 0)["robot_dispatch"])],
+                "identity",
+            ),
+        ]:
             with self.assertRaisesRegex((RuntimeError, ValueError), message):
                 ReadyGroups(size=1, max_lag=1).take(0, lambda items=items: items, self.fail)
 
@@ -220,15 +263,21 @@ class TrainingReportTests(unittest.TestCase):
         t.finish()
         report = self.report()
         self.assertTrue(report["verified"], report["problems"])
-        self.assertEqual((report["updates"], report["trained_groups"], report["trained_episodes"]), (2, 4, 12))
-        self.assertEqual(report["settled_groups"], dict(
-            total=8, informative=5, equal_reward=1, stale=1, failed=1, cancelled=0))
+        self.assertEqual(
+            (report["updates"], report["trained_groups"], report["trained_episodes"]), (2, 4, 12)
+        )
+        self.assertEqual(
+            report["settled_groups"],
+            dict(total=8, informative=5, equal_reward=1, stale=1, failed=1, cancelled=0),
+        )
         self.assertEqual((report["expired_in_queue"], report["informative_untrained"]), (1, 0))
         self.assertEqual(report["policy_lag"], {"0": 3, "1": 1})
         self.assertEqual(report["failure_types"], {"OSError": 1})
         self.assertNotIn("private", json.dumps(report))
-        self.assertEqual([report["phases"][k]["total"] for k in ("rollout_wait_s", "train_s", "publish_s")], [8, 6, 2])
-        self.assertEqual(report["loop_share"], dict(rollout_wait=.5, train=.375, publish=.125))
+        self.assertEqual(
+            [report["phases"][k]["total"] for k in ("rollout_wait_s", "train_s", "publish_s")], [8, 6, 2]
+        )
+        self.assertEqual(report["loop_share"], dict(rollout_wait=0.5, train=0.375, publish=0.125))
         # Eight settled groups at one second each plus two eight-second updates.
         self.assertAlmostEqual(report["allocated_gpu_hours"], 6 * 24 / 3600, places=5)
         self.assertEqual(report["updates_per_hour"], 300)
@@ -237,32 +286,74 @@ class TrainingReportTests(unittest.TestCase):
         first, second = groups["policies"]
         # The late group expires. One of the other groups from policy 0
         # trains in update 2, which also consumes one group from policy 1.
-        self.assertEqual((first["revision"], first["settled"], first["informative"], first["trained"]),
-                         (0, 4, 4, 3))
-        self.assertEqual(second, dict(revision=1, settled=4, informative=1, informative_fraction=.25,
-                                      trained=1, failed=1, stale=1, cancelled=0, equal_reward=1,
-                                      all_zero=0, all_one=0, other_reward=0, unverified=1))
+        self.assertEqual(
+            (first["revision"], first["settled"], first["informative"], first["trained"]), (0, 4, 4, 3)
+        )
+        self.assertEqual(
+            second,
+            dict(
+                revision=1,
+                settled=4,
+                informative=1,
+                informative_fraction=0.25,
+                trained=1,
+                failed=1,
+                stale=1,
+                cancelled=0,
+                equal_reward=1,
+                all_zero=0,
+                all_one=0,
+                other_reward=0,
+                unverified=1,
+            ),
+        )
 
     def test_equal_rewards_require_intact_receipts_for_the_exact_policy(self):
         t = self.trial
         t.launch()
         for reward, receipts, digest in (
-            (0, [0] * 3, "0"), (1, [1] * 3, "0"), (.5, [.5] * 3, "0"),
-            (0, [0, 0], "0"), (1, [1, 1, 0], "0"), (1, [1] * 3, "a"),
+            (0, [0] * 3, "0"),
+            (1, [1] * 3, "0"),
+            (0.5, [0.5] * 3, "0"),
+            (0, [0, 0], "0"),
+            (1, [1, 1, 0], "0"),
+            (1, [1] * 3, "a"),
         ):
             index, _ = t.settle(0, rewards=[reward] * 3)
             for sample, score in enumerate(receipts):
                 folder = t.worker.path.parent / token(index * 3 + sample)
                 folder.mkdir()
-                (folder / "episode.json").write_text(json.dumps(dict(
-                    agent="ura-codex", reward=score, policy=dict(revision=0, weight_sha256=digest * 64),
-                    dispatch=dict(id=token(index), sample=sample, size=3))))
+                (folder / "episode.json").write_text(
+                    json.dumps(
+                        dict(
+                            agent="ura-codex",
+                            reward=score,
+                            policy=dict(revision=0, weight_sha256=digest * 64),
+                            dispatch=dict(id=token(index), sample=sample, size=3),
+                        )
+                    )
+                )
         t.settle(0, outcome="cancelled")
         t.finish()
-        policy, = cluster_report(self.root)["sampling_by_policy"]["policies"]
-        self.assertEqual(policy, dict(revision=0, settled=7, informative=0, informative_fraction=0.,
-                                      trained=0, failed=0, stale=0, cancelled=1, equal_reward=6,
-                                      all_zero=1, all_one=1, other_reward=1, unverified=3))
+        (policy,) = cluster_report(self.root)["sampling_by_policy"]["policies"]
+        self.assertEqual(
+            policy,
+            dict(
+                revision=0,
+                settled=7,
+                informative=0,
+                informative_fraction=0.0,
+                trained=0,
+                failed=0,
+                stale=0,
+                cancelled=1,
+                equal_reward=6,
+                all_zero=1,
+                all_one=1,
+                other_reward=1,
+                unverified=3,
+            ),
+        )
 
     def test_rank_and_agent_workload_counts_only_published_groups(self):
         t = self.trial
@@ -273,25 +364,57 @@ class TrainingReportTests(unittest.TestCase):
             receipt = []
             for j, (index, rev) in enumerate(groups):
                 agent = ("qwen-code", "ura-codex")[j]
-                receipt.append(dict(dispatch=token(index), revision=rev, rank=j ^ version, episodes=3,
-                                    calls=(4, 12)[j], input_tokens=(100, 300)[j], tokens=(10, 15)[j]))
+                receipt.append(
+                    dict(
+                        dispatch=token(index),
+                        revision=rev,
+                        rank=j ^ version,
+                        episodes=3,
+                        calls=(4, 12)[j],
+                        input_tokens=(100, 300)[j],
+                        tokens=(10, 15)[j],
+                    )
+                )
                 for i in range(3):
                     folder = t.worker.path.parent / token(index * 3 + i)
                     folder.mkdir()
-                    (folder / "episode.json").write_text(json.dumps(dict(
-                        agent=agent, reward=int(i > 0), dispatch=dict(id=token(index), sample=i, size=3),
-                        policy=dict(revision=rev, weight_sha256=t.weights[rev]))))
-            t.write(t.learner, "step", 3, version=version, revision=version + 1, applied=True, groups=receipt,
-                    rank_tokens=[10, 15] if version == 0 else [15, 10])
+                    (folder / "episode.json").write_text(
+                        json.dumps(
+                            dict(
+                                agent=agent,
+                                reward=int(i > 0),
+                                dispatch=dict(id=token(index), sample=i, size=3),
+                                policy=dict(revision=rev, weight_sha256=t.weights[rev]),
+                            )
+                        )
+                    )
+            t.write(
+                t.learner,
+                "step",
+                3,
+                version=version,
+                revision=version + 1,
+                applied=True,
+                groups=receipt,
+                rank_tokens=[10, 15] if version == 0 else [15, 10],
+            )
             t.publish(version + 1)
         t.finish()
         report = cluster_report(self.root)
         self.assertTrue(report["training"]["verified"])
-        self.assertEqual(report["training"]["workload"], dict(
-            calls=32, input_tokens=800, response_tokens=50,
-            rank_peak_over_mean=dict(calls=1.5, input_tokens=1.5, response_tokens=1.2)))
-        self.assertEqual(report["training_mix"]["by_agent"]["ura-codex"],
-                         dict(groups=2, episodes=6, calls=24, input_tokens=600, response_tokens=30))
+        self.assertEqual(
+            report["training"]["workload"],
+            dict(
+                calls=32,
+                input_tokens=800,
+                response_tokens=50,
+                rank_peak_over_mean=dict(calls=1.5, input_tokens=1.5, response_tokens=1.2),
+            ),
+        )
+        self.assertEqual(
+            report["training_mix"]["by_agent"]["ura-codex"],
+            dict(groups=2, episodes=6, calls=24, input_tokens=600, response_tokens=30),
+        )
         self.assertNotIn(token(1), json.dumps(report["training"]["workload"]))
         # Rank owners swapped in the second step. A global rank total would hide the imbalance.
         t.launch(recovered=1)
@@ -303,10 +426,23 @@ class TrainingReportTests(unittest.TestCase):
         t.launch()
         groups = [t.settle(0), t.settle(0)]
         t.take(0, groups)
-        receipt = [dict(dispatch=token(index), revision=rev, rank=j, episodes=3, tokens=14,
-                        calls=6, input_tokens=100, learner_rows=(3, 6)[j], unpacked_input_tokens=(160, 100)[j])
-                   for j, (index, rev) in enumerate(groups)]
-        t.write(t.learner, "step", 3, version=0, revision=1, applied=True, groups=receipt, rank_tokens=[14, 14])
+        receipt = [
+            dict(
+                dispatch=token(index),
+                revision=rev,
+                rank=j,
+                episodes=3,
+                tokens=14,
+                calls=6,
+                input_tokens=100,
+                learner_rows=(3, 6)[j],
+                unpacked_input_tokens=(160, 100)[j],
+            )
+            for j, (index, rev) in enumerate(groups)
+        ]
+        t.write(
+            t.learner, "step", 3, version=0, revision=1, applied=True, groups=receipt, rank_tokens=[14, 14]
+        )
         t.publish(1)
         t.finish()
         work = self.report()["workload"]
@@ -314,6 +450,7 @@ class TrainingReportTests(unittest.TestCase):
         self.assertEqual((work["unpacked_input_tokens"], work["input_tokens"]), (260, 200))
         self.assertEqual(work["rank_peak_over_mean"]["learner_rows"], 1.333333)
         from roboareal.rollout.training_report import _group_work
+
         for rows, inputs in ((2, 160), (7, 160), (6, 160), (3, 99), (3, None), (True, 160), (3, 100)):
             first = dict(receipt[0], learner_rows=rows, unpacked_input_tokens=inputs)
             with self.subTest(rows=rows, inputs=inputs), self.assertRaisesRegex(ValueError, "prefix"):
@@ -322,20 +459,31 @@ class TrainingReportTests(unittest.TestCase):
     def test_logp_extrema_exclude_stale_groups_and_rolled_back_steps(self):
         t = self.trial
         t.launch()
-        for version, values in enumerate(((.01, .16), (.05, .10), (.07, .35))):
+        for version, values in enumerate(((0.01, 0.16), (0.05, 0.10), (0.07, 0.35))):
             groups = [t.settle(version), t.settle(max(version - 1, 0))]
             t.take(version, groups)
-            t.write(t.learner, "step", 3, version=version, revision=version + 1, applied=True,
-                    logp_error=values, groups=[
-                        dict(dispatch=token(i), revision=r, tokens=10, episodes=3) for i, r in groups])
+            t.write(
+                t.learner,
+                "step",
+                3,
+                version=version,
+                revision=version + 1,
+                applied=True,
+                logp_error=values,
+                groups=[dict(dispatch=token(i), revision=r, tokens=10, episodes=3) for i, r in groups],
+            )
             t.publish(version + 1)
         t.finish()
         report = self.report()
         self.assertTrue(report["verified"])
-        self.assertEqual(report["logp_error"], dict(current_groups=4, max_group_mean=.07, max_group_p95=.35))
+        self.assertEqual(
+            report["logp_error"], dict(current_groups=4, max_group_mean=0.07, max_group_p95=0.35)
+        )
         t.launch(recovered=2)
         t.update(2, lag=1)
-        self.assertEqual(self.report()["logp_error"], dict(current_groups=3, max_group_mean=.05, max_group_p95=.16))
+        self.assertEqual(
+            self.report()["logp_error"], dict(current_groups=3, max_group_mean=0.05, max_group_p95=0.16)
+        )
         t.update(3)
         t.finish()
         self.assertNotIn("logp_error", self.report())
@@ -343,13 +491,20 @@ class TrainingReportTests(unittest.TestCase):
     def test_invalid_logp_extrema_are_not_reported(self):
         t = self.trial
         t.launch()
-        errors = [[0, True], [.151, .4], [.1, .51], [-1., 0], None, [0]]
+        errors = [[0, True], [0.151, 0.4], [0.1, 0.51], [-1.0, 0], None, [0]]
         for version, error in enumerate(errors):
             groups = [t.settle(version), t.settle(version)]
             t.take(version, groups)
-            t.write(t.learner, "step", 3, version=version, revision=version + 1,
-                    applied=True, logp_error=error, groups=[
-                        dict(dispatch=token(i), revision=r, tokens=10, episodes=3) for i, r in groups])
+            t.write(
+                t.learner,
+                "step",
+                3,
+                version=version,
+                revision=version + 1,
+                applied=True,
+                logp_error=error,
+                groups=[dict(dispatch=token(i), revision=r, tokens=10, episodes=3) for i, r in groups],
+            )
             t.publish(version + 1)
         t.finish()
         report = self.report()
@@ -365,9 +520,19 @@ class TrainingReportTests(unittest.TestCase):
         t.launch(recovered=1)
         groups = [t.settle(1), t.settle(1)]
         t.take(1, groups)
-        t.write(t.learner, "step", 3, version=1, revision=2, applied=True, rank_tokens=[20], groups=[
-            dict(dispatch=token(i), revision=r, rank=0, calls=4, input_tokens=100, tokens=10, episodes=3)
-            for i, r in groups])
+        t.write(
+            t.learner,
+            "step",
+            3,
+            version=1,
+            revision=2,
+            applied=True,
+            rank_tokens=[20],
+            groups=[
+                dict(dispatch=token(i), revision=r, rank=0, calls=4, input_tokens=100, tokens=10, episodes=3)
+                for i, r in groups
+            ],
+        )
         t.publish(2)
         t.finish()
         report = self.report()
@@ -381,9 +546,19 @@ class TrainingReportTests(unittest.TestCase):
         t.update(0)
         groups = [t.settle(1), t.settle(1)]
         t.take(1, groups)
-        t.write(t.learner, "step", 3, version=1, revision=2, applied=True, rank_tokens=[19], groups=[
-            dict(dispatch=token(i), revision=r, rank=0, calls=4, input_tokens=100, tokens=10, episodes=3)
-            for i, r in groups])
+        t.write(
+            t.learner,
+            "step",
+            3,
+            version=1,
+            revision=2,
+            applied=True,
+            rank_tokens=[19],
+            groups=[
+                dict(dispatch=token(i), revision=r, rank=0, calls=4, input_tokens=100, tokens=10, episodes=3)
+                for i, r in groups
+            ],
+        )
         t.publish(2)
         t.finish()
         report = self.report()
@@ -445,8 +620,9 @@ class TrainingReportTests(unittest.TestCase):
         self.assertEqual((report["updates"], report["revision"], report["superseded_updates"]), (2, 2, 2))
         groups = cluster_report(self.root)["sampling_by_policy"]
         self.assertEqual(groups["unattributed_groups"], 2)  # Old revision 2 has different weights.
-        self.assertEqual([(r["revision"], r["settled"], r["trained"]) for r in groups["policies"]],
-                         [(0, 2, 2), (1, 4, 2)])
+        self.assertEqual(
+            [(r["revision"], r["settled"], r["trained"]) for r in groups["policies"]], [(0, 2, 2), (1, 4, 2)]
+        )
         self.assertEqual(report["final_sha256"], f"{102:064x}")
         self.assertEqual(report["trained_groups"], 4)
         self.assertEqual([e["status"] for e in report["launches"]], ["running_or_killed", "failed"])
@@ -473,7 +649,9 @@ class TrainingReportTests(unittest.TestCase):
         path.write_bytes(lines[0] + lines[2])
         report = self.report()
         self.assertFalse(report["verified"])
-        self.assertEqual(report["problems"], dict(learner_lost_records=1, publication_without_step=1, revision_gap=1))
+        self.assertEqual(
+            report["problems"], dict(learner_lost_records=1, publication_without_step=1, revision_gap=1)
+        )
         path.write_bytes(b"".join(lines))
         self.trial.close()
         next(self.root.glob(f"*/{WORKER_FILE}")).unlink()
@@ -488,7 +666,9 @@ class TrainingReportTests(unittest.TestCase):
         t.step(2, groups)
         t.publish(3)
         problems = self.report()["problems"]
-        self.assertEqual(problems, dict(revision_gap=1, group_used_twice=1, lag_out_of_bounds=1, unexpected_batch_size=1))
+        self.assertEqual(
+            problems, dict(revision_gap=1, group_used_twice=1, lag_out_of_bounds=1, unexpected_batch_size=1)
+        )
 
     def test_skipped_optimizer_step_is_not_an_update(self):
         t = self.trial
@@ -503,8 +683,16 @@ class TrainingReportTests(unittest.TestCase):
     def test_runs_without_ledgers_or_accounting_claim_no_updates(self):
         self.assertIsNone(load_trial(self.root))
         self.assertIsNone(cluster_report(self.root)["updates"])
-        Ledger(role_path(self.root, "controller", launch_name()), "controller", durable=False, accounting=False,
-               allocated_gpus=2, groups_per_batch=2, samples_per_group=3, max_lag=1).close()
+        Ledger(
+            role_path(self.root, "controller", launch_name()),
+            "controller",
+            durable=False,
+            accounting=False,
+            allocated_gpus=2,
+            groups_per_batch=2,
+            samples_per_group=3,
+            max_lag=1,
+        ).close()
         report = cluster_report(self.root)
         self.assertIsNone(report["updates"])
         self.assertIsNone(report["training_mix"])
@@ -521,10 +709,17 @@ class TrainingReportTests(unittest.TestCase):
         def write(group_id, sample, agent, revision=0, digest="0", metrics=None):
             path = t.worker.path.parent / token(group_id * 3 + sample)
             path.mkdir(exist_ok=True)
-            (path / "episode.json").write_text(json.dumps(dict(
-                agent=agent, reward=int(group_id == 3 or sample > 0), metrics=metrics,
-                dispatch=dict(id=token(group_id), sample=sample, size=3),
-                policy=dict(revision=revision, weight_sha256=digest * 64))))
+            (path / "episode.json").write_text(
+                json.dumps(
+                    dict(
+                        agent=agent,
+                        reward=int(group_id == 3 or sample > 0),
+                        metrics=metrics,
+                        dispatch=dict(id=token(group_id), sample=sample, size=3),
+                        policy=dict(revision=revision, weight_sha256=digest * 64),
+                    )
+                )
+            )
 
         for i in range(3):
             write(1, i, "qwen-code")
@@ -537,8 +732,16 @@ class TrainingReportTests(unittest.TestCase):
                 write(2, 2, **change)
             report = cluster_report(self.root)
             self.assertEqual(report["accepted_groups"], 2)
-            self.assertEqual(report["training_mix"], dict(unattributed_groups=1, by_agent={
-                "qwen-code": dict(groups=1, episodes=3), "ura-codex": dict(groups=0, episodes=0)}))
+            self.assertEqual(
+                report["training_mix"],
+                dict(
+                    unattributed_groups=1,
+                    by_agent={
+                        "qwen-code": dict(groups=1, episodes=3),
+                        "ura-codex": dict(groups=0, episodes=0),
+                    },
+                ),
+            )
 
         write(2, 2, "qwen-code")
         mix = cluster_report(self.root)["training_mix"]
@@ -554,8 +757,10 @@ class TrainingReportTests(unittest.TestCase):
         self.assertEqual(report["overall"]["program_activity"]["invalid_programs"], 18)
         trained = report["training_mix"]["by_agent"]
         self.assertNotIn("program_activity", trained["ura-codex"])
-        self.assertEqual(trained["qwen-code"]["program_activity"]["invalid_without_steps"],
-                         dict(episodes=1, invalid_programs=7, timed_episodes=0, total_s=None))
+        self.assertEqual(
+            trained["qwen-code"]["program_activity"]["invalid_without_steps"],
+            dict(episodes=1, invalid_programs=7, timed_episodes=0, total_s=None),
+        )
 
     def test_cluster_report_command(self):
         self.trial.launch()
@@ -563,7 +768,9 @@ class TrainingReportTests(unittest.TestCase):
         with redirect_stdout(StringIO()) as output:
             main(["cluster-report", str(self.root)])
         report = json.loads(output.getvalue())
-        self.assertEqual((report["updates"], report["accepted_groups"], report["overall"]["sampled_episodes"]), (1, 2, 0))
+        self.assertEqual(
+            (report["updates"], report["accepted_groups"], report["overall"]["sampled_episodes"]), (1, 2, 0)
+        )
         self.assertNotIn(token(1), output.getvalue())
 
 

@@ -27,9 +27,7 @@ async def main(out, placements, burst=False):
 
         async def spawn(i):
             p = placements[i]
-            cmd = worker_command(
-                p["python"], p["root"], "recipes.rua.mj_worker", gpu="", host=p.get("host")
-            )
+            cmd = worker_command(p["python"], p["root"], "recipes.rua.mj_worker", gpu="", host=p.get("host"))
             return await stack.enter_async_context(
                 RecoverableSimulator(SimulatorWorker(cmd, out / f"{i}.log", 30, binary=True))
             )

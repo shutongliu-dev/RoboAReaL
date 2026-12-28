@@ -20,10 +20,18 @@ class AgentEvaluationTests(unittest.TestCase):
         self.binding = {"alias": "v7", "weight_sha256": "a" * 64}
 
     def sample(self, task, binding, directory):
-        return {"case": json.dumps(task), "policy_version": binding["weight_sha256"][:16],
-                "metrics": {"success": False, "truncated": True}, "agent": task["agent"],
-                "identity": str(self.tasks.index(task)), "turns": [1, 2], "image_counts": [0, 2],
-                "reward": 0, "tool_calls": ["run"], "wall_seconds": 0.25}
+        return {
+            "case": json.dumps(task),
+            "policy_version": binding["weight_sha256"][:16],
+            "metrics": {"success": False, "truncated": True},
+            "agent": task["agent"],
+            "identity": str(self.tasks.index(task)),
+            "turns": [1, 2],
+            "image_counts": [0, 2],
+            "reward": 0,
+            "tool_calls": ["run"],
+            "wall_seconds": 0.25,
+        }
 
     def test_fixed_balanced_held_out_panel(self):
         cases = self.adapter.evaluation_tasks([101, 102])
@@ -54,11 +62,11 @@ class AgentEvaluationTests(unittest.TestCase):
     def test_serving_fraction_is_a_resumable_deployment_setting(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.assertEqual(serving_fraction(root, None), .38)
+            self.assertEqual(serving_fraction(root, None), 0.38)
             (root / "startup-10.json").write_text("{}")
             (root / "startup-12.json").write_text('{"memory_fraction": 0.5}')
-            self.assertEqual(serving_fraction(root, None), .5)
-            self.assertEqual(serving_fraction(root, .45), .45)
+            self.assertEqual(serving_fraction(root, None), 0.5)
+            self.assertEqual(serving_fraction(root, 0.45), 0.45)
 
     def test_equal_scores_and_truncated_outcomes_are_retained_on_resume(self):
         backend = Mock()
@@ -111,8 +119,11 @@ class AgentEvaluationTests(unittest.TestCase):
         self.tasks = tasks
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "panel"
-            with (patch("roboareal.rollout.evaluate.ThreadPoolExecutor", Pool),
-                  patch("builtins.print", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt)):
+            with (
+                patch("roboareal.rollout.evaluate.ThreadPoolExecutor", Pool),
+                patch("builtins.print", side_effect=KeyboardInterrupt),
+                self.assertRaises(KeyboardInterrupt),
+            ):
                 panel(backend, self.binding, tasks, path, 1)
             self.assertLessEqual(len(started), 2)
             self.assertEqual(len(list(path.glob("case-*.json"))), 1)
@@ -120,8 +131,11 @@ class AgentEvaluationTests(unittest.TestCase):
 
     def test_mixed_policies_are_rejected(self):
         with self.assertRaises(ValueError):
-            case_record(self.tasks[0], self.binding,
-                        dict(self.sample(self.tasks[0], self.binding, None), policy_version="b"*16))
+            case_record(
+                self.tasks[0],
+                self.binding,
+                dict(self.sample(self.tasks[0], self.binding, None), policy_version="b" * 16),
+            )
         with self.assertRaises(ValueError):
             summarize([{"digest": "a"}, {"digest": "b"}])
 

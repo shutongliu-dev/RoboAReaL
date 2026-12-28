@@ -69,8 +69,12 @@ def _local_advantages(data, version, max_lag):
         mask = raw.float().roll(-1, dims=-1)
         counts = mask.sum(1).split(group.row_counts)
         weights = [score / float(count.sum()) for score, count in zip(scores, counts, strict=True)]
-        per_row = mask.new_tensor([w for w, n in zip(weights, group.row_counts, strict=True) for _ in range(n)])
-        rewards = mask.new_tensor([r for r, n in zip(group.rewards, group.row_counts, strict=True) for _ in range(n)])
+        per_row = mask.new_tensor(
+            [w for w, n in zip(weights, group.row_counts, strict=True) for _ in range(n)]
+        )
+        rewards = mask.new_tensor(
+            [r for r, n in zip(group.rewards, group.row_counts, strict=True) for _ in range(n)]
+        )
         logp = item["logprobs"].roll(-1, dims=-1) * mask
         if not torch.isfinite(logp).all():
             raise ValueError("Non-finite behavior log probabilities")
@@ -79,9 +83,18 @@ def _local_advantages(data, version, max_lag):
             prox = item["prox_logp"].to(logp.device).reshape_as(logp)
             delta = (prox - logp)[mask.bool()].abs().float()
             parity = check_logprobs(delta, current=int(versions.item()) == version)
-        batches.append(dict(item, input_token_loss_mask=raw, loss_mask=mask, logprobs=logp,
-                            rewards=rewards, advantages=mask * per_row[:, None],
-                            tot_rewards=mask * rewards[:, None], kl_rewards=torch.zeros_like(mask)))
+        batches.append(
+            dict(
+                item,
+                input_token_loss_mask=raw,
+                loss_mask=mask,
+                logprobs=logp,
+                rewards=rewards,
+                advantages=mask * per_row[:, None],
+                tot_rewards=mask * rewards[:, None],
+                kl_rewards=torch.zeros_like(mask),
+            )
+        )
         if parity is not None:
             batches[-1]["robot_logp_stats"] = parity
         tokens += int(mask.sum())
@@ -123,9 +136,17 @@ def batch_receipt(batches, version, cpu_group, *, packed=False):
             token, revision = group_ticket(batch)
             del batch["robot_dispatch"]
             counts = prefix_counts(batch) if packed else dict(calls=len(batch["input_ids"]))
-            local.append(dict(dispatch=token, revision=revision, episodes=len(batch["rollout_group"].rewards),
-                              parity=batch.pop("robot_logp_stats", None), **counts,
-                              input_tokens=int(batch["attention_mask"].sum()), tokens=int(batch["loss_mask"].sum())))
+            local.append(
+                dict(
+                    dispatch=token,
+                    revision=revision,
+                    episodes=len(batch["rollout_group"].rewards),
+                    parity=batch.pop("robot_logp_stats", None),
+                    **counts,
+                    input_tokens=int(batch["attention_mask"].sum()),
+                    tokens=int(batch["loss_mask"].sum()),
+                )
+            )
     except (KeyError, TypeError, ValueError, RuntimeError) as exc:
         # Join the gather first. Raising here would leave the other ranks blocked.
         local, error = None, exc
@@ -136,11 +157,19 @@ def batch_receipt(batches, version, cpu_group, *, packed=False):
     groups = [dict(row, rank=rank) for rank, shard in enumerate(shards) for row in shard]
     if len({row["dispatch"] for row in groups}) != len(groups):
         raise ValueError("Actor ranks received the same robot group")
-    receipt = dict(version=version, revision=version + 1, groups=groups, batch_ns=time.time_ns(),
-                   rank_tokens=[sum(row["tokens"] for row in shard) for shard in shards])
+    receipt = dict(
+        version=version,
+        revision=version + 1,
+        groups=groups,
+        batch_ns=time.time_ns(),
+        rank_tokens=[sum(row["tokens"] for row in shard) for shard in shards],
+    )
     pairs = [row.pop("parity") for row in groups]
     if any(pair is not None for pair in pairs):
-        if any((pair is not None) != (row["revision"] == version) for pair, row in zip(pairs, groups, strict=True)):
+        if any(
+            (pair is not None) != (row["revision"] == version)
+            for pair, row in zip(pairs, groups, strict=True)
+        ):
             raise ValueError("Incomplete current-policy probability checks")
         receipt["logp_error"] = maxima(pairs)
     return receipt
@@ -182,8 +211,11 @@ def lockstep(layout, cpu_group, device):
         items.extend(local + [example] * extra)
         active.extend([True] * len(local) + [False] * extra)
     return MicroBatchList(
-        data=layout.data, mb_spec=layout.mb_spec, mbs=[i.orig_mb for i in items],
-        padded_mbs=[i.padded_mb for i in items], padding_lengths=[i.padding_length for i in items],
+        data=layout.data,
+        mb_spec=layout.mb_spec,
+        mbs=[i.orig_mb for i in items],
+        padded_mbs=[i.padded_mb for i in items],
+        padding_lengths=[i.padding_length for i in items],
         group_lens=[i.padded_mb["input_ids"].numel() for i in items],
         padded_to_lengths=[i.padded_to_length for i in items],
         old_cu_seqlens_list=[i.old_cu_seqlens for i in items],
@@ -290,9 +322,12 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         # Transformers' multimodal RoPE. Each microbatch holds one complete
         # call, so the model can derive positions from its image grids.
         positions = inputs.get("position_ids")
-        if (self.model_config.model_type in ("qwen3_5", "qwen3_5_moe")
-                and inputs.get("image_grid_thw") is not None
-                and positions is not None and positions.ndim == 2):
+        if (
+            self.model_config.model_type in ("qwen3_5", "qwen3_5_moe")
+            and inputs.get("image_grid_thw") is not None
+            and positions is not None
+            and positions.ndim == 2
+        ):
             if inputs.get("mm_token_type_ids") is None:
                 raise ValueError("Qwen3.5 image calls require multimodal token types")
             inputs.pop("position_ids")
@@ -304,15 +339,21 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         def process(logits, ctx):
             if active is None or next(active):
                 return process_output_fn(logits, ctx)
-            return None if forward_only else logits.mean() * 0.
+            return None if forward_only else logits.mean() * 0.0
 
         return super().forward_backward_batch(work, process, forward_only=forward_only)
 
     def compute_logp(self, data):
         # The upstream workflow emits token-aligned masks. Projection selects
         # the *preceding* hidden state, including during proximal recomputation.
-        rows = [dict(item, input_token_loss_mask=item["loss_mask"].bool(),
-                     loss_mask=item["loss_mask"].roll(-1, dims=-1)) for item in data]
+        rows = [
+            dict(
+                item,
+                input_token_loss_mask=item["loss_mask"].bool(),
+                loss_mask=item["loss_mask"].roll(-1, dims=-1),
+            )
+            for item in data
+        ]
         for row in rows:
             row.pop("robot_dispatch", None)
         return super().compute_logp(rows)
@@ -320,8 +361,9 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
     def compute_advantages(self, data, *, max_lag, ledger):
         version = self.get_version()
         batches = episode_advantages(data, version, max_lag, self.cpu_group)
-        self.receipt = batch_receipt(batches, version, self.cpu_group,
-                                     packed=getattr(self.config, "pack_prefix_calls", False))
+        self.receipt = batch_receipt(
+            batches, version, self.cpu_group, packed=getattr(self.config, "pack_prefix_calls", False)
+        )
         if dist.get_rank() == 0 and self.ledger is None:
             self.ledger = Ledger(Path(ledger), "learner", durable=True)
             self.trial = Path(ledger).parents[1]
@@ -348,14 +390,18 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         if self._training_logprobs is not None:
             if pair := self._training_logprobs.verify(self.cpu_group):
                 receipt["logp_error"] = pair
-        if "logp_error" not in receipt and any(g["revision"] == receipt["version"] for g in receipt["groups"]):
+        if "logp_error" not in receipt and any(
+            g["revision"] == receipt["version"] for g in receipt["groups"]
+        ):
             raise ValueError("Missing current-policy probability checks")
         stats = super().optimizer_step()
         self.receipt = None
         applied = update_applied(stats)
         if self.ledger is not None:
             norm = float(stats["grad_norm"])
-            self.ledger.append("step", **receipt, applied=applied, grad_norm=norm if math.isfinite(norm) else None)
+            self.ledger.append(
+                "step", **receipt, applied=applied, grad_norm=norm if math.isfinite(norm) else None
+            )
         if not applied:
             # Every rank sees the same reduced norm, so all of them stop here
             # instead of publishing unchanged weights as a new revision.
@@ -393,13 +439,20 @@ class RobotController(PPOActorController):
             self.clear_batches(items)
 
         batch = self.ready.take(version, lambda: fetch(dataloader, *args, **kwargs), release)
-        self.ledger.append("batch", version=version, started_ns=started, held=len(self.ready.held),
-                           groups=list(map(group_ticket, batch)), expired=expired)
+        self.ledger.append(
+            "batch",
+            version=version,
+            started_ns=started,
+            held=len(self.ready.held),
+            groups=list(map(group_ticket, batch)),
+            expired=expired,
+        )
         return batch
 
     def compute_advantages(self, data):
-        return super().compute_advantages(data, max_lag=self.rollout.config.max_head_offpolicyness,
-                                          ledger=str(self.learner_path))
+        return super().compute_advantages(
+            data, max_lag=self.rollout.config.max_head_offpolicyness, ledger=str(self.learner_path)
+        )
 
 
 class RobotTrainer(PPOTrainer):
@@ -451,7 +504,10 @@ class RobotTrainer(PPOTrainer):
         result = super()._update_weights_and_publish_version(meta, new_version)
         # Reached only after every inference replica loaded the revision.
         stats = self.rollout.staleness_manager.get_stats()
-        self.ledger.append("published", started_ns=started,
-                           **read_adapter_record(self.weight_update_meta.path, new_version),
-                           queue=dict(accepted=stats.accepted, rejected=stats.rejected, running=stats.running))
+        self.ledger.append(
+            "published",
+            started_ns=started,
+            **read_adapter_record(self.weight_update_meta.path, new_version),
+            queue=dict(accepted=stats.accepted, rejected=stats.rejected, running=stats.running),
+        )
         return result

@@ -10,8 +10,9 @@ def exercise_peer(rank, rendezvous):
     from datetime import timedelta
     from torch import distributed as dist
 
-    dist.init_process_group("gloo", rank=rank, world_size=2, init_method=rendezvous,
-                            timeout=timedelta(seconds=40))
+    dist.init_process_group(
+        "gloo", rank=rank, world_size=2, init_method=rendezvous, timeout=timedelta(seconds=40)
+    )
     try:
         ranks = ActorGroup(rank, 2, dist.group.WORLD)
         events = []
@@ -62,8 +63,11 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual((backend, rank, world_size), ("nccl", 1, 2))
             observed.append(store.add("rendezvous", 1))
 
-        context = SimpleNamespace(rendezvous=lambda *a, **kw: iter([(shared, 1, 2)]),
-                                  PrefixStore=dist.PrefixStore, init_process_group=initialize)
+        context = SimpleNamespace(
+            rendezvous=lambda *a, **kw: iter([(shared, 1, 2)]),
+            PrefixStore=dist.PrefixStore,
+            init_process_group=initialize,
+        )
         for launch, attempt in [("a", 0), ("a", 0), ("a", 1), ("b", 1)]:
             with patch.dict(os.environ, ROBOAREAL_LAUNCH_ID=launch, TORCHELASTIC_RESTART_COUNT=str(attempt)):
                 init_actor_collectives(context, timedelta(seconds=1))

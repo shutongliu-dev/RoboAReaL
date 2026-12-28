@@ -17,16 +17,31 @@ class BatchedService:
     per item in order. Separate incompatible model versions and layouts by key.
     """
 
-    def __init__(self, scheduler, loop, resource, handler, *, max_batch=4, window_s=.01, max_pending=256,
-                 fill_on_ready=True):
+    def __init__(
+        self,
+        scheduler,
+        loop,
+        resource,
+        handler,
+        *,
+        max_batch=4,
+        window_s=0.01,
+        max_pending=256,
+        fill_on_ready=True,
+    ):
         if resource not in scheduler.capacity or type(max_pending) is not int or max_pending < 1:
             raise ValueError("Specify a provisioned service resource and positive admission bound")
         self.scheduler, self.loop = scheduler, loop
         self.resource, self.handler = resource, handler
-        self.batcher = DynamicBatcher(self._execute, max_batch=max_batch, window_s=window_s,
-                                      replicas=scheduler.capacity[resource] if fill_on_ready else None)
-        self.executor = ThreadPoolExecutor(max_workers=scheduler.capacity[resource],
-                                           thread_name_prefix="robot-service")
+        self.batcher = DynamicBatcher(
+            self._execute,
+            max_batch=max_batch,
+            window_s=window_s,
+            replicas=scheduler.capacity[resource] if fill_on_ready else None,
+        )
+        self.executor = ThreadPoolExecutor(
+            max_workers=scheduler.capacity[resource], thread_name_prefix="robot-service"
+        )
         self.cond = threading.Condition()
         self.pending = self.errors = 0
         self.max_pending = max_pending
@@ -38,7 +53,7 @@ class BatchedService:
         async def perform(slots):
             slot = slots[self.resource][0]
             start = time.monotonic()
-            self.latencies.extend((start-arrival)*1000 for _, _, arrival in rows)
+            self.latencies.extend((start - arrival) * 1000 for _, _, arrival in rows)
             values = await self.loop.run_in_executor(self.executor, self.handler, slot, [x[1] for x in rows])
             if not isinstance(values, (list, tuple)) or len(values) != len(rows):
                 raise ValueError("Service must return one response for each request")
@@ -46,8 +61,12 @@ class BatchedService:
 
         self.sizes[len(rows)] += 1
         try:
-            return await self.scheduler.run(perform, demands={self.resource: 1}, batch_size=len(rows),
-                                            members=tuple(sid for sid, _, _ in rows if sid is not None))
+            return await self.scheduler.run(
+                perform,
+                demands={self.resource: 1},
+                batch_size=len(rows),
+                members=tuple(sid for sid, _, _ in rows if sid is not None),
+            )
         except Exception:
             self.errors += 1
             raise
@@ -87,6 +106,13 @@ class BatchedService:
 
     def profile(self):
         from .metrics import percentiles
-        return dict(resource=self.resource, batches=sum(self.sizes.values()), errors=self.errors,
-                    recent_wait_ms=percentiles(self.latencies), wait_samples=len(self.latencies),
-                    calls=sum(size*n for size, n in self.sizes.items()), batch_sizes=dict(self.sizes))
+
+        return dict(
+            resource=self.resource,
+            batches=sum(self.sizes.values()),
+            errors=self.errors,
+            recent_wait_ms=percentiles(self.latencies),
+            wait_samples=len(self.latencies),
+            calls=sum(size * n for size, n in self.sizes.items()),
+            batch_sizes=dict(self.sizes),
+        )

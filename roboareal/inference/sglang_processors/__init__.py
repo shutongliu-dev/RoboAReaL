@@ -28,9 +28,14 @@ def install(manager, release):
         except (Exception, asyncio.CancelledError):
             # Only the normalized top-level single request owns this reference.
             # Batched subrequests can share IDs and have a separate lifecycle.
-            if (getattr(obj, "is_single", False) is True and isinstance(obj.lora_path, str)
-                    and obj.lora_path and isinstance(obj.lora_id, str)
-                    and (state := self.rid_to_state.get(obj.rid)) is not None and state.obj is obj):
+            if (
+                getattr(obj, "is_single", False) is True
+                and isinstance(obj.lora_path, str)
+                and obj.lora_path
+                and isinstance(obj.lora_id, str)
+                and (state := self.rid_to_state.get(obj.rid)) is not None
+                and state.obj is obj
+            ):
                 del self.rid_to_state[obj.rid]
                 await self.lora_registry.release(obj.lora_id)
             raise

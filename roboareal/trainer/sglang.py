@@ -30,8 +30,11 @@ def server_config(config):
     dims = sglang_text_dimensions(model)
     # LoRA publication only restores deltas. Without a CPU backup the serving
     # runtime resumes with uninitialized base weights after releasing memory.
-    return _ServerConfig(**asdict(config), json_model_override_args=json.dumps(dims, separators=(",", ":")),
-                         enable_weights_cpu_backup=config.enable_memory_saver)
+    return _ServerConfig(
+        **asdict(config),
+        json_model_override_args=json.dumps(dims, separators=(",", ":")),
+        enable_weights_cpu_backup=config.enable_memory_saver,
+    )
 
 
 def configure_server(config):

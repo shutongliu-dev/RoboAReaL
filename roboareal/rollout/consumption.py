@@ -66,5 +66,5 @@ class ReadyGroups:
                     raise ValueError("A robot group reached the learner twice")
                 self.taken.add(token)
             items = self.held + list(arrived)
-        batch, self.held = self.held[:self.size], self.held[self.size:]
+        batch, self.held = self.held[: self.size], self.held[self.size :]
         return batch

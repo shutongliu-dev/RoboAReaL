@@ -3,6 +3,7 @@
 The schedule depends on the complete task and request admission order, never
 on the worker, model alias, training seed, panel order or evaluation shard.
 """
+
 import hashlib
 import json
 from pathlib import Path
@@ -29,8 +30,7 @@ def case_key(plan, task):
 
 
 def draw_seed(key, index):
-    if (not re.fullmatch("[0-9a-f]{64}", key)
-            or type(index) is not int or index < 0):
+    if not re.fullmatch("[0-9a-f]{64}", key) or type(index) is not int or index < 0:
         raise ValueError("Invalid evaluation draw")
     return int(_digest([key, index])[:16], 16) % (2**63)
 
@@ -74,8 +74,9 @@ def record_context_rejection(directory, trace):
     from roboareal.backends.publication import store_json
 
     fields = {k: trace[k] for k in ("draw", "sampling_seed", "captured_at_ns", "session_digest")}
-    store_json(directory / f"rejected-{trace['draw']}.json",
-               dict(fields, reason="input_tokens"), immutable=True)
+    store_json(
+        directory / f"rejected-{trace['draw']}.json", dict(fields, reason="input_tokens"), immutable=True
+    )
 
 
 def _check_rejections(receipt, key):
@@ -83,11 +84,14 @@ def _check_rejections(receipt, key):
     if not isinstance(tail, list):
         raise ValueError("Invalid rejection receipts")
     for i, row in enumerate(tail, len(receipt["draws"])):
-        if (row.get("reason") != "input_tokens" or row.get("draw") != i
-                or row.get("sampling_seed") != draw_seed(key, i)
-                or type(row.get("captured_at_ns")) is not int
-                or type(receipt.get("terminal_ns")) is not int
-                or not 0 < receipt["terminal_ns"] <= row["captured_at_ns"]):
+        if (
+            row.get("reason") != "input_tokens"
+            or row.get("draw") != i
+            or row.get("sampling_seed") != draw_seed(key, i)
+            or type(row.get("captured_at_ns")) is not int
+            or type(receipt.get("terminal_ns")) is not int
+            or not 0 < receipt["terminal_ns"] <= row["captured_at_ns"]
+        ):
             raise ValueError("Invalid post-terminal rejection receipt")
 
 
@@ -110,8 +114,10 @@ def audit(calls, key, directory, *, terminal_ns=None):
         tail = []
         for path in rejected:
             record = json.loads(path.read_bytes())
-            if (record.pop("session_digest") != directory.name
-                    or path.name != f"rejected-{record['draw']}.json"):
+            if (
+                record.pop("session_digest") != directory.name
+                or path.name != f"rejected-{record['draw']}.json"
+            ):
                 raise ValueError("Mismatched rejection receipt")
             tail.append(record)
         receipt.update(rejected_after_terminal=sorted(tail, key=lambda r: r["draw"]), terminal_ns=terminal_ns)
@@ -129,6 +135,9 @@ def validate(receipt, plan, task):
         raise ValueError("Different evaluation schedule or task")
     _check_rejections(receipt, key)
     for i, draw in enumerate(receipt["draws"]):
-        if (draw.get("seed") != draw_seed(key, i) or not re.fullmatch("[0-9a-f]{64}", draw.get("reply") or "")
-                or (draw.get("prompt") is not None and not re.fullmatch("[0-9a-f]{64}", draw["prompt"]))):
+        if (
+            draw.get("seed") != draw_seed(key, i)
+            or not re.fullmatch("[0-9a-f]{64}", draw.get("reply") or "")
+            or (draw.get("prompt") is not None and not re.fullmatch("[0-9a-f]{64}", draw["prompt"]))
+        ):
             raise ValueError("Invalid evaluation draw receipt")

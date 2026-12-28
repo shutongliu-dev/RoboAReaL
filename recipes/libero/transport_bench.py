@@ -26,10 +26,12 @@ def main():
     modes = ["json", "msgpack"]
     results = []
     with ExitStack() as stack:
+
         def launch(slot, mode, gpu):
             target = WorkerTarget(args.python, str(Path(__file__).resolve().parents[2]), transport=mode)
-            worker = EnvironmentWorker("recipes.libero.worker:environment", slot, gpu, target,
-                                       args.output / f"{slot}.log")
+            worker = EnvironmentWorker(
+                "recipes.libero.worker:environment", slot, gpu, target, args.output / f"{slot}.log"
+            )
             stack.callback(worker.close)
             return worker
 
@@ -48,13 +50,22 @@ def main():
         contact = sender.step(prefix)
         snapshot = sender.snapshot()
         receipt = receiver.restore(snapshot)
-        moved = (snapshot["physical"]["gripper_contacts"] > 0 and receipt["verified"]
-                 and digest(receiver.snapshot()) == digest(snapshot)
-                 and digest(receiver.observe()) == digest(contact)
-                 and digest(receiver.step(suffix)) == digest(sender.step(suffix))
-                 and digest(receiver.snapshot()) == digest(sender.snapshot()))
-    report = dict(paired=len(results), exact=sum(r["exact"] for r in results),
-                  devices=len(set(args.gpus)), migrated=moved, rpc=rpc, results=results)
+        moved = (
+            snapshot["physical"]["gripper_contacts"] > 0
+            and receipt["verified"]
+            and digest(receiver.snapshot()) == digest(snapshot)
+            and digest(receiver.observe()) == digest(contact)
+            and digest(receiver.step(suffix)) == digest(sender.step(suffix))
+            and digest(receiver.snapshot()) == digest(sender.snapshot())
+        )
+    report = dict(
+        paired=len(results),
+        exact=sum(r["exact"] for r in results),
+        devices=len(set(args.gpus)),
+        migrated=moved,
+        rpc=rpc,
+        results=results,
+    )
     store_json(args.output / "report.json", report)
     print("Matched", report["exact"], "of", len(results), "migrated", moved)
     if not moved or report["exact"] != len(results):

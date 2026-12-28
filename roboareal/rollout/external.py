@@ -344,8 +344,18 @@ class ExternalRollouts:
             yield episode, slot, server, key, leased, ready
             slot.uses += 1
 
-    def run_proxy_episode(self, group, model_url, model_name, client_key, *, binding=None, timing=None,
-                          dispatch=None, cancel=None):
+    def run_proxy_episode(
+        self,
+        group,
+        model_url,
+        model_name,
+        client_key,
+        *,
+        binding=None,
+        timing=None,
+        dispatch=None,
+        cancel=None,
+    ):
         """AReaL owns sampling, session credentials, interactions and reward export."""
         task = deepcopy(self.adapter.task(group))
         self.slots.request(1, more=False)
@@ -354,18 +364,31 @@ class ExternalRollouts:
                 endpoints = Endpoints(model_url, model_name, url, client_key, key)
                 result = self._run_and_score(episode, endpoints, cancel=cancel)
             reward = float(result["reward"])
-            span = dict(start_ns=result["process"].started_ns, end_ns=result["process"].ended_ns,
-                        terminal_ns=episode.terminal_ns)
+            span = dict(
+                start_ns=result["process"].started_ns,
+                end_ns=result["process"].ended_ns,
+                terminal_ns=episode.terminal_ns,
+            )
             if timing is not None:
                 timing.update(span)
-            store_json(episode.directory / "episode.json", dict(
-                task=task, group_index=group, agent=result["process"].name, reward=reward,
-                timing=span, render_gpu=slot.gpu,
-                **({"policy": binding} if binding else {}),
-                **({"dispatch": dispatch} if dispatch else {}),
-                metrics=episode.metrics, slot=slot.index, worker_reused=slot.uses > 0,
-                tool_calls=[e["tool"] for e in result["tools"]],
-            ), immutable=True)
+            store_json(
+                episode.directory / "episode.json",
+                dict(
+                    task=task,
+                    group_index=group,
+                    agent=result["process"].name,
+                    reward=reward,
+                    timing=span,
+                    render_gpu=slot.gpu,
+                    **({"policy": binding} if binding else {}),
+                    **({"dispatch": dispatch} if dispatch else {}),
+                    metrics=episode.metrics,
+                    slot=slot.index,
+                    worker_reused=slot.uses > 0,
+                    tool_calls=[e["tool"] for e in result["tools"]],
+                ),
+                immutable=True,
+            )
             return reward
 
     def _sample(self, task, binding, location):
@@ -403,7 +426,9 @@ class ExternalRollouts:
 
                         calls = list(calls)
                         episode.metrics["sampling"] = audit(
-                            calls, key_for_case, self.traces / "sessions" / digest,
+                            calls,
+                            key_for_case,
+                            self.traces / "sessions" / digest,
                             terminal_ns=episode.terminal_ns,
                         )
             process, level = outcome["process"], outcome["level"]

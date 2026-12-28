@@ -21,7 +21,9 @@ FORMAT = "roboareal.pages.v1"
 
 
 def canonical(obj):
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    return json.dumps(
+        obj, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode()
 
 
 def decompress(data, limit):
@@ -48,7 +50,7 @@ def split(frame):
             return
         refs = []
         for pos in range(0, len(data), PAGE_SIZE):
-            chunk = data[pos:pos + PAGE_SIZE]
+            chunk = data[pos : pos + PAGE_SIZE]
             ref = sha256(chunk).hexdigest()
             pages[ref] = chunk
             refs.append(ref)
@@ -91,7 +93,12 @@ def restore(manifest, read, *, limit):
         raise ValueError("Expected a state mapping")
     try:
         for path, refs in manifest["fields"]:
-            if not isinstance(path, list) or not 1 <= len(path) <= 3 or not isinstance(refs, list) or not refs:
+            if (
+                not isinstance(path, list)
+                or not 1 <= len(path) <= 3
+                or not isinstance(refs, list)
+                or not refs
+            ):
                 raise ValueError("Invalid field reference")
             target = frame
             for part in path[:-1]:
@@ -173,9 +180,15 @@ def unpack(payload, read_local, limit):
         raise ValueError("Invalid state page key")
     received = {}
     for key, size in header["blocks"]:
-        if key not in wanted or key in received or type(size) is not int or size <= 0 or offset + size > len(payload):
+        if (
+            key not in wanted
+            or key in received
+            or type(size) is not int
+            or size <= 0
+            or offset + size > len(payload)
+        ):
             raise ValueError("Invalid state transfer block")
-        received[key] = memoryview(payload)[offset:offset + size]
+        received[key] = memoryview(payload)[offset : offset + size]
         offset += size
     if offset != len(payload):
         raise ValueError("Unexpected trailing state data")

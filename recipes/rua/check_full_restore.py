@@ -4,6 +4,7 @@ Usage (same world size as the exporting run):
     torchrun --standalone --nproc-per-node 4 -m recipes.rua.check_full_restore \
         --model runs/full/model --expected 655e4b...
 """
+
 import argparse
 import os
 from pathlib import Path
@@ -29,8 +30,9 @@ def main():
     torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
     config = AutoConfig.from_pretrained(args.model, local_files_only=True)
     spec = TrainingSpec(method="full")
-    train_cfg = actor_config(args.model, config, Path("/tmp/roboareal-restore-check"), 8,
-                             world_size=args.world_size, spec=spec)
+    train_cfg = actor_config(
+        args.model, config, Path("/tmp/roboareal-restore-check"), 8, world_size=args.world_size, spec=spec
+    )
     actor = AgentActor(train_cfg)
     actor.train_spec = spec
     actor.create_process_group(parallel_strategy=ModelAllocation.from_str(train_cfg.backend).parallel)

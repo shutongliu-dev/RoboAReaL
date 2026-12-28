@@ -1,4 +1,5 @@
 """Online DAG scheduling with atomic composite leases and bounded worker affinity."""
+
 import asyncio
 from collections import Counter, defaultdict, deque
 from contextlib import asynccontextmanager
@@ -25,27 +26,33 @@ class ExecutionDAG:
     def estimate(self, kind):
         h = self.history[kind]
         if not h:
-            return .001
+            return 0.001
         # Account for recent stragglers as well as central tendency.
-        return .5 * (sum(h) / len(h) + sorted(h)[math.ceil(len(h) * .90) - 1])
+        return 0.5 * (sum(h) / len(h) + sorted(h)[math.ceil(len(h) * 0.90) - 1])
 
     def _pick(self):
         now = time.monotonic()
-        options = [(name, at, kind, urgency) for name, (at, kind, demand, urgency) in self.ready.items()
-                   if all(self.free[r] >= n for r, n in demand.items())]
+        options = [
+            (name, at, kind, urgency)
+            for name, (at, kind, demand, urgency) in self.ready.items()
+            if all(self.free[r] >= n for r, n in demand.items())
+        ]
         if not options:
             return None
+
         def score(item):
             _, at, kind, urgency = item
             return now - at + (urgency + self.estimate(kind) if self.adaptive else 0)
+
         return max(options, key=score)[0]
 
-    def submit(self, name, kind, fn, *, depends=(), resources=None, urgency=0., worker=None):
+    def submit(self, name, kind, fn, *, depends=(), resources=None, urgency=0.0, worker=None):
         if name in self.tasks or any(k not in self.tasks for k in depends):
             raise ValueError("Duplicate node or missing predecessor")
         demand = dict(resources if resources is not None else {kind: 1})
-        if not demand or any(not isinstance(v, int) or v < 1 or v > self.capacity.get(k, 0)
-                             for k, v in demand.items()):
+        if not demand or any(
+            not isinstance(v, int) or v < 1 or v > self.capacity.get(k, 0) for k, v in demand.items()
+        ):
             raise ValueError(f"Impossible resource lease {demand}")
         parents = tuple(self.tasks[k] for k in depends)
         created = time.monotonic()
@@ -73,9 +80,21 @@ class ExecutionDAG:
                     self.free.update(demand)
                     self.history[kind].append(end - start)
                     self.lock.notify_all()
-                record = dict(node=name, kind=kind, deps=list(depends), resources=demand, worker=worker,
-                              created=created, queued=queued, start=start, end=end, end_ns=end_ns, ok=ok,
-                              wait_s=start-queued, service_s=end-start)
+                record = dict(
+                    node=name,
+                    kind=kind,
+                    deps=list(depends),
+                    resources=demand,
+                    worker=worker,
+                    created=created,
+                    queued=queued,
+                    start=start,
+                    end=end,
+                    end_ns=end_ns,
+                    ok=ok,
+                    wait_s=start - queued,
+                    service_s=end - start,
+                )
                 self.events.append(record)
                 if self.trace:
                     with self.trace.open("a") as log:
@@ -86,7 +105,7 @@ class ExecutionDAG:
 
     async def drain(self, prefix=None):
         # Never clear another rollout's graph while it is still adding descendants.
-        owned = {n:t for n,t in self.tasks.items() if prefix is None or n.startswith(prefix)}
+        owned = {n: t for n, t in self.tasks.items() if prefix is None or n.startswith(prefix)}
         results = await asyncio.gather(*owned.values(), return_exceptions=True)
         for name in owned:
             del self.tasks[name]
@@ -102,11 +121,18 @@ def profile(events, seconds, capacity):
         kinds[e["kind"]].append(e)
         for r, n in e["resources"].items():
             load[r] += n * e["service_s"]
-    return dict(busy_fraction={r: load[r] / seconds / n for r, n in capacity.items()}, stages={
-        kind: dict(calls=len(group), service_s=sum(e["service_s"] for e in group),
-                   wait_s=sum(e["wait_s"] for e in group),
-                   p95_s=sorted(e["service_s"] for e in group)[math.ceil(.95*len(group))-1])
-        for kind, group in kinds.items()})
+    return dict(
+        busy_fraction={r: load[r] / seconds / n for r, n in capacity.items()},
+        stages={
+            kind: dict(
+                calls=len(group),
+                service_s=sum(e["service_s"] for e in group),
+                wait_s=sum(e["wait_s"] for e in group),
+                p95_s=sorted(e["service_s"] for e in group)[math.ceil(0.95 * len(group)) - 1],
+            )
+            for kind, group in kinds.items()
+        },
+    )
 
 
 class Fleet:
@@ -122,16 +148,22 @@ class Fleet:
         self.condition = asyncio.Condition()
 
     @asynccontextmanager
-    async def lease(self, state_key, *, migration_s=0., adaptive=True, required=None):
+    async def lease(self, state_key, *, migration_s=0.0, adaptive=True, required=None):
         if required is not None and required not in range(len(self.workers)):
             raise ValueError("Unknown destination")
         async with self.condition:
-            await self.condition.wait_for(lambda: bool(self.idle) if required is None else required in self.idle)
+            await self.condition.wait_for(
+                lambda: bool(self.idle) if required is None else required in self.idle
+            )
 
             def cost(i):
                 h = self.times[i]
-                tail = (sum(h)/len(h) + max(h)) / 2 if h else 0.
-                return (tail + (0 if self.resident.get(i) == state_key else migration_s), i) if adaptive else (0, i)
+                tail = (sum(h) / len(h) + max(h)) / 2 if h else 0.0
+                return (
+                    (tail + (0 if self.resident.get(i) == state_key else migration_s), i)
+                    if adaptive
+                    else (0, i)
+                )
 
             i = required if required is not None else min(self.idle, key=cost)
             self.idle.remove(i)

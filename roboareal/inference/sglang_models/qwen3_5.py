@@ -11,8 +11,9 @@ class Qwen3_5ForConditionalGeneration(_Qwen):
         # Qwen3.5's full-attention decoder owns the projections directly.
         # "self_attn" occurs in the checkpoint prefix but not named_modules().
         # The inherited Qwen3-VL filter otherwise skips every QKV/O adapter.
-        return (re.fullmatch(r"model\.layers\.[0-9]+\.(?:qkv_proj|o_proj)", module_name) is not None
-                or super().should_apply_lora(module_name))
+        return re.fullmatch(
+            r"model\.layers\.[0-9]+\.(?:qkv_proj|o_proj)", module_name
+        ) is not None or super().should_apply_lora(module_name)
 
     def get_hidden_dim(self, module_name, layer_idx):
         # The multimodal wrapper stores the text configuration on self.config.

@@ -29,10 +29,24 @@ class PreviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for limit, expected in [(1, 0), (0, 1)]:
                 out = Path(tmp) / str(limit)
-                result = subprocess.check_output([
-                    sys.executable, "-S", "-m", "examples.blackbox_agent.run_qwen_code_mcp",
-                    "--env", "goal2d", "--agent", "minimal", "--output", out, "--move-limit", str(limit),
-                ], cwd=ROOT, timeout=30)
+                result = subprocess.check_output(
+                    [
+                        sys.executable,
+                        "-S",
+                        "-m",
+                        "examples.blackbox_agent.run_qwen_code_mcp",
+                        "--env",
+                        "goal2d",
+                        "--agent",
+                        "minimal",
+                        "--output",
+                        out,
+                        "--move-limit",
+                        str(limit),
+                    ],
+                    cwd=ROOT,
+                    timeout=30,
+                )
                 self.assertEqual(json.loads(result)["reward"], expected)
                 record = json.loads((out / "result.json").read_bytes())
                 self.assertEqual(record["agent"]["exit_code"], 0)
@@ -47,13 +61,31 @@ class PreviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for args, hint in [
                 (["status", tmp], "run.json"),
-                (["evaluate", tmp, "--output", str(Path(tmp) / "missing"), "--resume",
-                  "--policy-gpu", "0", "--render-gpus", "0", "--seeds", "1"], "evaluation-plan.json"),
+                (
+                    [
+                        "evaluate",
+                        tmp,
+                        "--output",
+                        str(Path(tmp) / "missing"),
+                        "--resume",
+                        "--policy-gpu",
+                        "0",
+                        "--render-gpus",
+                        "0",
+                        "--seeds",
+                        "1",
+                    ],
+                    "evaluation-plan.json",
+                ),
                 (["cluster", "--config", "configs/cluster/libero.yaml", "--dry-run"], "AReaL 2.1.1"),
             ]:
                 with self.subTest(args=args):
-                    result = subprocess.run([sys.executable, "-ES", "-m", "roboareal", *args],
-                                            cwd=ROOT, capture_output=True, text=True)
+                    result = subprocess.run(
+                        [sys.executable, "-ES", "-m", "roboareal", *args],
+                        cwd=ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(hint, result.stderr)
                     self.assertNotIn("Traceback", result.stderr)
@@ -62,8 +94,11 @@ class PreviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as path:
             marker = Path(path) / "existing"
             marker.write_bytes(b"unchanged")
-            run = subprocess.run([sys.executable, "-I", ROOT / "scripts/install_alpha.py", "--venv", path],
-                                 capture_output=True, text=True)
+            run = subprocess.run(
+                [sys.executable, "-I", ROOT / "scripts/install_alpha.py", "--venv", path],
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(run.returncode, 2)
             self.assertIn("exists", run.stderr)
             self.assertEqual(list(Path(path).iterdir()), [marker])

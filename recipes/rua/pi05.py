@@ -1,4 +1,5 @@
 """Optional native OpenPI policy service. Never deserialize arbitrary model objects over RPC."""
+
 import argparse
 import base64
 import dataclasses
@@ -43,17 +44,20 @@ def batched_actions(policy, samples, shape):
     features = jax.tree.map(lambda *xs: jnp.asarray(np.stack(xs)), *rows)
     observations = Observation.from_dict(features)
     # The sampling key is unused for this checkpoint when explicit noise is supplied.
-    actions = policy._sample_actions(jax.random.key(0), observations, noise=jnp.concatenate(noise),
-                                     **policy._sample_kwargs)
-    return [policy._output_transform({"state": state, "actions": action})["actions"]
-            for state, action in zip(np.asarray(features["state"]), np.asarray(actions), strict=True)]
+    actions = policy._sample_actions(
+        jax.random.key(0), observations, noise=jnp.concatenate(noise), **policy._sample_kwargs
+    )
+    return [
+        policy._output_transform({"state": state, "actions": action})["actions"]
+        for state, action in zip(np.asarray(features["state"]), np.asarray(actions), strict=True)
+    ]
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--rgb-dir",type=Path)
+    parser.add_argument("--rgb-dir", type=Path)
     args = parser.parse_args()
     wire = os.fdopen(os.dup(1), "w", buffering=1)
     os.dup2(2, 1)
@@ -68,19 +72,30 @@ def main():
     cfg = config.get_config("pi05_maniskill_franka10")
     assets = args.checkpoint / "assets"
     asset_id = "maniskill_franka10"
-    cfg = dataclasses.replace(cfg, data=dataclasses.replace(cfg.data, assets=config.AssetsConfig(
-        assets_dir=str(assets), asset_id=asset_id)))
+    cfg = dataclasses.replace(
+        cfg,
+        data=dataclasses.replace(
+            cfg.data, assets=config.AssetsConfig(assets_dir=str(assets), asset_id=asset_id)
+        ),
+    )
     norm = checkpoints.load_norm_stats(assets, asset_id)
     if norm is None or cfg.model.action_horizon != 10:
         raise ValueError("Invalid normalization or action horizon")
-    policy = policy_config.create_trained_policy(cfg, args.checkpoint, norm_stats=norm, sample_kwargs={"num_steps": 10})
+    policy = policy_config.create_trained_policy(
+        cfg, args.checkpoint, norm_stats=norm, sample_kwargs={"num_steps": 10}
+    )
     slots = {}
 
     def sample(item):
         obs = item["observation"]
         rgb = decode_frame(obs, args.rgb_dir, slots)
-        native = make_policy_observation({"sensor_data": {"base_camera": {"rgb": rgb}},
-                                          "agent": {"qpos": np.array(obs["qpos"], dtype=np.float32)}}, obs["task"])
+        native = make_policy_observation(
+            {
+                "sensor_data": {"base_camera": {"rgb": rgb}},
+                "agent": {"qpos": np.array(obs["qpos"], dtype=np.float32)},
+            },
+            obs["task"],
+        )
         return item["seed"], native
 
     def chunk(actions):
@@ -104,8 +119,11 @@ def main():
             samples = [sample(item) for item in request["items"]]
             prepared = time.perf_counter_ns()
             outputs = batched_actions(policy, samples, (cfg.model.action_horizon, cfg.model.action_dim))
-            result = dict(chunks=[chunk(x) for x in outputs], input_ms=(prepared-start)/1e6,
-                          infer_ms=(time.perf_counter_ns()-prepared)/1e6)
+            result = dict(
+                chunks=[chunk(x) for x in outputs],
+                input_ms=(prepared - start) / 1e6,
+                infer_ms=(time.perf_counter_ns() - prepared) / 1e6,
+            )
         else:
             raise ValueError("Unknown policy request")
         wire.write(json.dumps(result) + "\n")

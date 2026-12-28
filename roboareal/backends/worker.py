@@ -16,12 +16,24 @@ _spawn_lock = Lock()
 def worker_command(python, root, module, *, gpu, host=None, arguments=()):
     if host is None and os.name == "nt":
         # Windows lacks env(1). Pass setup arguments separately from the bootstrap.
-        bootstrap = ("import os,runpy,sys; root,gpu=sys.argv[1:3]; sys.path.insert(0,root); "
-                     "os.environ['CUDA_VISIBLE_DEVICES']=gpu; sys.argv=sys.argv[3:]; "
-                     "runpy.run_module(sys.argv[0],run_name='__main__',alter_sys=True)")
+        bootstrap = (
+            "import os,runpy,sys; root,gpu=sys.argv[1:3]; sys.path.insert(0,root); "
+            "os.environ['CUDA_VISIBLE_DEVICES']=gpu; sys.argv=sys.argv[3:]; "
+            "runpy.run_module(sys.argv[0],run_name='__main__',alter_sys=True)"
+        )
         return [str(python), "-u", "-c", bootstrap, str(root), str(gpu), module, *map(str, arguments)]
-    argv = ["env", "-u", "PYTHONPATH", f"PYTHONPATH={root}", f"CUDA_VISIBLE_DEVICES={gpu}",
-            str(python), "-u", "-m", module, *map(str, arguments)]
+    argv = [
+        "env",
+        "-u",
+        "PYTHONPATH",
+        f"PYTHONPATH={root}",
+        f"CUDA_VISIBLE_DEVICES={gpu}",
+        str(python),
+        "-u",
+        "-m",
+        module,
+        *map(str, arguments),
+    ]
     if host is None:
         return argv
     return ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host, shlex.join(argv)]
@@ -39,16 +51,24 @@ class SimulatorWorker:
 
     async def __aenter__(self):
         from roboareal.inference.launch import distributed_launch_keys
+
         env = os.environ.copy()
         for key in distributed_launch_keys(env) | {
-            "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ROBOAREAL_GATEWAY_TOKEN",
-            "ROBOAREAL_AGENT_CONTEXT", "ROBOAREAL_SESSION_ID",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "ROBOAREAL_GATEWAY_TOKEN",
+            "ROBOAREAL_AGENT_CONTEXT",
+            "ROBOAREAL_SESSION_ID",
         }:
             env.pop(key, None)
         with self.log.open("ab") as stderr:
             self.process = await asyncio.create_subprocess_exec(
-                *self.command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=stderr, limit=LIMIT, env=env,
+                *self.command,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=stderr,
+                limit=LIMIT,
+                env=env,
             )
         return self
 
@@ -63,7 +83,7 @@ class SimulatorWorker:
                 line = await self.process.stdout.readexactly(length(header))
             else:
                 line = await self.process.stdout.readline()
-            self.received += len(line)+(4 if self.binary else 0)
+            self.received += len(line) + (4 if self.binary else 0)
         if not line:
             raise ConnectionError(f"Simulator worker returned EOF. See {self.log}")
         response = unpack(line) if self.binary else json.loads(line)

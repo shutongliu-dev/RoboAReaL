@@ -67,10 +67,14 @@ class LayoutTests(unittest.TestCase):
 
         visual = {"pixel_values": object()}
         layout = SimpleNamespace(
-            mbs=["v2", "t1", "v0", "t3"], padded_mbs=[visual, {}, visual, {}],
-            group_lens=[200, 180, 150, 93], padding_lengths=[56, 76, 106, 163],
-            forward_indices=[2, 1, 0, 3], backward_indices=[2, 1, 0, 3],
-            old_cu_seqlens_list=None, padded_to_lengths=[256] * 4,
+            mbs=["v2", "t1", "v0", "t3"],
+            padded_mbs=[visual, {}, visual, {}],
+            group_lens=[200, 180, 150, 93],
+            padding_lengths=[56, 76, 106, 163],
+            forward_indices=[2, 1, 0, 3],
+            backward_indices=[2, 1, 0, 3],
+            old_cu_seqlens_list=None,
+            padded_to_lengths=[256] * 4,
         )
         ranks = SimpleNamespace(gather=lambda sig: [sig, (4, 2, False)])
         align_vision_microbatches(layout, ranks)
@@ -106,9 +110,14 @@ class PartitionTests(unittest.TestCase):
             for turn in range(count):
                 targets = 4 + turn
                 n = 16 + turn + (len(rows) * 23 % 19)
-                rows.append(dict(input_ids=torch.arange(n), idx=len(rows),
-                                 loss_mask=(torch.arange(n) >= n - targets).float(),
-                                 multi_modal_input=[{"pixel_values": torch.ones(1)} if turn else {}]))
+                rows.append(
+                    dict(
+                        input_ids=torch.arange(n),
+                        idx=len(rows),
+                        loss_mask=(torch.arange(n) >= n - targets).float(),
+                        multi_modal_input=[{"pixel_values": torch.ones(1)} if turn else {}],
+                    )
+                )
         for world in (1, 2, 3, 4, 8):
             shards = partition(rows, world)
             self.assertEqual(len({tuple(map(uses_vision, group)) for group in shards}), 1)

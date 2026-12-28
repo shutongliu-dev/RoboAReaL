@@ -85,13 +85,24 @@ def sample(endpoint, alias, tokenizer, max_new_tokens=8):
     frame = BytesIO()
     Image.new("RGB", (128, 128), (253, 50, 30)).save(frame, format="PNG")
     data = "data:image/png;base64," + base64.b64encode(frame.getvalue()).decode()
-    prompt = ("<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>"
-              "What color is this? Give a one word answer.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n")
-    response = request(endpoint, "/generate", dict(
-        input_ids=tokenizer.encode(prompt, add_special_tokens=False), image_data=[data], lora_path=alias,
-        sampling_params=dict(max_new_tokens=max_new_tokens, temperature=0.0), return_logprob=True, top_logprobs_num=12,
-        logprob_start_len=-1, stream=False,
-    ))
+    prompt = (
+        "<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>"
+        "What color is this? Give a one word answer.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    )
+    response = request(
+        endpoint,
+        "/generate",
+        dict(
+            input_ids=tokenizer.encode(prompt, add_special_tokens=False),
+            image_data=[data],
+            lora_path=alias,
+            sampling_params=dict(max_new_tokens=max_new_tokens, temperature=0.0),
+            return_logprob=True,
+            top_logprobs_num=12,
+            logprob_start_len=-1,
+            stream=False,
+        ),
+    )
     info = json.loads(response)["meta_info"]
     text = tokenizer.decode([token[1] for token in info["output_token_logprobs"]], skip_special_tokens=True)
     return text.strip().lower(), {token[1]: token[0] for token in info["output_top_logprobs"][0]}
@@ -106,9 +117,12 @@ class ServingTests(unittest.TestCase):
         self.assertEqual(read_trial(root)["experiment"]["model"], model_manifest(os.environ["MODEL"]))
         initial, updated = published_policies(root, load_trial(root))[:2]
         self.assertNotEqual(verify_weight(initial), verify_weight(updated))
-        with (devices.reserve(devices.inspect([gpu])) as locks, tempfile.TemporaryDirectory() as tmp,
-              patch.dict(os.environ, AREAL_ROOT=tmp, CUDA_DEVICE_ORDER="PCI_BUS_ID"),
-              serving(gpu, initial, locks) as endpoint):
+        with (
+            devices.reserve(devices.inspect([gpu])) as locks,
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, AREAL_ROOT=tmp, CUDA_DEVICE_ORDER="PCI_BUS_ID"),
+            serving(gpu, initial, locks) as endpoint,
+        ):
             from transformers import AutoTokenizer
 
             tokenizer = AutoTokenizer.from_pretrained(os.environ["MODEL"])
@@ -120,18 +134,33 @@ class ServingTests(unittest.TestCase):
             # Replay the lengths of a real rejected request without storing its contents.
             # Prove both admission and generation, since a scheduler can clip an
             # accepted request below the requested token count.
-            info = json.loads(request(endpoint, "/generate", dict(
-                input_ids=[42] * 23617, lora_path=initial["alias"], stream=False,
-                sampling_params=dict(max_new_tokens=959, temperature=0., ignore_eos=True),
-            ), timeout=180))["meta_info"]
+            info = json.loads(
+                request(
+                    endpoint,
+                    "/generate",
+                    dict(
+                        input_ids=[42] * 23617,
+                        lora_path=initial["alias"],
+                        stream=False,
+                        sampling_params=dict(max_new_tokens=959, temperature=0.0, ignore_eos=True),
+                    ),
+                    timeout=180,
+                )
+            )["meta_info"]
             self.assertEqual((info["prompt_tokens"], info["completion_tokens"]), (23617, 959))
             # A real rejection must not block the next AReaL weight publication.
             # Use the serving boundary directly, bypassing the lower client limit.
             with self.assertRaises(HTTPError) as rejected:
-                request(endpoint, "/generate", dict(
-                    input_ids=[42] * 23680, lora_path=initial["alias"], stream=False,
-                    sampling_params=dict(max_new_tokens=1024, temperature=0.),
-                ))
+                request(
+                    endpoint,
+                    "/generate",
+                    dict(
+                        input_ids=[42] * 23680,
+                        lora_path=initial["alias"],
+                        stream=False,
+                        sampling_params=dict(max_new_tokens=1024, temperature=0.0),
+                    ),
+                )
             with rejected.exception as error:
                 self.assertEqual(error.code, 400)
                 self.assertIn(b"context length", error.read())
@@ -140,10 +169,13 @@ class ServingTests(unittest.TestCase):
             with image_rejected.exception as error:
                 self.assertEqual(error.code, 400)
                 self.assertIn(b"context length", error.read())
-            result = json.loads(request(endpoint, "/unload_lora_adapter",
-                                        dict(lora_name=initial["alias"]), timeout=15))
+            result = json.loads(
+                request(endpoint, "/unload_lora_adapter", dict(lora_name=initial["alias"]), timeout=15)
+            )
             self.assertTrue(result["success"])
-            self.assertNotIn(initial["alias"], {x["id"] for x in json.loads(request(endpoint, "/v1/models"))["data"]})
+            self.assertNotIn(
+                initial["alias"], {x["id"] for x in json.loads(request(endpoint, "/v1/models"))["data"]}
+            )
             self.assertEqual(sample(endpoint, updated["alias"], tokenizer), after)
 
     def round_trip(self, endpoint, alias, tokenizer, gpu):

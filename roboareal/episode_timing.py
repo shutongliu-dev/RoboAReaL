@@ -32,21 +32,51 @@ def resource_spans(events, slot, span, context):
     for row in events:
         kind = row.get("kind")
         if kind == "tool.call":
-            span(8, slot, "tool", row["started_ns"], row["ended_ns"], **context,
-                 tool=_name(row["tool"]), ok=bool(row["ok"]))
+            span(
+                8,
+                slot,
+                "tool",
+                row["started_ns"],
+                row["ended_ns"],
+                **context,
+                tool=_name(row["tool"]),
+                ok=bool(row["ok"]),
+            )
         elif kind == "environment.step":
             receipt = row.get("transition") or {}
-            span(9, slot, "reuse" if receipt.get("reused") else "physics",
-                 row["started_ns"], row["ended_ns"], **context, terminal=bool(row.get("terminal")),
-                 source=_name(receipt.get("source", "direct")))
+            span(
+                9,
+                slot,
+                "reuse" if receipt.get("reused") else "physics",
+                row["started_ns"],
+                row["ended_ns"],
+                **context,
+                terminal=bool(row.get("terminal")),
+                source=_name(receipt.get("source", "direct")),
+            )
         elif kind == "environment.prefix":
             end = row["time_ns"]
-            span(10, slot, "prefix", end - round(row["ms"] * 1e6), end, **context,
-                 source=_name(row["source"]), actions=int(row["actions"]))
+            span(
+                10,
+                slot,
+                "prefix",
+                end - round(row["ms"] * 1e6),
+                end,
+                **context,
+                source=_name(row["source"]),
+                actions=int(row["actions"]),
+            )
         elif kind == "environment.continuation":
             event, end = row["event"], row["time_ns"]
-            span(11, slot, "recover" if event["kind"] == "recovered" else "snapshot",
-                 end-event["elapsed_ns"], end, **context, replayed=event.get("replayed", 0))
+            span(
+                11,
+                slot,
+                "recover" if event["kind"] == "recovered" else "snapshot",
+                end - event["elapsed_ns"],
+                end,
+                **context,
+                replayed=event.get("replayed", 0),
+            )
 
 
 def _tool_events(trace, slot, span, context):
@@ -58,8 +88,13 @@ def episode_spans(run, folder, group, episode, number, span, *, legacy):
     """Resolve the process by the opaque episode ID, never by argv or a project-supplied path."""
     identity = episode.get("identity", "")
     slot = episode.get("slot", number)
-    context = dict(group=group["group"], episode=number, revision=group["policy"]["revision"],
-                   agent=_name(episode.get("agent")), slot=slot)
+    context = dict(
+        group=group["group"],
+        episode=number,
+        revision=group["policy"]["revision"],
+        agent=_name(episode.get("agent")),
+        slot=slot,
+    )
     proc = None
     if isinstance(identity, str) and re.fullmatch("[a-f0-9]{32}", identity):
         path = folder / identity
@@ -77,8 +112,17 @@ def episode_spans(run, folder, group, episode, number, span, *, legacy):
             span(12, slot, "lease", episode["setup_started_ns"], episode["leased_ns"], **context)
             span(12, slot, "setup", episode["leased_ns"], episode["ready_ns"], **context)
             span(12, slot, "admit", episode["ready_ns"], start, **context)
-        span(6, slot, "agent", start, end, **context, calls=len(episode["turns"]),
-             reward=episode.get("reward"), reused_worker=episode.get("worker_reused"))
+        span(
+            6,
+            slot,
+            "agent",
+            start,
+            end,
+            **context,
+            calls=len(episode["turns"]),
+            reward=episode.get("reward"),
+            reused_worker=episode.get("worker_reused"),
+        )
     calls = episode.get("model_calls")
     if calls is None and legacy and start is not None:
         calls = list(_read_legacy(run, episode))
@@ -89,5 +133,15 @@ def episode_spans(run, folder, group, episode, number, span, *, legacy):
             a, b = call["started_ns"], call["ended_ns"]
             if start is None or not start <= a <= b <= end:
                 raise ValueError("Model timing outside the recorded agent process")
-            span(7, slot, "model", a, b, **context, turn=i, inputs=int(call["inputs"]),
-                 outputs=int(call["outputs"]), images=int(call["images"]))
+            span(
+                7,
+                slot,
+                "model",
+                a,
+                b,
+                **context,
+                turn=i,
+                inputs=int(call["inputs"]),
+                outputs=int(call["outputs"]),
+                images=int(call["images"]),
+            )

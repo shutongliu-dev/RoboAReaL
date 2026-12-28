@@ -1,4 +1,5 @@
 """Failure boundaries for isolated, disposable simulator slots."""
+
 from types import SimpleNamespace
 import unittest
 
@@ -8,8 +9,11 @@ from roboareal.rollout.external import _Slot
 
 
 class CounterWorld:
-    capabilities = CapabilityOffer(2, frozenset({"snapshot", "restore", "migrate", "controller_state",
-                                                 "rng", "pending_ops"}), metadata={"isolated_replay": True})
+    capabilities = CapabilityOffer(
+        2,
+        frozenset({"snapshot", "restore", "migrate", "controller_state", "rng", "pending_ops"}),
+        metadata={"isolated_replay": True},
+    )
     contract = "sim"
     closed = False
     fail = False
@@ -45,11 +49,13 @@ class ContinuationTests(unittest.TestCase):
     def create(self, count=3, fail=False):
         self.worlds = []
         self.records = []
+
         def launch(generation):
             world = CounterWorld()
             world.fail = fail
             self.worlds.append(world)
             return world
+
         sim = SimulatorContinuation(launch, Recovery(interval=count))
         self.addCleanup(sim.close)
         self.enterContext(sim.events(self.records.append))
@@ -113,8 +119,10 @@ class ContinuationTests(unittest.TestCase):
 
     def test_local_os_failure_is_not_a_transport_timeout(self):
         sim = self.create()
+
         def broken(action):
             raise FileNotFoundError("missing model")
+
         sim.worker.step = broken
         with self.assertRaises(FileNotFoundError):
             sim.step({"delta": 1})
@@ -122,6 +130,7 @@ class ContinuationTests(unittest.TestCase):
 
     def test_slot_can_move_between_worker_devices_after_transport_loss(self):
         routes = []
+
         class Project:
             def environment(self, slot, gpu):
                 routes.append((slot, gpu))
@@ -129,6 +138,7 @@ class ContinuationTests(unittest.TestCase):
 
             def replacement_environment(self, slot, gpu, generation):
                 return self.environment(slot, gpu + generation)
+
         slot = _Slot(3, 4, SimpleNamespace(adapter=Project(), recovery=Recovery()))
         self.addCleanup(slot.stop)
         slot.prepare()

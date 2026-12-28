@@ -41,12 +41,17 @@ def inspect_host(options):
     problems = []
     if not (Path(options["data"]) / (SPATIAL[0] + "_demo.hdf5")).is_file():
         problems.append(f"LIBERO_DATA has no {SPATIAL[0]}_demo.hdf5")
-    problems.extend(f"Install {name} in the controller environment" for name in ("h5py", "msgpack")
-                    if find_spec(name) is None)
+    problems.extend(
+        f"Install {name} in the controller environment"
+        for name in ("h5py", "msgpack")
+        if find_spec(name) is None
+    )
     if options.get("host") is None:
         if not _executable(options["python"]):
             problems.append("LIBERO_PYTHON is not executable")
         if options.get("execution", {}).get("backend") == "native" and not any(NATIVE.glob("_chunk*.so")):
-            problems.append("Build the simulator extension with $LIBERO_PYTHON -m recipes.libero.native.build")
+            problems.append(
+                "Build the simulator extension with $LIBERO_PYTHON -m recipes.libero.native.build"
+            )
     problems.extend(_agent_problems(options.get("agents", ("ura", "qwen-code"))))
     return problems

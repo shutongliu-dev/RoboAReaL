@@ -1,4 +1,5 @@
 """Run the real URA launcher with loopback action and policy endpoints."""
+
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -22,8 +23,10 @@ class ToolScopeTests(unittest.TestCase):
         unrelated = dict(type="function", name="other")
         namespace = dict(type="namespace", name="mcp__uni_robot_agent", tools=[unrelated, observe])
         finish = dict(type="function", name="mcp__uni_robot_agent__finish")
-        request = dict(tools=[unrelated, namespace, dict(namespace, name="other"), dict(type="web_search")],
-                       input=[dict(type="message"), dict(type="additional_tools", tools=[finish, unrelated])])
+        request = dict(
+            tools=[unrelated, namespace, dict(namespace, name="other"), dict(type="web_search")],
+            input=[dict(type="message"), dict(type="additional_tools", tools=[finish, unrelated])],
+        )
         filtered = scope.request(request)
         self.assertEqual(filtered["tools"], [dict(namespace, tools=[observe])])
         self.assertEqual(filtered["input"][1]["tools"], [finish])
@@ -44,12 +47,19 @@ class ToolScopeTests(unittest.TestCase):
 
         check(dict(content="done", tool_calls=None))
         check(dict(tool_calls=[tool]))
-        for name in ("finish", "mcp__uni_robot_agent__observe_robot", "multi_agent_v1__spawn_agent",
-                     "exec_command", "mcp__other__finish"):
+        for name in (
+            "finish",
+            "mcp__uni_robot_agent__observe_robot",
+            "multi_agent_v1__spawn_agent",
+            "exec_command",
+            "mcp__other__finish",
+        ):
             with self.subTest(name=name):
                 routes = check(dict(tool_calls=[tool, dict(type="function", function=dict(name=name))]))
                 self.assertEqual(routes[allowed], original)
-                self.assertEqual(routes[name], dict(type="function", name=REJECT_CALL, namespace="mcp__uni_robot_agent"))
+                self.assertEqual(
+                    routes[name], dict(type="function", name=REJECT_CALL, namespace="mcp__uni_robot_agent")
+                )
                 self.assertNotIn(name, encoded.decode_state["routes"])
         with self.assertRaises(ValueError):
             RobotTools([REJECT_CALL])
@@ -65,27 +75,48 @@ class AdapterTests(unittest.TestCase):
     def test_runtime_failures_are_not_policy_outcomes(self):
         adapter = BowlTransfer(None, dict(data=".", python=sys.executable, stop_ura_on_terminal=True))
         for success in (True, False):
-            episode = SimpleNamespace(task={"agent": "ura"}, directory="test", metrics={"initial_steps": 2},
-                                      observation=dict(terminated=False, success=success, step=3))
-            for result in (None, {}, dict(stop_reason=None, error="provider failure"),
-                           dict(stop_reason="interrupted"), dict(stop_reason="wall_time_limit"),
-                           dict(stop_reason="max_turns", error="provider failure"),
-                           dict(stop_reason=None, error="TransportClosedError: closed")):
-                with (self.subTest(result=result, success=success),
-                      patch("examples.blackbox_agent.libero_transfer.validate_agent_result", return_value=result),
-                      self.assertRaises(OSError)):
+            episode = SimpleNamespace(
+                task={"agent": "ura"},
+                directory="test",
+                metrics={"initial_steps": 2},
+                observation=dict(terminated=False, success=success, step=3),
+            )
+            for result in (
+                None,
+                {},
+                dict(stop_reason=None, error="provider failure"),
+                dict(stop_reason="interrupted"),
+                dict(stop_reason="wall_time_limit"),
+                dict(stop_reason="max_turns", error="provider failure"),
+                dict(stop_reason=None, error="TransportClosedError: closed"),
+            ):
+                with (
+                    self.subTest(result=result, success=success),
+                    patch(
+                        "examples.blackbox_agent.libero_transfer.validate_agent_result", return_value=result
+                    ),
+                    self.assertRaises(OSError),
+                ):
                     adapter.reward(episode, None)
             for reason in (None, "max_turns"):
-                with patch("examples.blackbox_agent.libero_transfer.validate_agent_result",
-                           return_value=dict(stop_reason=reason, error=None)):
+                with patch(
+                    "examples.blackbox_agent.libero_transfer.validate_agent_result",
+                    return_value=dict(stop_reason=reason, error=None),
+                ):
                     self.assertEqual(adapter.reward(episode, None), float(success))
             self.assertTrue(episode.metrics["truncated"])
 
     def test_stop_requires_simulator_confirmation_and_keeps_reward(self):
         adapter = BowlTransfer(None, dict(data=".", python=sys.executable, stop_ura_on_terminal=True))
-        episode = SimpleNamespace(task={"agent": "ura"}, directory="test", metrics={"initial_steps": 2},
-                                  observation=dict(terminated=False, success=False, step=3))
-        result = dict(stop_reason="environment_terminal", error="TransportClosedError: closed", rejected_tool_calls=2)
+        episode = SimpleNamespace(
+            task={"agent": "ura"},
+            directory="test",
+            metrics={"initial_steps": 2},
+            observation=dict(terminated=False, success=False, step=3),
+        )
+        result = dict(
+            stop_reason="environment_terminal", error="TransportClosedError: closed", rejected_tool_calls=2
+        )
         with patch("examples.blackbox_agent.libero_transfer.validate_agent_result", return_value=result):
             with self.assertRaisesRegex(ValueError, "confirmation"):
                 adapter.reward(episode, None)
@@ -102,8 +133,10 @@ class AdapterTests(unittest.TestCase):
     def test_only_enabled_ura_launches_opt_in(self):
         for enabled, agent in ((True, "ura"), (False, "ura"), (True, "qwen-code")):
             adapter = BowlTransfer(None, dict(data=".", python=sys.executable, stop_ura_on_terminal=enabled))
-            with patch("examples.blackbox_agent.libero_transfer.launch_tool_agent",
-                       return_value=SimpleNamespace(command=["agent"])):
+            with patch(
+                "examples.blackbox_agent.libero_transfer.launch_tool_agent",
+                return_value=SimpleNamespace(command=["agent"]),
+            ):
                 spec = adapter.agent(SimpleNamespace(task=dict(agent=agent)), None)
                 self.assertEqual("--stop-on-terminal" in spec.command, enabled and agent == "ura")
 
@@ -127,16 +160,20 @@ class TerminalTests(unittest.TestCase):
                 self.wfile.write(data)
 
             def do_GET(self):
-                self.reply(tools=[dict(name=tool, description="Act",
-                                       inputSchema=dict(type="object", properties={}))])
+                self.reply(
+                    tools=[dict(name=tool, description="Act", inputSchema=dict(type="object", properties={}))]
+                )
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path.endswith(f"/{tool}/call"):
                     actions.append(body["session_id"])
                     # Success alone must not stop the session. A terminal loss must.
-                    self.reply(result=dict(success=False) if finish else
-                               dict(success=len(actions) == 1, terminated=len(actions) == 2))
+                    self.reply(
+                        result=dict(success=False)
+                        if finish
+                        else dict(success=len(actions) == 1, terminated=len(actions) == 2)
+                    )
                     return
                 requests.append(body)
                 turn = len(requests)
@@ -145,16 +182,38 @@ class TerminalTests(unittest.TestCase):
                     return
                 message = dict(role="assistant", content="done")
                 if invalid_call and turn == 1:
-                    message.update(content=None, tool_calls=[dict(
-                        id="bad", type="function", function=dict(name="unlisted_robot_tool", arguments="{}"))])
+                    message.update(
+                        content=None,
+                        tool_calls=[
+                            dict(
+                                id="bad",
+                                type="function",
+                                function=dict(name="unlisted_robot_tool", arguments="{}"),
+                            )
+                        ],
+                    )
                 elif turn <= (1 if finish else 2) + int(invalid_call):
-                    name = next(t["function"]["name"] for t in body["tools"]
-                                if t.get("function", {}).get("name", "").endswith("finish" if finish else tool))
+                    name = next(
+                        t["function"]["name"]
+                        for t in body["tools"]
+                        if t.get("function", {}).get("name", "").endswith("finish" if finish else tool)
+                    )
                     call = dict(id=f"call_{turn}", type="function", function=dict(name=name, arguments="{}"))
                     message.update(content=None, tool_calls=[call])
-                self.reply(id=f"test{turn}", object="chat.completion", created=1, model=body["model"],
-                           choices=[dict(index=0, message=message, finish_reason="tool_calls" if "tool_calls" in message else "stop")],
-                           usage=dict(prompt_tokens=10, completion_tokens=10, total_tokens=20))
+                self.reply(
+                    id=f"test{turn}",
+                    object="chat.completion",
+                    created=1,
+                    model=body["model"],
+                    choices=[
+                        dict(
+                            index=0,
+                            message=message,
+                            finish_reason="tool_calls" if "tool_calls" in message else "stop",
+                        )
+                    ],
+                    usage=dict(prompt_tokens=10, completion_tokens=10, total_tokens=20),
+                )
 
         root = Path(__file__).resolve().parents[1]
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http, TemporaryDirectory() as tmp:
@@ -162,15 +221,34 @@ class TerminalTests(unittest.TestCase):
             thread = Thread(target=http.serve_forever, daemon=True)
             thread.start()
             try:
-                args = [os.environ.get("URA_PYTHON", sys.executable),
-                        str(root / "examples/blackbox_agent/ura_codex_agent.py"),
-                        "--gateway-url", url, "--policy-url", url + "/v1", "--session-id", "test",
-                        "--output", str(Path(tmp) / "out"), "--timeout", "25", "--model", "test"]
+                args = [
+                    os.environ.get("URA_PYTHON", sys.executable),
+                    str(root / "examples/blackbox_agent/ura_codex_agent.py"),
+                    "--gateway-url",
+                    url,
+                    "--policy-url",
+                    url + "/v1",
+                    "--session-id",
+                    "test",
+                    "--output",
+                    str(Path(tmp) / "out"),
+                    "--timeout",
+                    "25",
+                    "--model",
+                    "test",
+                ]
                 if enabled:
                     args.extend(["--stop-on-terminal", "--max-new-tokens", "127"])
-                env = dict(os.environ, OPENAI_API_KEY="test", ROBOAREAL_GATEWAY_TOKEN="test",
-                           NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
-                env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(root), env.get("URA_ROOT"), env.get("PYTHONPATH")]))
+                env = dict(
+                    os.environ,
+                    OPENAI_API_KEY="test",
+                    ROBOAREAL_GATEWAY_TOKEN="test",
+                    NO_PROXY="127.0.0.1,localhost",
+                    no_proxy="127.0.0.1,localhost",
+                )
+                env["PYTHONPATH"] = os.pathsep.join(
+                    filter(None, [str(root), env.get("URA_ROOT"), env.get("PYTHONPATH")])
+                )
                 subprocess.run(args, cwd=tmp, env=env, check=True, timeout=45, stdout=subprocess.DEVNULL)
                 result = json.loads((Path(tmp) / "out/result.json").read_bytes())
             finally:
@@ -192,7 +270,9 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual({r["max_tokens"] for r in requests}, {127 if enabled else 1024})
         if enabled:
             self.assertTrue(all(r["temperature"] == r["top_p"] == 1 for r in requests))
-            self.assertEqual(result["result"]["stop_reason"], "agent_finished" if finish else "environment_terminal")
+            self.assertEqual(
+                result["result"]["stop_reason"], "agent_finished" if finish else "environment_terminal"
+            )
             error = result["result"]["error"]
             self.assertTrue(not error or error.startswith("TransportClosedError:"), error)
 

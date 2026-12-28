@@ -4,8 +4,9 @@ Start in a fresh checkout with CPython 3.11–3.13. For the CPU client and demo 
 
 ```bash
 python -S -m unittest discover -s tests
-python -m pip install ruff build
-ruff check --select F,E9 roboareal recipes examples tests scripts
+python -m pip install build ruff==0.11.12
+ruff check .
+ruff format --check .
 python -m build
 python scripts/check_dist.py dist
 ```

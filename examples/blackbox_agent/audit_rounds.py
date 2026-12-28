@@ -1,4 +1,5 @@
 """Verify the external LoRA publication chain and emit shareable, path-free receipts."""
+
 import argparse
 import json
 
@@ -19,19 +20,24 @@ def audit(root, updates, sessions):
     seen = set()
     for folder in updates:
         result = read(folder / "result.json")
-        step, = result["updates"]
+        (step,) = result["updates"]
         ranks = step["ranks"]
         published = read(folder / "run.json")["initial"]
         verify_weight(published)
-        if (result["initial"] != policy or step["policy"] != policy["weight_sha256"]
-                or step["revision"] != policy["revision"] + 1 or step["lag"]
-                or published["revision"] != step["revision"]
-                or read_binding(registry, published["alias"]) != published
-                or published["weight_sha256"] == policy["weight_sha256"]
-                or {r["digest"] for r in ranks} != {published["weight_sha256"]}
-                or {r["rank"] for r in ranks} != set(range(result["world"]))
-                or step["context_loss"] or not step["tokens"]
-                or sum(r["tokens"] for r in ranks) != step["tokens"]):
+        if (
+            result["initial"] != policy
+            or step["policy"] != policy["weight_sha256"]
+            or step["revision"] != policy["revision"] + 1
+            or step["lag"]
+            or published["revision"] != step["revision"]
+            or read_binding(registry, published["alias"]) != published
+            or published["weight_sha256"] == policy["weight_sha256"]
+            or {r["digest"] for r in ranks} != {published["weight_sha256"]}
+            or {r["rank"] for r in ranks} != set(range(result["world"]))
+            or step["context_loss"]
+            or not step["tokens"]
+            or sum(r["tokens"] for r in ranks) != step["tokens"]
+        ):
             raise ValueError("Invalid update chain")
         group = read(folder.with_suffix(".json"))
         if group["policy"] != policy:
@@ -50,23 +56,40 @@ def audit(root, updates, sessions):
     for path in sessions:
         result = read(path / "result.json")
         agent = result["agent"]
-        reward, = result["reward_records"]
+        (reward,) = result["reward_records"]
         digest = result["session_digest"]
-        row = episode_from_calls(trace_index(root / "traces", {digest}), binding=policy,
-                                 session_digest=digest, identity=agent["session_id"],
-                                 case=result["task"], reward=result["reward"],
-                                 start_ns=agent["started_ns"], end_ns=agent["ended_ns"],
-                                 terminal_ns=reward["time_ns"])
-        if (agent["exit_code"] or agent["timed_out"] or not any(row["image_counts"])
-                or agent["name"] in checks or result["environment"] != "maniskill"
-                or result["model"] != policy["alias"] or not result["steps"]
-                or result["reward"] != float(result["distance_m"] <= result["tolerance"])
-                or agent["started_ns"] <= rounds[-1]["update"]["optimizer_finished_ns"]):
+        row = episode_from_calls(
+            trace_index(root / "traces", {digest}),
+            binding=policy,
+            session_digest=digest,
+            identity=agent["session_id"],
+            case=result["task"],
+            reward=result["reward"],
+            start_ns=agent["started_ns"],
+            end_ns=agent["ended_ns"],
+            terminal_ns=reward["time_ns"],
+        )
+        if (
+            agent["exit_code"]
+            or agent["timed_out"]
+            or not any(row["image_counts"])
+            or agent["name"] in checks
+            or result["environment"] != "maniskill"
+            or result["model"] != policy["alias"]
+            or not result["steps"]
+            or result["reward"] != float(result["distance_m"] <= result["tolerance"])
+            or agent["started_ns"] <= rounds[-1]["update"]["optimizer_finished_ns"]
+        ):
             raise ValueError("Invalid final rollout")
         checks[agent["name"]] = dict(
-            model=result["model"], reward=result["reward"], distance_m=result["distance_m"],
-            calls=len(row["turns"]), image_counts=row["image_counts"], seconds=result["wall_s"],
-            tools=[e["tool"] for e in result["events"] if e["kind"] == "tool.call"])
+            model=result["model"],
+            reward=result["reward"],
+            distance_m=result["distance_m"],
+            calls=len(row["turns"]),
+            image_counts=row["image_counts"],
+            seconds=result["wall_s"],
+            tools=[e["tool"] for e in result["events"] if e["kind"] == "tool.call"],
+        )
     return dict(rounds=rounds, final_sha256=policy["weight_sha256"], checks=checks)
 
 

@@ -27,8 +27,9 @@ class RejectionTests(unittest.IsolatedAsyncioTestCase):
                 return obj
 
         self.manager = Manager()
-        self.request = NS(rid="refused", lora_path="v15", lora_id="uid", is_single=True,
-                          error=ValueError("context length"))
+        self.request = NS(
+            rid="refused", lora_path="v15", lora_id="uid", is_single=True, error=ValueError("context length")
+        )
         self.manager.rid_to_state[self.request.rid] = NS(obj=self.request)
         self.cls = Manager
 
@@ -91,7 +92,12 @@ class RejectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_unowned_or_batched_rejections_do_not_release(self):
         m, obj = self.manager, self.request
         install(self.cls, "0.5.10.post1")
-        for changes in (dict(is_single=False), dict(lora_id=None), dict(lora_path=None), dict(lora_id=["uid"])):
+        for changes in (
+            dict(is_single=False),
+            dict(lora_id=None),
+            dict(lora_path=None),
+            dict(lora_id=["uid"]),
+        ):
             with self.subTest(**changes), patch.multiple(obj, **changes), self.assertRaises(ValueError):
                 await m._tokenize_one_request(obj)
         del obj.is_single

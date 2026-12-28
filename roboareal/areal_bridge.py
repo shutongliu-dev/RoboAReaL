@@ -7,6 +7,7 @@ installed AReaL version, constructs upstream OpenAIProxyWorkflow objects, and
 converts exported InteractionWithTokenLogpReward records into RoboAReaL's
 portable multimodal trace format when a recipe needs it.
 """
+
 from __future__ import annotations
 
 import importlib
@@ -27,18 +28,26 @@ def _present(name):
 
 def probe_areal():
     """Return a machine-readable compatibility report for the installed AReaL."""
-    report = {"installed": False, "version": None, "components": {}, "missing": [],
-              "proxy_modes": [], "workflow_instantiation": {}}
+    report = {
+        "installed": False,
+        "version": None,
+        "components": {},
+        "missing": [],
+        "proxy_modes": [],
+        "workflow_instantiation": {},
+    }
     if not _present("areal"):
         report["missing"].append("areal")
         return report
     report["installed"] = True
     try:
         from importlib.metadata import version
+
         report["version"] = version("areal")
     except Exception:
         try:
             import areal
+
             report["version"] = getattr(areal, "__version__", None)
         except Exception:
             pass
@@ -70,9 +79,11 @@ def probe_areal():
             report["proxy_modes"] = ["inline", "subproc"]
             if "proxy_gateway_addr" in signature.parameters:
                 report["proxy_modes"].append("online")
+
         class Dummy:
             async def run(self, data, **kwargs):
                 return 0.0
+
         for mode in report["proxy_modes"]:
             try:
                 if mode == "online":
@@ -85,18 +96,29 @@ def probe_areal():
     return report
 
 
-def make_openai_proxy_workflow(*, mode="subproc", agent=None, proxy_addr="", proxy_gateway_addr=None,
-                               admin_api_key="roboareal-local-key", **kwargs):
+def make_openai_proxy_workflow(
+    *,
+    mode="subproc",
+    agent=None,
+    proxy_addr="",
+    proxy_gateway_addr=None,
+    admin_api_key="roboareal-local-key",
+    **kwargs,
+):
     """Build upstream OpenAIProxyWorkflow without forking its implementation."""
     if mode == "online":
         from areal.experimental.openai.proxy import OpenAIProxyWorkflow
-        return OpenAIProxyWorkflow(mode=mode, proxy_gateway_addr=proxy_gateway_addr,
-                                   admin_api_key=admin_api_key, **kwargs)
+
+        return OpenAIProxyWorkflow(
+            mode=mode, proxy_gateway_addr=proxy_gateway_addr, admin_api_key=admin_api_key, **kwargs
+        )
     if agent is None:
         raise ValueError("inline/subproc proxy mode needs an agent with async run()")
     from areal.experimental.openai.proxy import OpenAIProxyWorkflow
-    return OpenAIProxyWorkflow(mode=mode, agent=agent, proxy_addr=proxy_addr,
-                               admin_api_key=admin_api_key, **kwargs)
+
+    return OpenAIProxyWorkflow(
+        mode=mode, agent=agent, proxy_addr=proxy_addr, admin_api_key=admin_api_key, **kwargs
+    )
 
 
 def _safe_id(value):
@@ -104,8 +126,18 @@ def _safe_id(value):
     return value[:180] or uuid.uuid4().hex
 
 
-def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_version,
-                         image_token_id=None, request_id=None, capture=None, session_digest=None):
+def interaction_to_trace(
+    interaction,
+    trace_dir,
+    *,
+    alias,
+    revision,
+    policy_version,
+    image_token_id=None,
+    request_id=None,
+    capture=None,
+    session_digest=None,
+):
     """Convert one upstream token+logp interaction to a portable multimodal trace.
 
     Returns the trace dict and writes <trace_dir>/<request_id>.pt.  The
@@ -142,8 +174,11 @@ def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_vers
     if mm_types is not None or image_token_id is not None:
         if mm_types is not None and mm_types.numel() != len(ids):
             raise ValueError("Invalid multimodal token mask length")
-        values = (mm_types.flatten().tolist()[:split] if mm_types is not None
-                  else [int(token == image_token_id) for token in prompt_ids])
+        values = (
+            mm_types.flatten().tolist()[:split]
+            if mm_types is not None
+            else [int(token == image_token_id) for token in prompt_ids]
+        )
         if any(x not in (0, 1) for x in values):
             raise ValueError("Only image payloads are supported by this trace format")
         start = None
@@ -157,15 +192,18 @@ def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_vers
             visual = [int(token == image_token_id) for token in prompt_ids]
             expected = [0] * split
             for off, length in spans:
-                expected[off:off + length] = [1] * length
+                expected[off : off + length] = [1] * length
             if visual != expected:
                 raise ValueError("AReaL mm_token_type_ids disagree with image_token_id positions")
     mm = None
     if tensor.get("multi_modal_input"):
         candidate = tensor["multi_modal_input"][0]
         if isinstance(candidate, dict) and candidate:
-            mm = {k: v.detach().cpu().clone() for k, v in candidate.items()
-                  if k in ("pixel_values", "image_grid_thw")}
+            mm = {
+                k: v.detach().cpu().clone()
+                for k, v in candidate.items()
+                if k in ("pixel_values", "image_grid_thw")
+            }
     if spans:
         if not mm or set(mm) != {"pixel_values", "image_grid_thw"}:
             raise ValueError("Image spans need pixel_values and image_grid_thw")
@@ -179,16 +217,28 @@ def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_vers
     created = getattr(interaction, "created_at", None)
     now = time.time_ns()
     captured = int(created * 1e9) if created is not None else now
-    trace = dict(request_id=request_id, prompt_ids=prompt_ids, response_ids=response_ids,
-                 old_logps=old_logps, vision_layout={"image": spans}, vision=mm,
-                 processor_hit=False, policy_revision=int(revision),
-                 policy_version=str(policy_version), model_alias=str(alias),
-                 captured_at_ns=captured, completed_at_ns=max(now, captured),
-                 finish_reason=getattr(getattr(interaction, "completion", None), "choices", [None])[0].finish_reason
-                 if getattr(interaction, "completion", None) is not None
-                 and getattr(interaction.completion, "choices", None) else "stop")
+    trace = dict(
+        request_id=request_id,
+        prompt_ids=prompt_ids,
+        response_ids=response_ids,
+        old_logps=old_logps,
+        vision_layout={"image": spans},
+        vision=mm,
+        processor_hit=False,
+        policy_revision=int(revision),
+        policy_version=str(policy_version),
+        model_alias=str(alias),
+        captured_at_ns=captured,
+        completed_at_ns=max(now, captured),
+        finish_reason=getattr(getattr(interaction, "completion", None), "choices", [None])[0].finish_reason
+        if getattr(interaction, "completion", None) is not None
+        and getattr(interaction.completion, "choices", None)
+        else "stop",
+    )
     if capture is not None:
-        trace["captured_at_ns"], trace["completed_at_ns"] = capture.consume(prompt_ids, response_ids, old_logps)
+        trace["captured_at_ns"], trace["completed_at_ns"] = capture.consume(
+            prompt_ids, response_ids, old_logps
+        )
     if session_digest is not None:
         if trace_dir.parent.name != "sessions" or trace_dir.name != session_digest:
             raise ValueError("Trace directory does not match its scoped session")
@@ -200,8 +250,18 @@ def interaction_to_trace(interaction, trace_dir, *, alias, revision, policy_vers
     return trace, destination
 
 
-def interactions_to_episode(interactions, trace_dir, *, identity, case, alias, revision,
-                            policy_version, image_token_id=None, reward=None):
+def interactions_to_episode(
+    interactions,
+    trace_dir,
+    *,
+    identity,
+    case,
+    alias,
+    revision,
+    policy_version,
+    image_token_id=None,
+    reward=None,
+):
     """Turn an ordered AReaL interaction export into one RoboAReaL episode row."""
     if isinstance(interactions, dict):
         ordered = list(interactions.values())
@@ -209,15 +269,20 @@ def interactions_to_episode(interactions, trace_dir, *, identity, case, alias, r
         ordered = list(interactions)
     paths, rewards = [], []
     for index, interaction in enumerate(ordered):
-        trace, path = interaction_to_trace(interaction, trace_dir, alias=alias, revision=revision,
-                                           policy_version=policy_version, image_token_id=image_token_id,
-                                           request_id=f"{identity}-t{index}")
+        trace, path = interaction_to_trace(
+            interaction,
+            trace_dir,
+            alias=alias,
+            revision=revision,
+            policy_version=policy_version,
+            image_token_id=image_token_id,
+            request_id=f"{identity}-t{index}",
+        )
         paths.append(str(path))
         if interaction.reward is not None:
             rewards.append(float(interaction.reward))
     total = float(reward) if reward is not None else (rewards[-1] if rewards else 0.0)
-    return dict(identity=str(identity), case=case, reward=total, turns=paths,
-                policy_version=policy_version)
+    return dict(identity=str(identity), case=case, reward=total, turns=paths, policy_version=policy_version)
 
 
 if __name__ == "__main__":

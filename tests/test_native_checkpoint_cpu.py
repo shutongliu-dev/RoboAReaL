@@ -35,8 +35,17 @@ class CheckpointTests(unittest.TestCase):
             for tokens, columns in groups:
                 ids = torch.tensor([tokens])
                 labels = torch.tensor(columns)
-                logits = model(input_ids=ids, mm_token_type_ids=(ids == prompt[2]).long(), use_cache=False,
-                               logits_to_keep=labels - 1, **payload).logits[0].float()
+                logits = (
+                    model(
+                        input_ids=ids,
+                        mm_token_type_ids=(ids == prompt[2]).long(),
+                        use_cache=False,
+                        logits_to_keep=labels - 1,
+                        **payload,
+                    )
+                    .logits[0]
+                    .float()
+                )
                 logp = logits.log_softmax(-1).gather(-1, ids[:, labels].T).flatten()
                 scores.append(logp.detach())
                 (-logp.sum() / len(targets)).backward()
@@ -46,12 +55,17 @@ class CheckpointTests(unittest.TestCase):
         separate, expected = compute([(first, targets[:1]), (second, targets[1:])])
         shared, actual = compute([(second, targets)])
         model.zero_grad(set_to_none=True)
-        self.assertGreater(expected.norm().item(), 0.)
+        self.assertGreater(expected.norm().item(), 0.0)
         relative = float((actual - expected).norm() / expected.norm())
-        print("shared history BF16 max logp gap", float((shared - separate).abs().max()),
-              "relative gradient error", relative, flush=True)
-        torch.testing.assert_close(shared, separate, rtol=0., atol=.15)
-        self.assertLess(relative, .03)
+        print(
+            "shared history BF16 max logp gap",
+            float((shared - separate).abs().max()),
+            "relative gradient error",
+            relative,
+            flush=True,
+        )
+        torch.testing.assert_close(shared, separate, rtol=0.0, atol=0.15)
+        self.assertLess(relative, 0.03)
 
     def visual_update(self, method, frozen=False):
         import torch
@@ -82,19 +96,21 @@ class CheckpointTests(unittest.TestCase):
             ),
         ):
             root = Path(tmp)
-            dist.init_process_group(
-                "gloo", rank=0, world_size=1, init_method=(root / "store").as_uri()
-            )
+            dist.init_process_group("gloo", rank=0, world_size=1, init_method=(root / "store").as_uri())
             try:
-                raw, _ = parse_cli_args(["--config", str(configs / "libero-2gpu.yaml"),
-                                         f"actor.prox_logp_method={method}", f"+actor.frozen_inputs={frozen}"])
+                raw, _ = parse_cli_args(
+                    [
+                        "--config",
+                        str(configs / "libero-2gpu.yaml"),
+                        f"actor.prox_logp_method={method}",
+                        f"+actor.frozen_inputs={frozen}",
+                    ]
+                )
                 cfg = OmegaConf.to_object(to_structured_cfg(raw, RobotGRPOConfig))
                 robot = load_robot(configs / cfg.train_dataset.path)
                 layers = libero_settings(cfg, robot)["lora_layers"]
                 cfg.actor.target_modules = [
-                    f"layers.{i}.self_attn.{s}"
-                    for i in layers
-                    for s in cfg.actor.target_modules
+                    f"layers.{i}.self_attn.{s}" for i in layers for s in cfg.actor.target_modules
                 ]
                 torch.manual_seed(42)
                 actor = RobotActor(cfg.actor)
@@ -105,9 +121,7 @@ class CheckpointTests(unittest.TestCase):
                 actor.logger = logging.getLogger(__name__)
                 actor.device = torch.device("cpu")
                 actor.parallel_helper = SimpleNamespace(sp_size=1, tp_size=1, dp_size=1)
-                actor.world_mesh = init_device_mesh(
-                    "cpu", (1, 1), mesh_dim_names=("dp_sp", "tp")
-                )
+                actor.world_mesh = init_device_mesh("cpu", (1, 1), mesh_dim_names=("dp_sp", "tp"))
                 actor.model = AutoModelForImageTextToText.from_pretrained(
                     cfg.actor.path,
                     attn_implementation="sdpa",
@@ -115,15 +129,17 @@ class CheckpointTests(unittest.TestCase):
                     local_files_only=True,
                 )
                 # Match the upstream FSDP initialization order.
-                actor.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+                actor.model.gradient_checkpointing_enable(
+                    gradient_checkpointing_kwargs={"use_reentrant": False}
+                )
                 actor._apply_peft_wrapper()
                 self.assertEqual(actor.removed_input_hooks > 0, frozen)
-                self.assertEqual(actor.model.get_input_embeddings()(torch.tensor([1])).requires_grad, not frozen)
+                self.assertEqual(
+                    actor.model.get_input_embeddings()(torch.tensor([1])).requires_grad, not frozen
+                )
                 params = [p for p in actor.model.parameters() if p.requires_grad]
                 self.assertEqual(len(params), 2 * len(cfg.actor.target_modules))
-                actor.optimizer = torch.optim.AdamW(
-                    params, lr=cfg.actor.optimizer.lr, weight_decay=0.0
-                )
+                actor.optimizer = torch.optim.AdamW(params, lr=cfg.actor.optimizer.lr, weight_decay=0.0)
                 gradients = []
 
                 def save_gradients(*_):
@@ -134,9 +150,7 @@ class CheckpointTests(unittest.TestCase):
                     gradients.append(digest.hexdigest())
 
                 actor.optimizer.register_step_pre_hook(save_gradients)
-                actor.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(
-                    actor.optimizer, lambda _: 1.0
-                )
+                actor.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(actor.optimizer, lambda _: 1.0)
                 model = actor.model_config
                 prompt = [
                     42,
@@ -150,9 +164,7 @@ class CheckpointTests(unittest.TestCase):
                 mask[:, -1] = 1
                 types = (ids == model.image_token_id).long()
                 pixels = torch.linspace(-1.0, 1.0, 16 * 1536).reshape(16, 1536)
-                payload = dict(
-                    pixel_values=pixels, image_grid_thw=torch.tensor([[1, 4, 4]])
-                )
+                payload = dict(pixel_values=pixels, image_grid_thw=torch.tensor([[1, 4, 4]]))
                 group = dict(
                     input_ids=ids,
                     attention_mask=torch.ones_like(ids, dtype=torch.bool),
@@ -183,15 +195,11 @@ class CheckpointTests(unittest.TestCase):
                     (logp,) = actor.compute_logp([group])
                     observed = logp.reshape_as(mask)[:, -2]
                     print("logp", expected.tolist(), observed.tolist(), flush=True)
-                    torch.testing.assert_close(
-                        observed.float(), expected, rtol=0.0, atol=0.15
-                    )
+                    torch.testing.assert_close(observed.float(), expected, rtol=0.0, atol=0.15)
                     group["prox_logp"] = logp
                 group["logprobs"] = torch.zeros_like(mask, dtype=torch.float32)
                 group["logprobs"][:, -1] = expected
-                data = actor.compute_advantages(
-                    [group], max_lag=1, ledger=root / "ledger" / "learner.jsonl"
-                )
+                data = actor.compute_advantages([group], max_lag=1, ledger=root / "ledger" / "learner.jsonl")
                 initial = root / "initial"
                 actor._save_lora_to_hf(str(initial))
                 try:
@@ -220,7 +228,7 @@ class CheckpointTests(unittest.TestCase):
                 self.assertTrue(events[-1]["applied"])
                 self.assertGreater(events[-1]["grad_norm"], 0.0)
                 mean, p95 = events[-1]["logp_error"]
-                self.assertTrue(0 <= mean <= .15 and 0 <= p95 <= .50)
+                self.assertTrue(0 <= mean <= 0.15 and 0 <= p95 <= 0.50)
                 print(
                     "grad_norm",
                     events[-1]["grad_norm"],

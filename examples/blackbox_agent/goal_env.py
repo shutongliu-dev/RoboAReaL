@@ -3,6 +3,7 @@
 It lets an external agent loop be tested over HTTP/MCP without needing a GPU
 simulator; it is not a robot simulator and is not used by core runtime code.
 """
+
 import math
 import random
 
@@ -10,9 +11,12 @@ from roboareal.capabilities import CapabilityOffer
 
 
 class Goal2DAdapter:
-    capabilities = CapabilityOffer(level=2, features=frozenset({
-        "snapshot", "restore", "fork", "migrate", "tool_state", "controller_state",
-        "rng", "pending_ops"}))
+    capabilities = CapabilityOffer(
+        level=2,
+        features=frozenset(
+            {"snapshot", "restore", "fork", "migrate", "tool_state", "controller_state", "rng", "pending_ops"}
+        ),
+    )
     contract = {"env": "goal2d", "version": 1}
 
     def __init__(self, *, seed=17, goal=(0.35, 0.25), tolerance=0.025):
@@ -38,10 +42,15 @@ class Goal2DAdapter:
         return math.dist(self.position, self.goal)
 
     def observe(self):
-        return {"tcp": [self.position[0], self.position[1], 0.0],
-                "fixture": [self.goal[0], self.goal[1], 0.0],
-                "goal": list(self.goal), "distance": self._distance(),
-                "step": self.steps, "success": self.success, "terminated": self.terminal}
+        return {
+            "tcp": [self.position[0], self.position[1], 0.0],
+            "fixture": [self.goal[0], self.goal[1], 0.0],
+            "goal": list(self.goal),
+            "distance": self._distance(),
+            "step": self.steps,
+            "success": self.success,
+            "terminated": self.terminal,
+        }
 
     def step(self, action):
         if self.terminal:
@@ -66,10 +75,17 @@ class Goal2DAdapter:
         return result
 
     def snapshot(self):
-        return {"physical": {"position": list(self.position), "goal": list(self.goal),
-                             "steps": self.steps, "terminal": self.terminal,
-                             "success": self.success, "reward": self.reward},
-                "contract": dict(self.contract)}
+        return {
+            "physical": {
+                "position": list(self.position),
+                "goal": list(self.goal),
+                "steps": self.steps,
+                "terminal": self.terminal,
+                "success": self.success,
+                "reward": self.reward,
+            },
+            "contract": dict(self.contract),
+        }
 
     def restore(self, state):
         physical = state["physical"]

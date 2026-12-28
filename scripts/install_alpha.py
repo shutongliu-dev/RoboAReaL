@@ -34,10 +34,24 @@ def main():
     cli = bin_dir / ("roboareal.exe" if os.name == "nt" else "roboareal")
     pip = [str(python), "-I", "-m", "pip", "--disable-pip-version-check"]
     with tempfile.TemporaryDirectory() as work:
-        subprocess.run([*pip, "install", *offline, "--only-binary=:all:", "--require-hashes",
-                        "-r", str(ROOT / "requirements" / "alpha.txt")], cwd=work, check=True)
-        subprocess.run([*pip, "install", "--no-index", "--no-deps", "--no-build-isolation", str(ROOT)],
-                       cwd=work, check=True)
+        subprocess.run(
+            [
+                *pip,
+                "install",
+                *offline,
+                "--only-binary=:all:",
+                "--require-hashes",
+                "-r",
+                str(ROOT / "requirements" / "alpha.txt"),
+            ],
+            cwd=work,
+            check=True,
+        )
+        subprocess.run(
+            [*pip, "install", "--no-index", "--no-deps", "--no-build-isolation", str(ROOT)],
+            cwd=work,
+            check=True,
+        )
         subprocess.run([*pip, "check"], cwd=work, check=True)
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH")}
         subprocess.run([cli, "demo"], cwd=work, check=True, env=env)

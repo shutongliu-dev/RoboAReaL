@@ -1,4 +1,5 @@
 """A completed journal with full, adapter and interrupted reclamation cases."""
+
 from contextlib import ExitStack
 import hashlib
 import os
@@ -29,7 +30,7 @@ class RetentionTests(unittest.TestCase):
 
     def build(self, full=False):
         kind = "full" if full else "lora"
-        previous = make_binding("v5", 5, "0"*64, self.root, kind=kind)
+        previous = make_binding("v5", 5, "0" * 64, self.root, kind=kind)
         self.journal.initialize(previous, {"max_lag": 1})
         self.folders = {}
         for revision in range(6, 11):
@@ -45,10 +46,16 @@ class RetentionTests(unittest.TestCase):
                 (trained / name).write_bytes(data)
             current = make_binding(f"v{revision}", revision, sha, served, kind=kind)
             store_json(binding_path(self.journal.registry, current["alias"]), current)
-            store_json(step / "native-update.json",
-                       dict(group=revision, parameter_sha256_after=sha, rng_sha256=sha,
-                            exported_optimizer_sha256=optimizer_fingerprints(trained),
-                            publication=dict(previous=previous, active=current)))
+            store_json(
+                step / "native-update.json",
+                dict(
+                    group=revision,
+                    parameter_sha256_after=sha,
+                    rng_sha256=sha,
+                    exported_optimizer_sha256=optimizer_fingerprints(trained),
+                    publication=dict(previous=previous, active=current),
+                ),
+            )
             store_json(self.journal.registry / "active.json", dict(alias=current["alias"]))
             previous = current
 
@@ -75,7 +82,11 @@ class RetentionTests(unittest.TestCase):
 
     def test_evaluator_or_controller_excludes_maintenance(self):
         self.build()
-        with archive_access(self.root), archive_access(self.root), self.assertRaisesRegex(RuntimeError, "archive"):
+        with (
+            archive_access(self.root),
+            archive_access(self.root),
+            self.assertRaisesRegex(RuntimeError, "archive"),
+        ):
             maintain(self.journal, 1, apply=True)
         with self.journal.lock(), self.assertRaisesRegex(RuntimeError, "trainer"):
             maintain(self.journal, 1, apply=True)

@@ -30,8 +30,10 @@ class DocumentationTests(unittest.TestCase):
                 if link.scheme or link.netloc:
                     continue
                 dest = (page.parent / unquote(link.path)).resolve() if link.path else page
-                if not dest.is_relative_to(ROOT) or not dest.exists() or (
-                    link.fragment and dest in sections and unquote(link.fragment) not in sections[dest]
+                if (
+                    not dest.is_relative_to(ROOT)
+                    or not dest.exists()
+                    or (link.fragment and dest in sections and unquote(link.fragment) not in sections[dest])
                 ):
                     errors.append(f"{page.relative_to(ROOT)} -> {href}")
         self.assertFalse(errors, "\n".join(errors))

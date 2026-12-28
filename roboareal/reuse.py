@@ -82,5 +82,10 @@ class PrefixCache:
 
     def stats(self):
         with self.lock:
-            return dict(bytes=self.bytes, hits=self.hits, misses=self.misses,
-                        coalesced=self.coalesced, evicted=self.evicted)
+            return dict(
+                bytes=self.bytes,
+                hits=self.hits,
+                misses=self.misses,
+                coalesced=self.coalesced,
+                evicted=self.evicted,
+            )

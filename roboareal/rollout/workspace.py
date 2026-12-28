@@ -21,8 +21,9 @@ def agent_workspace(root, episode, task):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if root.stat().st_dev != episode.stat().st_dev or root.is_relative_to(episode.resolve()):
         raise ValueError("Agent workspace must be outside the episode and on the same filesystem")
-    key = hashlib.sha256(json.dumps(task, sort_keys=True, allow_nan=False,
-                                    separators=(",", ":")).encode()).hexdigest()
+    key = hashlib.sha256(
+        json.dumps(task, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+    ).hexdigest()
     path = root / ("case-" + key[:24])
     archive = episode / "workspace"
     if os.path.lexists(archive):

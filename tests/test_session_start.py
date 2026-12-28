@@ -16,8 +16,13 @@ class SessionStartTests(unittest.TestCase):
             self.server._session_cache[sid] = object()
             return NS(session_id=sid, api_key="private")
 
-        self.server = NS(_session_cache={}, _session_invalid_tool_errors={}, _lock=Lock(),
-                         _remove_api_keys_for_session=Mock(), start_session=Mock(side_effect=allocate))
+        self.server = NS(
+            _session_cache={},
+            _session_invalid_tool_errors={},
+            _lock=Lock(),
+            _remove_api_keys_for_session=Mock(),
+            start_session=Mock(side_effect=allocate),
+        )
         self.starts = SessionStarts(self.server)
         self.request = NS(task_id="one", metadata={})
 

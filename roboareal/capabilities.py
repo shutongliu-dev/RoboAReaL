@@ -6,6 +6,7 @@ Level 1 — Resource-observable: the agent reaches models/environments/tools thr
 Level 2 — Checkpointable: snapshot/restore/fork/migration are negotiated per layer;
            a simulator snapshot alone is never treated as a complete agent state.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -21,16 +22,35 @@ class CapabilityLevel(IntEnum):
     CHECKPOINTABLE = 2
 
 
-CHECKPOINT_FEATURES = frozenset({
-    "snapshot", "restore", "fork", "serialize", "migrate",
-    "agent_context", "tool_state", "controller_state", "rng", "pending_ops",
-})
+CHECKPOINT_FEATURES = frozenset(
+    {
+        "snapshot",
+        "restore",
+        "fork",
+        "serialize",
+        "migrate",
+        "agent_context",
+        "tool_state",
+        "controller_state",
+        "rng",
+        "pending_ops",
+    }
+)
 _LEVEL1_OPTIMIZATIONS = (
-    "episode-parallelism", "resource-tracing", "heterogeneous-scheduling",
-    "dynamic-batching", "load-balancing", "backpressure",
+    "episode-parallelism",
+    "resource-tracing",
+    "heterogeneous-scheduling",
+    "dynamic-batching",
+    "load-balancing",
+    "backpressure",
 )
 _LEVEL2_OPTIMIZATIONS = (
-    "snapshot", "restore", "fork", "prefix-reuse", "state-cache", "migration",
+    "snapshot",
+    "restore",
+    "fork",
+    "prefix-reuse",
+    "state-cache",
+    "migration",
 )
 
 
@@ -67,8 +87,12 @@ class CapabilityOffer:
         return self.to_dict()
 
     def to_dict(self):
-        return {"level": int(self.level), "features": sorted(self.features),
-                "contract": self.contract, "metadata": dict(self.metadata)}
+        return {
+            "level": int(self.level),
+            "features": sorted(self.features),
+            "contract": self.contract,
+            "metadata": dict(self.metadata),
+        }
 
     @classmethod
     def from_dict(cls, data):
@@ -78,9 +102,12 @@ class CapabilityOffer:
         if isinstance(level, str):
             names = {e.name.lower(): int(e) for e in CapabilityLevel}
             level = names.get(level.lower(), level)
-        return cls(level=int(level), features=frozenset(data.get("features", [])),
-                   contract=str(data.get("contract", "generic-v1")),
-                   metadata=dict(data.get("metadata", {})))
+        return cls(
+            level=int(level),
+            features=frozenset(data.get("features", [])),
+            contract=str(data.get("contract", "generic-v1")),
+            metadata=dict(data.get("metadata", {})),
+        )
 
     @classmethod
     def discover(cls, *, env=None, manifest=None):
@@ -115,18 +142,21 @@ class CapabilityNegotiation:
         return optimization in self.optimizations
 
     def to_dict(self):
-        return {"level": int(self.level), "optimizations": list(self.optimizations),
-                "reasons": list(self.reasons), "agent": self.agent.to_dict(),
-                "environment": self.environment.to_dict(),
-                "tools": {k: v.to_dict() for k, v in self.tools.items()}}
+        return {
+            "level": int(self.level),
+            "optimizations": list(self.optimizations),
+            "reasons": list(self.reasons),
+            "agent": self.agent.to_dict(),
+            "environment": self.environment.to_dict(),
+            "tools": {k: v.to_dict() for k, v in self.tools.items()},
+        }
 
 
 def default_offer(level=0, **features):
     return CapabilityOffer(level=level, features=frozenset(k for k, v in features.items() if v))
 
 
-def negotiate_capabilities(agent=None, environment=None, tools=None, *,
-                           requested_level=2, stateful_tools=()):
+def negotiate_capabilities(agent=None, environment=None, tools=None, *, requested_level=2, stateful_tools=()):
     """Take the weakest sufficient level and return a safe optimization set.
 
     A proof of *complete* state recovery requires agent context, environment,
@@ -136,13 +166,16 @@ def negotiate_capabilities(agent=None, environment=None, tools=None, *,
     if isinstance(agent, dict):
         agent = CapabilityOffer.from_dict(agent)
     if environment is None:
-        environment = CapabilityOffer(level=1, features=frozenset({"snapshot", "restore"}),
-                                      contract="environment-proxy")
+        environment = CapabilityOffer(
+            level=1, features=frozenset({"snapshot", "restore"}), contract="environment-proxy"
+        )
     if isinstance(environment, dict):
         environment = CapabilityOffer.from_dict(environment)
     agent = agent or CapabilityOffer()
-    tool_map = {name: (v if isinstance(v, CapabilityOffer) else CapabilityOffer.from_dict(v))
-                for name, v in (tools or {}).items()}
+    tool_map = {
+        name: (v if isinstance(v, CapabilityOffer) else CapabilityOffer.from_dict(v))
+        for name, v in (tools or {}).items()
+    }
     reasons = []
     level = min(1, int(requested_level)) if requested_level >= 0 else 0
     # Every external agent can be observed at the resource proxy boundary even
@@ -187,8 +220,11 @@ def negotiate_capabilities(agent=None, environment=None, tools=None, *,
     optimizations = list(_LEVEL1_OPTIMIZATIONS) if level >= 1 else ["episode-parallelism"]
     if level == 2:
         for feature, optimization in (
-            ("snapshot", "snapshot"), ("restore", "restore"), ("fork", "fork"),
-            ("migrate", "migration"), ("serialize", "state-cache"),
+            ("snapshot", "snapshot"),
+            ("restore", "restore"),
+            ("fork", "fork"),
+            ("migrate", "migration"),
+            ("serialize", "state-cache"),
         ):
             if feature in (agent.features | environment.features):
                 optimizations.append(optimization)
@@ -198,6 +234,11 @@ def negotiate_capabilities(agent=None, environment=None, tools=None, *,
     optimizations = tuple(dict.fromkeys(optimizations))
     if requested_level >= 2 and level < 2:
         reasons.append("fallback: fresh episode replay (no state shortcut)")
-    return CapabilityNegotiation(level=level, agent=agent, environment=environment,
-                                 tools=tool_map, optimizations=optimizations,
-                                 reasons=tuple(reasons))
+    return CapabilityNegotiation(
+        level=level,
+        agent=agent,
+        environment=environment,
+        tools=tool_map,
+        optimizations=optimizations,
+        reasons=tuple(reasons),
+    )

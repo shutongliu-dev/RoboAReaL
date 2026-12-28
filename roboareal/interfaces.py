@@ -45,5 +45,6 @@ class EpisodeHarness(Protocol[Job, Result]):
 class RolloutGroupBackend(Protocol):
     """Collect a group of exact provider traces under one immutable policy binding."""
 
-    async def __call__(self, group_id: int, binding: dict[str, Any], output: Path,
-                       slots: Queue[int], pool: Executor) -> list[dict[str, Any]]: ...
+    async def __call__(
+        self, group_id: int, binding: dict[str, Any], output: Path, slots: Queue[int], pool: Executor
+    ) -> list[dict[str, Any]]: ...

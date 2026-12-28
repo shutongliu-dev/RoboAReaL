@@ -36,9 +36,17 @@ class ClientTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
-        self.config = {"model": str(self.root), "output": str(self.root / "future run"),
-                       "actor_gpus": [2], "inference_gpus": [3], "render_gpus": [3]}
-        self.command = [sys.executable, "-c", """
+        self.config = {
+            "model": str(self.root),
+            "output": str(self.root / "future run"),
+            "actor_gpus": [2],
+            "inference_gpus": [3],
+            "render_gpus": [3],
+        }
+        self.command = [
+            sys.executable,
+            "-c",
+            """
 import json, os
 from pathlib import Path
 assert 'RANK' not in os.environ and 'MASTER_ADDR' not in os.environ
@@ -48,13 +56,18 @@ assert os.environ["OPENAI_API_KEY"] == "test-" + ctx["session_id"]
 assert os.environ["OPENAI_BASE_URL"] == ctx["model_url"]
 Path("same-name").write_text(str(ctx["task"]["seed"]))
 print(json.dumps(dict(task=ctx["task"], sid=ctx["session_id"])))
-"""]
+""",
+        ]
         self.options = dict(command=self.command, tasks=[{"seed": 0}], reward=f"{__name__}:grade")
 
     def test_invalid_options_explain_which_setting_to_fix(self):
-        for training, hint in (({"steps": 3, "max_groups": 2}, "max_groups"),
-                               ({"group_size": 1}, "group_size"), ({"port": 0}, "ports"),
-                               ({"max_model_len": "bad"}, "max-model-len"), ({"unknown": 1}, "unknown")):
+        for training, hint in (
+            ({"steps": 3, "max_groups": 2}, "max_groups"),
+            ({"group_size": 1}, "group_size"),
+            ({"port": 0}, "ports"),
+            ({"max_model_len": "bad"}, "max-model-len"),
+            ({"unknown": 1}, "unknown"),
+        ):
             with self.subTest(training=training), self.assertRaisesRegex(ValueError, hint):
                 RoboAReaL(dict(self.config, agent=self.options, training=training)).plan()
 
@@ -89,7 +102,9 @@ print(json.dumps(dict(task=ctx["task"], sid=ctx["session_id"])))
             try:
                 sid = f"session-{index}"
                 ep = Episode(path, sid, {"seed": index}, gateway)
-                endpoints = Endpoints("http://127.0.0.1:1/v1", "p-v2", "http://127.0.0.1:2", "test-" + sid, "unused")
+                endpoints = Endpoints(
+                    "http://127.0.0.1:1/v1", "p-v2", "http://127.0.0.1:2", "test-" + sid, "unused"
+                )
                 result, level = ExternalRollouts._run(runner, ep, endpoints)
                 self.assertEqual(level, 0)
                 self.assertNotIn(endpoints.client_key, Path(result.context_path).read_text())
@@ -99,11 +114,17 @@ print(json.dumps(dict(task=ctx["task"], sid=ctx["session_id"])))
                 gateway.close()
 
         with patch.dict(os.environ, RANK="1", MASTER_ADDR="localhost"), ThreadPoolExecutor(2) as pool:
-            self.assertEqual(list(pool.map(one, range(2))), [1., 1.])
+            self.assertEqual(list(pool.map(one, range(2))), [1.0, 1.0])
 
     def test_configuration_rejects_ambiguous_projects(self):
-        for bad in (dict(command="echo test"), dict(command=["test", ""]), dict(tasks=[]),
-                    dict(reward="__main__:fn"), dict(missing=True), dict(environment="x:fn", tasks=[{}])):
+        for bad in (
+            dict(command="echo test"),
+            dict(command=["test", ""]),
+            dict(tasks=[]),
+            dict(reward="__main__:fn"),
+            dict(missing=True),
+            dict(environment="x:fn", tasks=[{}]),
+        ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 job_args(dict(self.config, agent={**self.options, **bad}))
         with self.assertRaises(ValueError):
@@ -114,7 +135,9 @@ print(json.dumps(dict(task=ctx["task"], sid=ctx["session_id"])))
             AgentLaunchSpec("a", ["x"], timeout_s=float("nan")).validate()
 
     def test_evaluation_and_project_environment_hooks(self):
-        options = dict(self.options, environment=f"{__name__}:simulator", evaluation_tasks=f"{__name__}:held_out")
+        options = dict(
+            self.options, environment=f"{__name__}:simulator", evaluation_tasks=f"{__name__}:held_out"
+        )
         adapter = CommandAgent(SimpleNamespace(episode_timeout=15), options)
         self.assertEqual(adapter.environment(3, 1), (3, 1))
         self.assertEqual(adapter.evaluation_tasks([1]), [{"seed": 1}])

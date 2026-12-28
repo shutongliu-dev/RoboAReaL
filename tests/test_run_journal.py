@@ -30,8 +30,14 @@ class JournalTests(unittest.TestCase):
         store_json(binding_path(self.journal.registry, entry["alias"]), entry, immutable=True)
         directory = self.journal.checkpoint(revision)
         (directory / "adapter").mkdir(parents=True)
-        store_json(directory / "native-update.json", {"group": group, "parameter_sha256_after": entry["weight_sha256"],
-                                                       "publication": {"previous": previous, "active": entry}})
+        store_json(
+            directory / "native-update.json",
+            {
+                "group": group,
+                "parameter_sha256_after": entry["weight_sha256"],
+                "publication": {"previous": previous, "active": entry},
+            },
+        )
         return entry
 
     def commit(self, entry):
@@ -56,23 +62,28 @@ class JournalTests(unittest.TestCase):
             identities[files] = identities[Path(version["adapter"])] = version["weight_sha256"]
             for name in ("lr_scheduler.pt", "optim_world_size_1_rank_0.pt", "rng-rank-0.pt"):
                 (files / name).write_bytes(b"weights")
-            store_json(directory / "native-update.json",
-                       dict(group=rev, parameter_sha256_after=version["weight_sha256"],
-                            publication=dict(previous=previous, active=version),
-                            rng_sha256=hashlib.sha256(b"weights").hexdigest(),
-                            exported_optimizer_sha256=optimizer_fingerprints(files)))
+            store_json(
+                directory / "native-update.json",
+                dict(
+                    group=rev,
+                    parameter_sha256_after=version["weight_sha256"],
+                    publication=dict(previous=previous, active=version),
+                    rng_sha256=hashlib.sha256(b"weights").hexdigest(),
+                    exported_optimizer_sha256=optimizer_fingerprints(files),
+                ),
+            )
             self.commit(version)
 
         with patch("roboareal.backends.publication.adapter_digest", side_effect=identities.__getitem__):
             self.assertEqual(self.journal.verify(all_versions=True)["verified"], [6, 7])
-            (dirs[0]/"lr_scheduler.pt").write_bytes(b"changed")
+            (dirs[0] / "lr_scheduler.pt").write_bytes(b"changed")
             self.assertEqual(self.journal.verify()["verified"], [7])
             with self.assertRaisesRegex(ValueError, "scheduler"):
                 self.journal.verify(all_versions=True)
-            (dirs[1]/"rng-rank-0.pt").write_bytes(b"changed")
+            (dirs[1] / "rng-rank-0.pt").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "RNG state mismatch"):
                 self.journal.verify()
-        with patch("roboareal.backends.publication.adapter_digest", return_value="f"*64):
+        with patch("roboareal.backends.publication.adapter_digest", return_value="f" * 64):
             with self.assertRaisesRegex(ValueError, "Weight mismatch"):
                 self.journal.verify()
 
@@ -109,8 +120,10 @@ class JournalTests(unittest.TestCase):
         v7 = self.stage(7, v6, 1)
         v8 = self.stage(8, v7, 2)
         self.commit(v8)
-        self.assertEqual(set(prune_candidates(self.journal, 1)),
-                         {self.journal.checkpoint(6) / "adapter", Path(v6["adapter"])})
+        self.assertEqual(
+            set(prune_candidates(self.journal, 1)),
+            {self.journal.checkpoint(6) / "adapter", Path(v6["adapter"])},
+        )
         self.assertFalse(prune_candidates(self.journal, 3))
 
     def test_recovery_skips_rejected_and_discarded_groups(self):
@@ -157,8 +170,14 @@ class JournalTests(unittest.TestCase):
             restore_rng(self.root, digest)
 
     def test_ssh_command_uses_worker_host_paths(self):
-        command = worker_command("/env/bin/python", "/srv/RoboAReaL Work", "recipes.maniskill.worker",
-                                 gpu=3, host="worker", arguments=("--seed", 17))
+        command = worker_command(
+            "/env/bin/python",
+            "/srv/RoboAReaL Work",
+            "recipes.maniskill.worker",
+            gpu=3,
+            host="worker",
+            arguments=("--seed", 17),
+        )
         self.assertEqual(command[-2], "worker")
         self.assertIn("'PYTHONPATH=/srv/RoboAReaL Work'", command[-1])
 
@@ -171,17 +190,25 @@ class JournalTests(unittest.TestCase):
         from roboareal.blackbox import AgentLaunchSpec, run_external_agent
 
         ready = self.root / "agent-pid"
-        script = ("import os,sys,time;from pathlib import Path;"
-                  "Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(25)")
+        script = (
+            "import os,sys,time;from pathlib import Path;"
+            "Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(25)"
+        )
         spec = AgentLaunchSpec("waiting", [sys.executable, "-c", script, str(ready)], timeout_s=30)
         stop = Event()
-        options = dict(gateway_url="http://127.0.0.1", model_url="http://127.0.0.1/v1",
-                       model_name="test", session_id="test", output_dir=self.root / "agent", cancel=stop)
+        options = dict(
+            gateway_url="http://127.0.0.1",
+            model_url="http://127.0.0.1/v1",
+            model_name="test",
+            session_id="test",
+            output_dir=self.root / "agent",
+            cancel=stop,
+        )
         with ThreadPoolExecutor(max_workers=1) as executor:
             result = executor.submit(run_external_agent, spec, **options)
             deadline = time.monotonic() + 8
             while not ready.exists() and time.monotonic() < deadline and not result.done():
-                time.sleep(.02)
+                time.sleep(0.02)
             stop.set()
             with self.assertRaises(InterruptedError):
                 result.result(timeout=12)
@@ -193,6 +220,7 @@ class JournalTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux child subreaper")
     def test_orphaned_engine_stops_even_if_server_exits_first(self):
         from roboareal.backends.child_guard import guarded_command
+
         pidfile = self.root / "worker"
         engine = """
 import os, sys, time
@@ -208,14 +236,18 @@ while not Path(sys.argv[2]).is_file():
     time.sleep(.01)
 sys.exit(7)
 """
-        result = subprocess.run(guarded_command([sys.executable, "-c", server, engine, str(pidfile)]),
-                                start_new_session=True, timeout=15)
+        result = subprocess.run(
+            guarded_command([sys.executable, "-c", server, engine, str(pidfile)]),
+            start_new_session=True,
+            timeout=15,
+        )
         self.assertEqual(result.returncode, 7)
         self.assertFalse((Path("/proc") / pidfile.read_text()).exists())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux parent-death signaling")
     def test_guard_itself_can_be_killed_without_leaking_its_direct_child(self):
         from roboareal.backends.child_guard import guarded_command
+
         ready, stopped = self.root / "ready", self.root / "stopped"
         worker = """
 from pathlib import Path
@@ -227,19 +259,20 @@ signal.signal(signal.SIGTERM, terminate)
 Path(sys.argv[1]).touch()
 time.sleep(12)
 """
-        guard = subprocess.Popen(guarded_command([sys.executable, "-c", worker, str(ready), str(stopped)]),
-                                 start_new_session=True)
+        guard = subprocess.Popen(
+            guarded_command([sys.executable, "-c", worker, str(ready), str(stopped)]), start_new_session=True
+        )
         try:
             end = time.monotonic() + 5
             while not ready.exists() and time.monotonic() < end:
-                time.sleep(.02)
+                time.sleep(0.02)
             self.assertTrue(ready.exists())
         finally:
             guard.kill()
             guard.wait(timeout=3)
         end = time.monotonic() + 5
         while not stopped.exists() and time.monotonic() < end:
-            time.sleep(.02)
+            time.sleep(0.02)
         self.assertTrue(stopped.exists())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux parent-death signaling")
@@ -260,8 +293,7 @@ import subprocess, sys
 from roboareal.backends.child_guard import guarded_command
 subprocess.Popen(guarded_command([sys.executable, '-c', *sys.argv[1:]]), start_new_session=True).wait()
 """
-        process = subprocess.Popen([sys.executable, "-c", launcher, worker,
-                                    str(ready), str(stopped)])
+        process = subprocess.Popen([sys.executable, "-c", launcher, worker, str(ready), str(stopped)])
         try:
             deadline = time.monotonic() + 4
             while not ready.exists() and time.monotonic() < deadline:

@@ -25,8 +25,9 @@ class FrozenInputTests(unittest.TestCase):
 
             def enable_input_require_grads(self):
                 # Re-registration overwrites the handles in affected versions.
-                self._require_grads_hooks = [self.embedding.register_forward_hook(
-                    lambda mod, args, out: out.requires_grad_(True))]
+                self._require_grads_hooks = [
+                    self.embedding.register_forward_hook(lambda mod, args, out: out.requires_grad_(True))
+                ]
 
             def disable_input_require_grads(self):
                 for handle in self._require_grads_hooks:
@@ -67,6 +68,7 @@ class FrozenInputTests(unittest.TestCase):
 
     def test_adapter_gradient_parity(self):
         import torch
+
         model = self.model
 
         def evaluate():

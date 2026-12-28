@@ -13,19 +13,27 @@ class DeltaStateTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.source = StateStore(self.root/"source", dedup="pages")
-        self.target = StateStore(self.root/"target", dedup="pages")
+        self.source = StateStore(self.root / "source", dedup="pages")
+        self.target = StateStore(self.root / "target", dedup="pages")
         data = random.Random(5).randbytes(9000).hex()
-        self.state = dict(contract="sim", node="root", context=["start"],
-                          physical={"vector": [1,2,3], "rng": data},
-                          observations=[{"rgb": data}], controller={"pos": 3},
-                          tools={"n": 1}, rng={"seed": 9}, policy_revision=4)
+        self.state = dict(
+            contract="sim",
+            node="root",
+            context=["start"],
+            physical={"vector": [1, 2, 3], "rng": data},
+            observations=[{"rgb": data}],
+            controller={"pos": 3},
+            tools={"n": 1},
+            rng={"seed": 9},
+            policy_revision=4,
+        )
         self.first = self.source.save(**self.state)
-        self.child = self.source.save(**dict(self.state, node="child", parent=self.first,
-                                             controller={"pos": 4}))
+        self.child = self.source.save(
+            **dict(self.state, node="child", parent=self.first, controller={"pos": 4})
+        )
 
     def test_digests_match_existing_schema_and_forks_are_independent(self):
-        plain = StateStore(self.root/"plain")
+        plain = StateStore(self.root / "plain")
         self.assertEqual(plain.save(**self.state), self.first)
         root = self.source.load(self.first)
         self.assertEqual(digest(root), self.first)
@@ -42,7 +50,7 @@ class DeltaStateTests(unittest.TestCase):
         pages = self.target.page_ids([self.first])
         delta = self.source.export(self.child, known=[self.first], known_pages=pages)
         self.assertLess(len(delta) * 10, len(initial))
-        empty = StateStore(self.root/"empty")
+        empty = StateStore(self.root / "empty")
         with self.assertRaisesRegex(ValueError, "Missing advertised"):
             empty.ingest(self.child, delta)
         self.assertFalse(empty.path(self.child).exists())
@@ -54,7 +62,7 @@ class DeltaStateTests(unittest.TestCase):
 
     def test_corruption_is_detected_without_writing_the_lineage(self):
         wire = self.source.export(self.child, known_pages=())
-        for invalid in (wire[:-1], wire+b"*", wire[:-1]+bytes([wire[-1] ^ 1])):
+        for invalid in (wire[:-1], wire + b"*", wire[:-1] + bytes([wire[-1] ^ 1])):
             with self.assertRaises(ValueError):
                 self.target.ingest(self.child, invalid)
             self.assertFalse(self.target.path(self.child).exists())
@@ -74,19 +82,19 @@ class DeltaStateTests(unittest.TestCase):
     def test_page_split_reuses_old_segments_and_checks_uncompressed_size(self):
         x = os.urandom(70000).hex()
         one = self.source.save(**dict(self.state, observations=[x]))
-        two = self.source.save(**dict(self.state, observations=[x[:-4]+"!!!!"]))
+        two = self.source.save(**dict(self.state, observations=[x[:-4] + "!!!!"]))
         a = self.source.page_ids([one])
         b = self.source.page_ids([two])
-        self.assertEqual(len(a-b), 1)
+        self.assertEqual(len(a - b), 1)
         self.assertGreaterEqual(len(a & b), 3)
-        small = StateStore(self.root/"small", transfer_bytes=150)
+        small = StateStore(self.root / "small", transfer_bytes=150)
         for wire in [self.source.export(one, known_pages=()), self.source.export(one)]:
             with self.assertRaises(ValueError):
                 small.ingest(one, wire)
 
     def test_invalid_mode(self):
         with self.assertRaises(ValueError):
-            StateStore(self.root/"invalid", dedup="unknown")
+            StateStore(self.root / "invalid", dedup="unknown")
 
     def test_wrapped_environment_keeps_the_same_rng_page_after_motion(self):
         initial = dict(self.state, physical={"physical": self.state["physical"], "fixture": "a"})
@@ -98,10 +106,10 @@ class DeltaStateTests(unittest.TestCase):
         self.assertEqual(self.target.load(after)["physical"], updated["physical"])
 
     def test_wire_checks_aggregate_expansion_including_repeated_pages(self):
-        repeated = ["a"*31000]*100
+        repeated = ["a" * 31000] * 100
         key = self.source.save(**dict(self.state, observations=repeated))
         wire = self.source.export(key, known_pages=())
-        small = StateStore(self.root/"tiny", transfer_bytes=100000)
+        small = StateStore(self.root / "tiny", transfer_bytes=100000)
         self.assertLess(len(wire), small.transfer_bytes)
         with self.assertRaisesRegex(ValueError, "exceeds limit"):
             small.ingest(key, wire)

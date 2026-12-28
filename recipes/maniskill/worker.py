@@ -10,9 +10,13 @@ import sys
 
 
 ACTIONS = {
-    "forward": (1, 0, 0, -1), "backward": (-1, 0, 0, -1),
-    "left": (0, 1, 0, -1), "right": (0, -1, 0, -1),
-    "up": (0, 0, 1, -1), "down": (0, 0, -1, -1), "hold": (0, 0, 0, -1),
+    "forward": (1, 0, 0, -1),
+    "backward": (-1, 0, 0, -1),
+    "left": (0, 1, 0, -1),
+    "right": (0, -1, 0, -1),
+    "up": (0, 0, 1, -1),
+    "down": (0, 0, -1, -1),
+    "hold": (0, 0, 0, -1),
 }
 
 
@@ -28,8 +32,13 @@ def main():
     import numpy as np
     from PIL import Image
 
-    env = gym.make("PushCube-v1", obs_mode="rgb", control_mode="pd_ee_delta_pos", sim_backend="cpu",
-                   sensor_configs={"width": 256, "height": 256})
+    env = gym.make(
+        "PushCube-v1",
+        obs_mode="rgb",
+        control_mode="pd_ee_delta_pos",
+        sim_backend="cpu",
+        sensor_configs={"width": 256, "height": 256},
+    )
 
     def observation(obs):
         image = obs["sensor_data"]["base_camera"]["rgb"][0].cpu().numpy()
@@ -43,7 +52,9 @@ def main():
         for line in sys.stdin:
             request = json.loads(line)
             if request["action"] == "observe":
-                wire.write(json.dumps({**observation(obs), "success": success, "terminated": terminal}) + "\n")
+                wire.write(
+                    json.dumps({**observation(obs), "success": success, "terminated": terminal}) + "\n"
+                )
                 continue
             action = ACTIONS[request["action"]]
             if terminal:
@@ -55,8 +66,10 @@ def main():
                 reward += float(score.item())
                 if terminal:
                     break
-            wire.write(json.dumps({**observation(obs), "reward": reward, "terminated": terminal,
-                                   "success": success}) + "\n")
+            wire.write(
+                json.dumps({**observation(obs), "reward": reward, "terminated": terminal, "success": success})
+                + "\n"
+            )
     finally:
         env.close()
         wire.close()

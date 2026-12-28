@@ -25,8 +25,14 @@ class TrainingStudyTests(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve() / "study"
-        with patch.dict(os.environ, MODEL=tmp.name, TRAIN_GPU="0", POLICY_GPU="1",
-                        LIBERO_DATA=tmp.name, LIBERO_PYTHON="python"):
+        with patch.dict(
+            os.environ,
+            MODEL=tmp.name,
+            TRAIN_GPU="0",
+            POLICY_GPU="1",
+            LIBERO_DATA=tmp.name,
+            LIBERO_PYTHON="python",
+        ):
             self.plan = make_plan(self.root, 812, 731, 42)
         self.assertFalse(self.root.exists())
 
@@ -61,19 +67,26 @@ class TrainingStudyTests(unittest.TestCase):
         self.assertEqual(Path(first[1]).name, "fused")
         self.assertEqual(Path(second[1]).name, "reference")
         self.assertEqual(first[4:], second[4:])
-        self.assertEqual(first[first.index("--sampling-seed")+1], "731")
-        self.assertEqual(first[first.index("--seeds")+1:first.index("--sampling-seed")],
-                         list(map(str, range(16, 50))))
+        self.assertEqual(first[first.index("--sampling-seed") + 1], "731")
+        self.assertEqual(
+            first[first.index("--seeds") + 1 : first.index("--sampling-seed")], list(map(str, range(16, 50)))
+        )
 
     def _run(self, arm, interval, hits):
         root = self.root / arm
         root.mkdir(parents=True)
         job = self.plan["jobs"][arm]
         _, args = job_plan(job)
-        config = dict(job["training"], model=args.model, output=str(root), environment=args.environment,
-                      backend_options=args.backend_options, train_config=args.train_config)
+        config = dict(
+            job["training"],
+            model=args.model,
+            output=str(root),
+            environment=args.environment,
+            backend_options=args.backend_options,
+            train_config=args.train_config,
+        )
         journal = RunJournal(root)
-        previous = make_binding("v0", 0, "0"*64, root)
+        previous = make_binding("v0", 0, "0" * 64, root)
         journal.initialize(previous, config)
         digests = [previous["weight_sha256"]]
         for step in range(1, 37):
@@ -83,34 +96,74 @@ class TrainingStudyTests(unittest.TestCase):
             write(binding_path(journal.registry, active["alias"]), active)
             now = (step * interval + 10) * 10**9
             folder = journal.groups / f"{step:04}"
-            admission = dict(group=step, policy=previous, admitted_ns=now - interval*10**9)
+            admission = dict(group=step, policy=previous, admitted_ns=now - interval * 10**9)
             write(folder / "admission.json", admission)
-            write(folder / "rollouts.json", dict(admission, completed_ns=now-500,
-                  episodes=[dict(turns=[f"private-{step}-{i}"]) for i in range(3)]))
-            write(journal.checkpoint(step) / "native-update.json", dict(
-                group=step, lag=0, logp_mae=0, source_revision=step-1, behavior_revision=step-1,
-                parameter_sha256_after=digest, behavior_sha256=previous["weight_sha256"],
-                masks=dict(turns=3, response_tokens=12, trained_tokens=10),
-                training_started_ns=now-400, optimizer_finished_ns=now-200,
-                publication=dict(previous=previous, active=active, publish_started_ns=now-100,
-                                 routing_committed_ns=now)))
+            write(
+                folder / "rollouts.json",
+                dict(
+                    admission,
+                    completed_ns=now - 500,
+                    episodes=[dict(turns=[f"private-{step}-{i}"]) for i in range(3)],
+                ),
+            )
+            write(
+                journal.checkpoint(step) / "native-update.json",
+                dict(
+                    group=step,
+                    lag=0,
+                    logp_mae=0,
+                    source_revision=step - 1,
+                    behavior_revision=step - 1,
+                    parameter_sha256_after=digest,
+                    behavior_sha256=previous["weight_sha256"],
+                    masks=dict(turns=3, response_tokens=12, trained_tokens=10),
+                    training_started_ns=now - 400,
+                    optimizer_finished_ns=now - 200,
+                    publication=dict(
+                        previous=previous,
+                        active=active,
+                        publish_started_ns=now - 100,
+                        routing_committed_ns=now,
+                    ),
+                ),
+            )
             previous = active
         write(journal.registry / "active.json", dict(alias=previous["alias"]))
         write(root / "result.json", dict(status="completed", final=previous))
         panel = self.root / f"{arm}-panel"
         tasks = BowlTransfer(None, args.backend_options["adapter_options"]).evaluation_tasks(SEEDS)
         sampling = self.plan["sampling"]
-        write(panel / "evaluation-plan.json", dict(source=str(root), steps=STEPS, tasks=tasks,
-              agent_workspace=str(self.root / "cases"), sampling=sampling, digests=[digests[s] for s in STEPS]))
+        write(
+            panel / "evaluation-plan.json",
+            dict(
+                source=str(root),
+                steps=STEPS,
+                tasks=tasks,
+                agent_workspace=str(self.root / "cases"),
+                sampling=sampling,
+                digests=[digests[s] for s in STEPS],
+            ),
+        )
         entries = []
         for step, count in zip(STEPS, hits, strict=True):
             rows = []
             for i, task in enumerate(tasks):
                 key = case_key(sampling, task)
-                row = dict(agent=task["agent"], task=task, digest=digests[step], episode=f"{arm}-{step}-{i}",
-                           success=i < count, reward=float(i < count), calls=1, tools=[], images=2,
-                           truncated=False, sampling=dict(case_key=key, draws=[
-                               dict(seed=draw_seed(key, 0), prompt="a"*64, reply="b"*64)]))
+                row = dict(
+                    agent=task["agent"],
+                    task=task,
+                    digest=digests[step],
+                    episode=f"{arm}-{step}-{i}",
+                    success=i < count,
+                    reward=float(i < count),
+                    calls=1,
+                    tools=[],
+                    images=2,
+                    truncated=False,
+                    sampling=dict(
+                        case_key=key, draws=[dict(seed=draw_seed(key, 0), prompt="a" * 64, reply="b" * 64)]
+                    ),
+                )
                 write(panel / f"step-{step}/case-{i:05}.json", row)
                 rows.append(row)
             entries.append(dict(step=step, digest=digests[step], **summarize(rows)))
@@ -120,15 +173,15 @@ class TrainingStudyTests(unittest.TestCase):
         self._run("reference", 2, [32, 39, 46, 40])
         self._run("fused", 1, [41, 42, 40, 43])
         late = self.root / "fused/groups/0037"
-        write(late / "admission.json", dict(group=37, admitted_ns=45*10**9))
-        write(late / "discard.json", dict(checked_ns=50*10**9, reason="stale"))
+        write(late / "admission.json", dict(group=37, admitted_ns=45 * 10**9))
+        write(late / "discard.json", dict(checked_ns=50 * 10**9, reason="stale"))
         result = report(self.root, self.plan, draws=0)
         self.assertNotIn(str(self.root), json.dumps(result))
-        self.assertEqual(result["updates_per_hour_ratio"], 72/40)
-        self.assertEqual(result["target_speedup"], 48/12)
+        self.assertEqual(result["updates_per_hour_ratio"], 72 / 40)
+        self.assertEqual(result["target_speedup"], 48 / 12)
         self.assertEqual(result["reference"]["first_target"]["step"], 24)
         fused = result["fused"]
-        self.assertAlmostEqual(fused["allocated_gpu_hours"], 2*40/3600)
+        self.assertAlmostEqual(fused["allocated_gpu_hours"], 2 * 40 / 3600)
         self.assertEqual(fused["trained_tokens"], 360)
         self.assertEqual(fused["trained_tokens_s"], 9)
         self.assertEqual(fused["lag"], {"0": 36})
@@ -143,8 +196,14 @@ class TrainingStudyTests(unittest.TestCase):
         write(self.root / "study.json", self.plan)
         write(self.root / "reference.json", self.plan["jobs"]["reference"])
         self._run("reference", 2, [36, 44, 54, 51])
-        with patch.dict(os.environ, MODEL=str(self.root.parent), TRAIN_GPU="0", POLICY_GPU="1",
-                        LIBERO_DATA=str(self.root.parent), LIBERO_PYTHON="python"):
+        with patch.dict(
+            os.environ,
+            MODEL=str(self.root.parent),
+            TRAIN_GPU="0",
+            POLICY_GPU="1",
+            LIBERO_DATA=str(self.root.parent),
+            LIBERO_PYTHON="python",
+        ):
             with self.assertRaisesRegex(ValueError, "original reference"):
                 make_plan(self.root, 812, 732, 42, add_integrated=True)
             self.plan = make_plan(self.root, 812, 731, 42, add_integrated=True)
@@ -177,11 +236,15 @@ class TrainingStudyTests(unittest.TestCase):
         self.assertNotIn("fused", result)
 
     def test_reject_stale_panel_incomplete_run_and_invalid_clock(self):
-        self._run("reference", 1, [30]*4)
+        self._run("reference", 1, [30] * 4)
         plan = self.root / "reference-panel/evaluation-plan.json"
         original = read_json(plan)
-        for mutation in (dict(source="other"), dict(digests=original["digests"][::-1]),
-                         dict(tasks=original["tasks"][:-1]), dict(agent_workspace="other")):
+        for mutation in (
+            dict(source="other"),
+            dict(digests=original["digests"][::-1]),
+            dict(tasks=original["tasks"][:-1]),
+            dict(agent_workspace="other"),
+        ):
             write(plan, dict(original, **mutation))
             with self.assertRaisesRegex(ValueError, "Evaluation plan"):
                 report(self.root, self.plan)

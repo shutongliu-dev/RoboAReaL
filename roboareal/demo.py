@@ -39,8 +39,9 @@ def run():
     with TemporaryDirectory() as directory:
         store = StateStore(directory)
         grasp = _execute(_start(), PREFIX)
-        key = store.save(contract="tabletop-v1", node="grasp", physical=grasp,
-                         context=list(PREFIX), tools={}, rng={})
+        key = store.save(
+            contract="tabletop-v1", node="grasp", physical=grasp, context=list(PREFIX), tools={}, rng={}
+        )
         # Use an independent reader to exercise on-disk restoration.
         reader = StateStore(directory)
         rows = []
@@ -57,6 +58,11 @@ def run():
     for row, advantage in zip(rows, advantages, strict=True):
         row["advantage"] = round(advantage, 6)
     suffix = sum(map(len, BRANCHES))
-    return dict(task="scripted pick and place", shared_prefix=list(PREFIX), branches=rows,
-                fresh_actions=len(PREFIX)*len(rows) + suffix, branched_actions=len(PREFIX) + suffix,
-                replay_matches=len(rows))
+    return dict(
+        task="scripted pick and place",
+        shared_prefix=list(PREFIX),
+        branches=rows,
+        fresh_actions=len(PREFIX) * len(rows) + suffix,
+        branched_actions=len(PREFIX) + suffix,
+        replay_matches=len(rows),
+    )

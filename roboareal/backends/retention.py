@@ -34,8 +34,11 @@ def _directories(journal, entry):
     if served != trained and (full or served != mirror):
         raise ValueError("Published checkpoint is outside its generated path")
     for folder in dict.fromkeys((trained, served)):
-        if (folder.resolve(strict=True) != folder or not folder.is_dir()
-                or not folder.is_relative_to(journal.root)):
+        if (
+            folder.resolve(strict=True) != folder
+            or not folder.is_dir()
+            or not folder.is_relative_to(journal.root)
+        ):
             raise ValueError(f"Unexpected checkpoint directory {folder}")
         yield folder
 
@@ -54,7 +57,9 @@ def _paths(journal, row):
             if index.is_symlink() or not index.is_file():
                 raise ValueError("Invalid checkpoint index")
             names = sorted(set(read_json(index)["weight_map"].values()))
-            if not names or any(not re.fullmatch(r"model-[0-9]{5}-of-[0-9]{5}\.safetensors", n) for n in names):
+            if not names or any(
+                not re.fullmatch(r"model-[0-9]{5}-of-[0-9]{5}\.safetensors", n) for n in names
+            ):
                 raise ValueError("Unrecognized model shard")
             for name in names:
                 yield primary / name
@@ -86,8 +91,11 @@ def retirement(journal, row):
         raise ValueError("Invalid checkpoint retirement marker")
     receipt = read_json(marker)
     names = {str(p.relative_to(journal.root)) for p in _paths(journal, row)}
-    if (receipt.get("binding") != entry or receipt.get("format") != 1
-            or set(receipt.get("files", {})) != names):
+    if (
+        receipt.get("binding") != entry
+        or receipt.get("format") != 1
+        or set(receipt.get("files", {})) != names
+    ):
         raise ValueError("Retirement receipt differs from the committed checkpoint")
     return receipt
 
@@ -119,8 +127,12 @@ def _selection(journal, keep, pins):
 
 def prune_candidates(journal, keep, pins=()):
     """Directories for the legacy preview API. Application removes specific files only."""
-    return [path for row in _selection(journal, keep, pins)
-            if not retirement(journal, row) for path in _directories(journal, row["publication"]["active"])]
+    return [
+        path
+        for row in _selection(journal, keep, pins)
+        if not retirement(journal, row)
+        for path in _directories(journal, row["publication"]["active"])
+    ]
 
 
 def _pending(journal, row):
@@ -149,9 +161,12 @@ def maintain(journal, keep, *, pins=(), apply=False):
         selected = list(_selection(journal, keep, pins))
         work = [(row, *_pending(journal, row)) for row in selected]
         work = [(row, receipt, files) for row, receipt, files in work if files]
-        summary = dict(applied=apply, revisions=[r["binding"]["revision"] for _, r, _ in work],
-                       bytes=sum(v[-1] for _, _, files in work for v in files.values()),
-                       weights=[name for _, _, files in work for name in files])
+        summary = dict(
+            applied=apply,
+            revisions=[r["binding"]["revision"] for _, r, _ in work],
+            bytes=sum(v[-1] for _, _, files in work for v in files.values()),
+            weights=[name for _, _, files in work for name in files],
+        )
         if not apply or not work:
             return summary
         # Verify the fallback and every checkpoint before marking the first one retired.

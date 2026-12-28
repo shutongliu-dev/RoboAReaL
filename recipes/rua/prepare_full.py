@@ -4,6 +4,7 @@ Run under torchrun with the same world size that will train the run.  It loads
 only the initial model, computes the sharded identity, and writes run.json plus
 an initial receipt. No model copy is exported.
 """
+
 import argparse
 import json
 import os
@@ -48,15 +49,27 @@ def main():
     spec = TrainingSpec(method="full")
     # Initializing the native FSDP actor without the PEFT wrapper measures the
     # exact model that the trainer will load.
-    train_cfg = actor_config(args.model, config, args.source_run, args.group_size * args.turn_limit,
-                             world_size=world, lr=args.lr, spec=spec)
+    train_cfg = actor_config(
+        args.model,
+        config,
+        args.source_run,
+        args.group_size * args.turn_limit,
+        world_size=world,
+        lr=args.lr,
+        spec=spec,
+    )
     actor = AgentActor(train_cfg)
     actor.train_spec = spec
     actor.create_process_group(parallel_strategy=ModelAllocation.from_str(train_cfg.backend).parallel)
     try:
-        actor.initialize(None, FinetuneSpec(total_train_epochs=1,
-                                            dataset_size=args.group_size * args.turn_limit,
-                                            train_batch_size=args.group_size * args.turn_limit))
+        actor.initialize(
+            None,
+            FinetuneSpec(
+                total_train_epochs=1,
+                dataset_size=args.group_size * args.turn_limit,
+                train_batch_size=args.group_size * args.turn_limit,
+            ),
+        )
         digest = digest_trainable(actor.model)
         dist.barrier()
     finally:
@@ -88,12 +101,20 @@ def main():
             "deployment": {},
             "lr": args.lr,
         }
-        store_json(args.source_run / "initial" / "native-update.json", {
-            "source_revision": -1, "update_steps": 0, "parameter_sha256_after": digest,
-            "parameterization": spec.to_dict(), "digest_scheme": "fsdp-shard-v1", "world_size": world,
-        })
-        store_json(args.source_run / "run.json", {"initial": binding, "configuration": configuration},
-                   immutable=True)
+        store_json(
+            args.source_run / "initial" / "native-update.json",
+            {
+                "source_revision": -1,
+                "update_steps": 0,
+                "parameter_sha256_after": digest,
+                "parameterization": spec.to_dict(),
+                "digest_scheme": "fsdp-shard-v1",
+                "world_size": world,
+            },
+        )
+        store_json(
+            args.source_run / "run.json", {"initial": binding, "configuration": configuration}, immutable=True
+        )
         print("Prepared full-parameter source run:", binding, flush=True)
 
 

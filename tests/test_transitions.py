@@ -14,8 +14,11 @@ from roboareal.transitions import TransitionCache
 
 
 class World:
-    capabilities = CapabilityOffer(2, {"snapshot", "restore", "migrate", "rng", "pending_ops", "controller_state"},
-                                   metadata={"isolated_replay": True, "deterministic_transitions": True})
+    capabilities = CapabilityOffer(
+        2,
+        {"snapshot", "restore", "migrate", "rng", "pending_ops", "controller_state"},
+        metadata={"isolated_replay": True, "deterministic_transitions": True},
+    )
     contract = {"world": 42}
 
     def __init__(self):
@@ -65,8 +68,8 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(self.right.executions, 0)
         self.run_step(self.left, 4)
         self.run_step(self.right, 1)
-        self.assertEqual(self.left.observe()["reward"], .6)
-        self.assertEqual(self.right.observe()["reward"], .3)
+        self.assertEqual(self.left.observe()["reward"], 0.6)
+        self.assertEqual(self.right.observe()["reward"], 0.3)
         self.assertEqual(self.cache.entries.stats()["misses"], 3)
 
     def test_controller_and_contract_and_terminal_and_eviction(self):
@@ -89,11 +92,13 @@ class TransitionTests(unittest.TestCase):
     def test_parallel_attempts_execute_physics_once(self):
         entered, resume = Event(), Event()
         original = self.left.step
+
         def block(action):
             entered.set()
             if not resume.wait(5):
                 raise TimeoutError()
             return original(action)
+
         self.left.step = block
         with ThreadPoolExecutor(2) as pool:
             a = pool.submit(self.run_step, self.left, 5)
@@ -119,8 +124,11 @@ class TransitionTests(unittest.TestCase):
             self.assertEqual(w.executions, 0)
 
     def test_unsafe_projects_rejected_before_any_motion(self):
-        for offer in (None, CapabilityOffer(1), CapabilityOffer(2, World.capabilities.features,
-                                                               metadata={"isolated_replay": True})):
+        for offer in (
+            None,
+            CapabilityOffer(1),
+            CapabilityOffer(2, World.capabilities.features, metadata={"isolated_replay": True}),
+        ):
             w = World()
             w.capabilities = offer
             with self.assertRaises(CapabilityError):
@@ -157,7 +165,7 @@ class TransitionTests(unittest.TestCase):
                     gateway.environments.share_transitions(sid, self.cache)
             gateway.environments.step(sid, {"delta": 3})
             self.assertEqual(world.executions, 0 if i == 1 else 1)
-            step, = [e for e in gateway.trajectory(name)["events"] if e["kind"] == "environment.step"]
+            (step,) = [e for e in gateway.trajectory(name)["events"] if e["kind"] == "environment.step"]
             self.assertEqual(bool(step.get("transition")), i < 2)
             gateway.environments.close(sid)
             self.assertNotIn(sid, gateway.environments.transition_caches)

@@ -5,6 +5,7 @@ through vLLM runtime loading; a full-parameter run streams the complete model
 over NCCL/XCCL and swaps it in place. Durable checkpoints are separate from both
 paths.
 """
+
 from __future__ import annotations
 
 import time
@@ -17,6 +18,7 @@ def full_weight_update_meta(chunked_mem_mb=1024):
     """AReaL native metadata for in-memory full-weight publication."""
     from areal.api.alloc_mode import ModelAllocation
     from areal.api.io_struct import WeightUpdateMeta
+
     return WeightUpdateMeta.from_fsdp_xccl(
         gen_allocation=ModelAllocation.from_str("vllm:d1"),
         weight_chunked_mem_mb=chunked_mem_mb,
@@ -33,8 +35,18 @@ def validate_full_publication(registry, revision, actor_version):
     return old
 
 
-def commit_full_publication(registry, revision, digest, *, old=None, timing=None,
-                            router=None, ports=(), checkpoint=None, prepare_commit=None):
+def commit_full_publication(
+    registry,
+    revision,
+    digest,
+    *,
+    old=None,
+    timing=None,
+    router=None,
+    ports=(),
+    checkpoint=None,
+    prepare_commit=None,
+):
     """Commit a full-weight revision after all ranks finished the XCCL broadcast.
 
     The streaming path does not copy checkpoint files for publication. A durable
@@ -42,6 +54,7 @@ def commit_full_publication(registry, revision, digest, *, old=None, timing=None
     before advancing the only commit pointer.
     """
     import fcntl
+
     registry = Path(registry).resolve(strict=True)
     alias = f"roboareal-v{revision}"
     old = old or active_binding(registry)
@@ -56,10 +69,14 @@ def commit_full_publication(registry, revision, digest, *, old=None, timing=None
         if digest == old["weight_sha256"]:
             raise ValueError("Full-weight update did not change the parameter digest")
         store_json(binding_path(registry, alias), entry, immutable=True)
-        report = {"previous": old, "active": entry, "native_actor_revision": revision,
-                  "native_rollout_revision": revision,
-                  "weight_sync": {"backend": "xccl", "mode": "full-inplace"},
-                  **(timing or {})}
+        report = {
+            "previous": old,
+            "active": entry,
+            "native_actor_revision": revision,
+            "native_rollout_revision": revision,
+            "weight_sync": {"backend": "xccl", "mode": "full-inplace"},
+            **(timing or {}),
+        }
         if router is not None:
             for port in ports:
                 router.admit(port, alias, digest)

@@ -26,7 +26,7 @@ def timed(fn, *params):
 def play(env, commands, chunk):
     observations = []
     for i in range(0, len(commands), chunk):
-        obs = env.step(commands[i:i + chunk])
+        obs = env.step(commands[i : i + chunk])
         observations.append(obs)
         if obs["terminated"]:
             break
@@ -38,9 +38,14 @@ def play(env, commands, chunk):
 def continuation(env, suffix, chunk):
     frames = play(env, suffix, chunk)
     end = env.snapshot()
-    return dict(observations=digest(frames), end=digest(end), success=frames[-1]["success"],
-                terminal=frames[-1]["terminated"], steps=frames[-1]["step"],
-                contacts=end["physical"]["gripper_contacts"])
+    return dict(
+        observations=digest(frames),
+        end=digest(end),
+        success=frames[-1]["success"],
+        terminal=frames[-1]["terminated"],
+        steps=frames[-1]["step"],
+        contacts=end["physical"]["gripper_contacts"],
+    )
 
 
 def trial(source, target, task, demo, args):
@@ -57,9 +62,19 @@ def trial(source, target, task, demo, args):
     expected = continuation(source, suffix, args.chunk)
     observations = digest(obs)
     key = digest(state)
-    record = dict(task=task, demo=demo, prefix=len(prefix), suffix=len(suffix), state=key, expected=expected,
-                  wire_bytes=len(frame(state)), prefix_ms=prefix_ms, snapshot_ms=save_ms,
-                  grip_steps=state["physical"]["gripper_contacts"], paths={})
+    record = dict(
+        task=task,
+        demo=demo,
+        prefix=len(prefix),
+        suffix=len(suffix),
+        state=key,
+        expected=expected,
+        wire_bytes=len(frame(state)),
+        prefix_ms=prefix_ms,
+        snapshot_ms=save_ms,
+        grip_steps=state["physical"]["gripper_contacts"],
+        paths={},
+    )
 
     def check(env, path, ablate=None):
         candidate = copy.deepcopy(state) if ablate else state
@@ -75,19 +90,25 @@ def trial(source, target, task, demo, args):
         current, elapsed = timed(prepare)
         restored = env.snapshot()
         actual, tail_ms = timed(continuation, env, suffix, args.chunk)
-        record["paths"][path] = dict(prepare_ms=elapsed, suffix_ms=tail_ms,
-                                     observation=observations == digest(current), start=key == digest(restored),
-                                     end=expected["end"] == actual["end"],
-                                     frames=expected["observations"] == actual["observations"],
-                                     success=actual["success"], actual_steps=actual["steps"])
+        record["paths"][path] = dict(
+            prepare_ms=elapsed,
+            suffix_ms=tail_ms,
+            observation=observations == digest(current),
+            start=key == digest(restored),
+            end=expected["end"] == actual["end"],
+            frames=expected["observations"] == actual["observations"],
+            success=actual["success"],
+            actual_steps=actual["steps"],
+        )
 
     # Change the receiving state first to expose un-restored mutable fields.
     target.reset(1000 + demo)
-    for name in (("resident", "migration", "replay") if demo % 2 == 0 else ("replay", "migration", "resident")):
+    for name in ("resident", "migration", "replay") if demo % 2 == 0 else ("replay", "migration", "resident"):
         check(source if name == "resident" else target, name)
     if args.controls:
+
         def reset_hand(s):
-            s["gripper"] = [0.] * len(s["gripper"])
+            s["gripper"] = [0.0] * len(s["gripper"])
 
         check(target, "no_gripper_memory", reset_hand)
     return record
@@ -96,17 +117,25 @@ def trial(source, target, task, demo, args):
 def aggregate(records):
     def tally(name):
         values = [row["paths"][name] for row in records]
-        return dict(exact=sum(all(v[k] for k in ("start", "observation", "end", "frames")) for v in values),
-                    final_state=sum(v["end"] for v in values), frames=sum(v["frames"] for v in values),
-                    succeeded=sum(v["success"] for v in values),
-                    prepare_ms=percentiles(v["prepare_ms"] for v in values),
-                    with_snapshot_ms=percentiles(v["prepare_ms"] + (0 if name == "replay" else row["snapshot_ms"])
-                                                for row, v in zip(records, values, strict=True)))
+        return dict(
+            exact=sum(all(v[k] for k in ("start", "observation", "end", "frames")) for v in values),
+            final_state=sum(v["end"] for v in values),
+            frames=sum(v["frames"] for v in values),
+            succeeded=sum(v["success"] for v in values),
+            prepare_ms=percentiles(v["prepare_ms"] for v in values),
+            with_snapshot_ms=percentiles(
+                v["prepare_ms"] + (0 if name == "replay" else row["snapshot_ms"])
+                for row, v in zip(records, values, strict=True)
+            ),
+        )
 
-    return dict(cases=len(records), with_contact=sum(row["grip_steps"] > 0 for row in records),
-                source_success=sum(row["expected"]["success"] for row in records),
-                snapshot_ms=percentiles(row["snapshot_ms"] for row in records),
-                paths={name: tally(name) for name in records[0]["paths"]})
+    return dict(
+        cases=len(records),
+        with_contact=sum(row["grip_steps"] > 0 for row in records),
+        source_success=sum(row["expected"]["success"] for row in records),
+        snapshot_ms=percentiles(row["snapshot_ms"] for row in records),
+        paths={name: tally(name) for name in records[0]["paths"]},
+    )
 
 
 def main():
@@ -128,7 +157,9 @@ def main():
             workers = []
             for i, gpu in enumerate(args.gpus):
                 start = time.perf_counter_ns()
-                env = LiberoAdapter(python=args.python, task=task, gpu=gpu, log_path=args.output / f"env-{i}.log")
+                env = LiberoAdapter(
+                    python=args.python, task=task, gpu=gpu, log_path=args.output / f"env-{i}.log"
+                )
                 scope.callback(env.close)
                 env.reset(400 + i)
                 cold.append((time.perf_counter_ns() - start) / 1e6)
@@ -137,10 +168,19 @@ def main():
                 item = trial(*workers, task, i, args)
                 records.append(item)
                 summary = aggregate(records)
-                store_json(args.output / "data.json",
-                           dict(chunk=args.chunk, cold_ms=cold, summary=summary, cases=records))
-                print(len(records), task, i, item["grip_steps"], item["expected"]["success"],
-                      summary["paths"]["migration"]["exact"], flush=True)
+                store_json(
+                    args.output / "data.json",
+                    dict(chunk=args.chunk, cold_ms=cold, summary=summary, cases=records),
+                )
+                print(
+                    len(records),
+                    task,
+                    i,
+                    item["grip_steps"],
+                    item["expected"]["success"],
+                    summary["paths"]["migration"]["exact"],
+                    flush=True,
+                )
     if any(summary["paths"][k]["exact"] != len(records) for k in ("resident", "migration")):
         raise SystemExit("Continuation diverged. See the per-case checks in data.json")
 

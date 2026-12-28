@@ -20,19 +20,31 @@ class RolloutActivityTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.trial = NS(accounting=True, problems={}, launches=[dict(deployment=dict(nodes=1))],
-                        updates=[NS(revision=i, batch_started_ns=a*SECOND, batch_ready_ns=b*SECOND)
-                                 for i, (a, b) in enumerate([(10, 15), (20, 24)], 1)])
+        self.trial = NS(
+            accounting=True,
+            problems={},
+            launches=[dict(deployment=dict(nodes=1))],
+            updates=[
+                NS(revision=i, batch_started_ns=a * SECOND, batch_ready_ns=b * SECOND)
+                for i, (a, b) in enumerate([(10, 15), (20, 24)], 1)
+            ],
+        )
 
     def trace(self, idx, events, *, finish=True, swapped=False):
         owner = f"{idx:032x}"
         folder = self.root / ("f" * 32) / owner / "gateway"
         folder.mkdir(parents=True)
-        rows = [dict(kind="environment.open", session_id="env"),
-                dict(kind="session.bind", session_id="foreign" if swapped else owner, environment_session="env")]
+        rows = [
+            dict(kind="environment.open", session_id="env"),
+            dict(kind="session.bind", session_id="foreign" if swapped else owner, environment_session="env"),
+        ]
         for name, a, b in events:
-            event = dict(kind=name, session_id=owner if name == "tool.call" else "env",
-                         started_ns=a * SECOND, ended_ns=b * SECOND)
+            event = dict(
+                kind=name,
+                session_id=owner if name == "tool.call" else "env",
+                started_ns=a * SECOND,
+                ended_ns=b * SECOND,
+            )
             if name == "environment.prefix":
                 event.update(source="hit", actions=1, time_ns=b * SECOND, ms=(b - a) * 1000)
             elif name == "tool.call":
@@ -47,8 +59,7 @@ class RolloutActivityTests(unittest.TestCase):
 
     def test_overlap_prefetch_cache_and_failed_episodes(self):
         # The controller only waits during [10, 15] and [20, 24].
-        self.trace(1, [("environment.prefix", 8, 12), ("environment.step", 13, 21),
-                       ("tool.call", 12, 21)])
+        self.trace(1, [("environment.prefix", 8, 12), ("environment.step", 13, 21), ("tool.call", 12, 21)])
         self.trace(2, [("environment.step", 11, 14), ("environment.step", 22, 25)])
         self.trace(3, [("environment.step", 16, 18)])
         result = rollout_activity(self.root, self.trial)
@@ -93,8 +104,14 @@ class RolloutActivityTests(unittest.TestCase):
             identity = f"{i:032x}"
             folder = self.root / ("f" * 32) / identity
             folder.mkdir(exist_ok=True, parents=True)
-            receipt = dict(started_ns=9 * SECOND, ended_ns=22 * SECOND, timed_out=True,
-                           exit_code=143, session_id=identity, argv=["private argument"])
+            receipt = dict(
+                started_ns=9 * SECOND,
+                ended_ns=22 * SECOND,
+                timed_out=True,
+                exit_code=143,
+                session_id=identity,
+                argv=["private argument"],
+            )
             receipt.update(extra)
             (folder / "process.json").write_text(json.dumps(receipt))
             return folder
@@ -112,10 +129,20 @@ class RolloutActivityTests(unittest.TestCase):
         process(7).joinpath("episode.json").write_text("{}")
         self.trace(8, [("tool.call", 11, 12)])
         result = rollout_activity(self.root, self.trial)
-        self.assertEqual(result["unscored"], dict(
-            no_process_receipt=1, invalid_process_receipt=3, timed_out=2, other_finished=1,
-            timeouts_with_trace=1, timeout_tool_calls=2, timeout_environment_steps=1,
-            timeout_process_s=26, timeout_in_wait_s=7))
+        self.assertEqual(
+            result["unscored"],
+            dict(
+                no_process_receipt=1,
+                invalid_process_receipt=3,
+                timed_out=2,
+                other_finished=1,
+                timeouts_with_trace=1,
+                timeout_tool_calls=2,
+                timeout_environment_steps=1,
+                timeout_process_s=26,
+                timeout_in_wait_s=7,
+            ),
+        )
         self.assertNotIn("private", json.dumps(result))
 
     def test_against_discrete_occupancy(self):
@@ -124,5 +151,6 @@ class RolloutActivityTests(unittest.TestCase):
         for _ in range(100):
             periods = [sorted((rng.randrange(30), rng.randrange(30))) for _ in range(rng.randrange(12))]
             occupied = {i for a, b in periods for i in range(a, b)}
-            self.assertEqual(_durations(waits, periods),
-                             [len(occupied.intersection(range(a, b))) for a, b in waits])
+            self.assertEqual(
+                _durations(waits, periods), [len(occupied.intersection(range(a, b))) for a, b in waits]
+            )

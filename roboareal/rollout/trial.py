@@ -27,7 +27,8 @@ _DEPLOYMENT = re.compile(
     r"|(.*\.)?(experiment_name|trial_name|fileroot|scheduling_spec|scheduling_strategy|tokenizer_path)(\..*)?"
     r"|(actor|rollout)\.backend|actor\.path|sglang\.model_path|train_dataset\.(path|num_workers)"
     r"|rollout\.(max_concurrent_rollouts|queue_size|setup_timeout|request_timeout|request_retries)"
-    r"|sglang\.(mem_fraction_static|max_running_requests|disable_cuda_graph|cuda_graph_bs|max_loaded_loras)(\..*)?")
+    r"|sglang\.(mem_fraction_static|max_running_requests|disable_cuda_graph|cuda_graph_bs|max_loaded_loras)(\..*)?"
+)
 _SECRET = re.compile(r"(^|[._])(api_key|admin_api_key|password|secret|env_vars)([._]|$)", re.I)
 _TREATMENT = ("reset_cache_bytes", "reset_cache_images", "transition_cache_bytes", "transition_options")
 _MACHINE = {"data", "python", "host", "worker_root"}
@@ -67,9 +68,22 @@ def model_manifest(path) -> str:
     config = root / "config.json"
     if not config.is_file():
         raise ValueError(f"MODEL has no config.json: {root}")
-    files = {p for pattern in ("*.safetensors", "pytorch_model*.bin", "*.index.json", "*config.json",
-                               "tokenizer.*", "vocab.*", "merges.txt", "chat_template.jinja",
-                               "special_tokens_map.json", "added_tokens.json") for p in root.glob(pattern)}
+    files = {
+        p
+        for pattern in (
+            "*.safetensors",
+            "pytorch_model*.bin",
+            "*.index.json",
+            "*config.json",
+            "tokenizer.*",
+            "vocab.*",
+            "merges.txt",
+            "chat_template.jinja",
+            "special_tokens_map.json",
+            "added_tokens.json",
+        )
+        for p in root.glob(pattern)
+    }
     return _digest({p.name: _file_digest(p, _stamp(p)) for p in sorted(files)})
 
 
@@ -92,30 +106,51 @@ def option_digests(adapter_options: dict, *, libero: bool) -> dict[str, str]:
 
 
 def trial_record(config, robot: dict, plan: dict) -> dict:
-    learning = {key: value for key, value in _flatten(asdict(config))
-                if not _DEPLOYMENT.fullmatch(key) and not _SECRET.search(key)}
+    learning = {
+        key: value
+        for key, value in _flatten(asdict(config))
+        if not _DEPLOYMENT.fullmatch(key) and not _SECRET.search(key)
+    }
     # Disabled options preserve older experiment identities for manual recovery.
     for key in ("actor.frozen_inputs", "actor.pack_prefix_calls"):
         if learning.get(key) is False:
             del learning[key]
     options = robot["options"]
     adapter = options.get("adapter_options", {})
-    treatment = dict(arm=robot.get("libero_arm"), prefetch=robot.get("prefetch", False),
-                     **{key: options.get(key) for key in _TREATMENT})
+    treatment = dict(
+        arm=robot.get("libero_arm"),
+        prefetch=robot.get("prefetch", False),
+        **{key: options.get(key) for key in _TREATMENT},
+    )
     if "libero_arm" in robot:
         treatment["execution"] = adapter.get("execution", {})
-    task = dict(adapter=options["adapter"], adapter_options=option_digests(adapter, libero="libero_arm" in robot),
-                **{key: robot[key] for key in ("groups_per_epoch", "turn_limit", "episode_timeout")})
+    task = dict(
+        adapter=options["adapter"],
+        adapter_options=option_digests(adapter, libero="libero_arm" in robot),
+        **{key: robot[key] for key in ("groups_per_epoch", "turn_limit", "episode_timeout")},
+    )
     if "libero_arm" in robot:
         task["max_failed_groups"] = robot.get("max_failed_groups", 8)
         task["ura_tool_scope"] = URA_TOOL_SCOPE
-    experiment = json.loads(json.dumps(
-        dict(learning=learning, task=task, model=model_manifest(config.actor.path)), default=str))
-    deployment = {key: plan[key] for key in ("scheduler", "nodes", "gpus_per_node", "allocated_gpus", "actor", "rollout")}
-    deployment.update(max_concurrent_rollouts=config.rollout.max_concurrent_rollouts,
-                      workers_per_gpu=options.get("workers_per_gpu", 1))
-    return dict(schema=SCHEMA, experiment=experiment, experiment_sha256=_digest(experiment),
-                treatment=treatment, deployment=deployment, source_sha256=source_digest())
+    experiment = json.loads(
+        json.dumps(dict(learning=learning, task=task, model=model_manifest(config.actor.path)), default=str)
+    )
+    deployment = {
+        key: plan[key]
+        for key in ("scheduler", "nodes", "gpus_per_node", "allocated_gpus", "actor", "rollout")
+    }
+    deployment.update(
+        max_concurrent_rollouts=config.rollout.max_concurrent_rollouts,
+        workers_per_gpu=options.get("workers_per_gpu", 1),
+    )
+    return dict(
+        schema=SCHEMA,
+        experiment=experiment,
+        experiment_sha256=_digest(experiment),
+        treatment=treatment,
+        deployment=deployment,
+        source_sha256=source_digest(),
+    )
 
 
 def read_trial(root: Path) -> dict:
@@ -139,11 +174,15 @@ def check_trial(root: Path, record: dict, *, resume: bool) -> bool:
             raise ValueError(f"{root} holds a trial without a receipt. Choose a new trial_name")
         return False
     if not resume:
-        raise ValueError(f"Trial {root.name} already exists. Choose a new trial_name, or enable "
-                         "recover.mode to continue the same experiment")
+        raise ValueError(
+            f"Trial {root.name} already exists. Choose a new trial_name, or enable "
+            "recover.mode to continue the same experiment"
+        )
     saved = read_trial(root)
-    changed = differences({k: saved[k] for k in ("experiment", "treatment")},
-                          {k: record[k] for k in ("experiment", "treatment")})
+    changed = differences(
+        {k: saved[k] for k in ("experiment", "treatment")},
+        {k: record[k] for k in ("experiment", "treatment")},
+    )
     if changed:
         raise ValueError(f"Recovery requires the original experiment. Changed settings: {', '.join(changed)}")
     return True

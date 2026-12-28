@@ -122,8 +122,10 @@ def _stage_order(plan):
 
 class Interrupted(StudyError):
     def __init__(self, signum, name):
-        super().__init__(f"{signal.Signals(signum).name} during {name}. The stage has exited. "
-                         "Repeat the same command to continue")
+        super().__init__(
+            f"{signal.Signals(signum).name} during {name}. The stage has exited. "
+            "Repeat the same command to continue"
+        )
         self.status = 128 + signum
 
 
@@ -145,7 +147,11 @@ def _adapter():
 
 def _attempts(root, kind):
     pattern = re.compile(rf"{kind}-([1-9]\d*)")
-    found = [(int(match[1]), path) for path in (root / TRIALS).glob(f"{kind}-*") if (match := pattern.fullmatch(path.name))]
+    found = [
+        (int(match[1]), path)
+        for path in (root / TRIALS).glob(f"{kind}-*")
+        if (match := pattern.fullmatch(path.name))
+    ]
     return [path for _, path in sorted(found)]
 
 
@@ -189,17 +195,24 @@ def _gate(path, kind, plan, trial, training):
     report = cluster_report(path)
     # A smoke run is cheap to repeat, so any irregularity fails it. The arms rely
     # on the ledgers, which cover every group that was trained.
-    if not stage.resumable and (training["unpublished_steps"] or report["overall"]["malformed_receipts"]
-                                or report["sampled_groups"]["inconsistent"]):
+    if not stage.resumable and (
+        training["unpublished_steps"]
+        or report["overall"]["malformed_receipts"]
+        or report["sampled_groups"]["inconsistent"]
+    ):
         reasons.append("unpublished steps, or malformed or inconsistent episode receipts")
     if not any(update.revision - 1 - lag > 0 for update in trial.updates for lag in update.lags):
         reasons.append("no optimizer step consumed rollouts from an updated policy")
-    if silent := sorted(agent for agent in _adapter().agents if LAUNCH_NAMES[agent] not in report["by_agent"]):
+    if silent := sorted(
+        agent for agent in _adapter().agents if LAUNCH_NAMES[agent] not in report["by_agent"]
+    ):
         reasons.append(f"no scored episodes from {', '.join(silent)}")
     rendered = {gpu for worker in report["workers"].values() for gpu in worker["render_gpus"]}
     selected = {gpu["index"] for gpu in plan["gpus"]}
     if not rendered <= selected or len(rendered) != expected["rollout_gpus"]:
-        reasons.append(f"episodes ran on GPUs {sorted(rendered)}, expected {expected['rollout_gpus']} of {sorted(selected)}")
+        reasons.append(
+            f"episodes ran on GPUs {sorted(rendered)}, expected {expected['rollout_gpus']} of {sorted(selected)}"
+        )
     return reasons
 
 
@@ -213,8 +226,11 @@ def inspect_trial(path, kind, plan):
             return Status("unusable", ("files without a receipt",))
         return Status("absent")
     record = read_trial(path)
-    if ((record["experiment_sha256"], record["treatment"]["arm"], record["source_sha256"])
-            != (expected["experiment_sha256"], expected["optimizations"]["arm"], plan["source_sha256"])):
+    if (record["experiment_sha256"], record["treatment"]["arm"], record["source_sha256"]) != (
+        expected["experiment_sha256"],
+        expected["optimizations"]["arm"],
+        plan["source_sha256"],
+    ):
         raise StudyError(f"{path.name} records another experiment, simulator arm or RoboAReaL source")
     trial = load_trial(path)
     training = summarize_trial(trial)
@@ -222,8 +238,11 @@ def inspect_trial(path, kind, plan):
         return Status("unusable", ("the controller died before its first record",))
     placement = {key: expected[key] for key in _PLACEMENT}
     reasons = []
-    if any({key: launch["deployment"][key] for key in _PLACEMENT} != placement
-           or launch["source_sha256"] != plan["source_sha256"] for launch in trial.launches):
+    if any(
+        {key: launch["deployment"][key] for key in _PLACEMENT} != placement
+        or launch["source_sha256"] != plan["source_sha256"]
+        for launch in trial.launches
+    ):
         reasons.append("a launch used another placement or RoboAReaL source")
     if any(launch["status"] == "running_or_killed" for launch in trial.launches):
         reasons.append("a launch was killed, so its duration and GPU cost are unknown")
@@ -233,8 +252,10 @@ def inspect_trial(path, kind, plan):
         return Status("unusable", tuple(reasons))
     last = trial.launches[-1]
     if last["status"] == "failed":
-        return Status("resumable" if stage.resumable else "unusable",
-                      (f"{training['updates']} of {stage.updates} updates, stopped by {last['error']}",))
+        return Status(
+            "resumable" if stage.resumable else "unusable",
+            (f"{training['updates']} of {stage.updates} updates, stopped by {last['error']}",),
+        )
     reasons = _gate(path, kind, plan, trial, training)
     return Status("unusable" if reasons else "complete", tuple(reasons))
 
@@ -247,22 +268,35 @@ def inspect_evaluation(panel, trial, kind, plan):
         return Status("absent")
     stage, saved = STAGES[kind], read_json(panel / "evaluation-plan.json")
     policies = published_policies(trial, load_trial(trial))
-    expected = dict(steps=list(stage.steps), digests=[policies[step]["weight_sha256"] for step in stage.steps],
-                    tasks=_adapter().evaluation_tasks(stage.seeds), sampling=plan["sampling"],
-                    initial_launch=launches(trial)[0], native_panel=NATIVE_PANEL)
+    expected = dict(
+        steps=list(stage.steps),
+        digests=[policies[step]["weight_sha256"] for step in stage.steps],
+        tasks=_adapter().evaluation_tasks(stage.seeds),
+        sampling=plan["sampling"],
+        initial_launch=launches(trial)[0],
+        native_panel=NATIVE_PANEL,
+    )
     if changed := [key for key, value in expected.items() if saved.get(key) != value]:
-        raise StudyError(f"Panel {panel.name} does not belong to this trial and schedule: {', '.join(changed)}")
+        raise StudyError(
+            f"Panel {panel.name} does not belong to this trial and schedule: {', '.join(changed)}"
+        )
     report = inspect_panel(panel)
     if report["complete"]:
         return Status("complete")
     if report["can_finalize"]:
         return Status("recoverable")
     if report["summaries"] in ("invalid", "unexpected") or any(
-            row["invalid"] or row["extra_case_files"] or row["episode_conflicts"] or row["summary"] == "mismatch"
-            for row in report["steps"]):
+        row["invalid"] or row["extra_case_files"] or row["episode_conflicts"] or row["summary"] == "mismatch"
+        for row in report["steps"]
+    ):
         return Status("unusable", ("damaged or conflicting cases, see roboareal panel-status",))
-    return Status("resumable", (f"{sum(row['valid_cases'] for row in report['steps'])} of "
-                                f"{len(stage.steps) * report['cases_per_step']} cases",))
+    return Status(
+        "resumable",
+        (
+            f"{sum(row['valid_cases'] for row in report['steps'])} of "
+            f"{len(stage.steps) * report['cases_per_step']} cases",
+        ),
+    )
 
 
 def settle_evaluation(panel, trial, kind, plan):
@@ -279,17 +313,27 @@ def _counts(root, trial, kind, action):
     stage = STAGES[kind]
     if action == "train":
         training = summarize_trial(load_trial(trial)) or {}
-        details = {key: training[key] for key in ("trained_episodes", "trained_tokens", "policy_lag",
-                                                  "settled_groups", "failure_types") if key in training}
+        details = {
+            key: training[key]
+            for key in ("trained_episodes", "trained_tokens", "policy_lag", "settled_groups", "failure_types")
+            if key in training
+        }
         return dict(updates=training.get("updates", 0), planned_updates=stage.updates, **details)
     panel = _panel(root, trial)
     total = len(stage.steps) * len(stage.seeds) * len(_adapter().agents)
     if not (panel / "evaluation-plan.json").is_file():
         return dict(valid_cases=0, planned_cases=total, steps=[])
     rows = inspect_panel(panel)["steps"]
-    steps = [dict(step=row["step"], valid_cases=row["valid_cases"],
-                  unresolved=row["failures"]["unresolved"], recovered=row["failures"]["recovered"],
-                  invalid=len(row["invalid"])) for row in rows]
+    steps = [
+        dict(
+            step=row["step"],
+            valid_cases=row["valid_cases"],
+            unresolved=row["failures"]["unresolved"],
+            recovered=row["failures"]["recovered"],
+            invalid=len(row["invalid"]),
+        )
+        for row in rows
+    ]
     return dict(valid_cases=sum(row["valid_cases"] for row in rows), planned_cases=total, steps=steps)
 
 
@@ -298,8 +342,11 @@ def progress(root, plan, *, details=False):
     rows = []
     for action, kind in _stage_order(plan):
         trial = _current(root, kind)
-        status = (inspect_trial(trial, kind, plan) if action == "train"
-                  else inspect_evaluation(_panel(root, trial), trial, kind, plan))
+        status = (
+            inspect_trial(trial, kind, plan)
+            if action == "train"
+            else inspect_evaluation(_panel(root, trial), trial, kind, plan)
+        )
         rows.append(dict(stage=f"{action} {trial.name}", status=str(status)))
         if details:
             rows[-1].update(state=status.state, **_counts(root, trial, kind, action))
@@ -312,13 +359,18 @@ def status_snapshot(root):
     """Report observations only. Never finalize recoverable panels or publish a comparison."""
     plan = load_study(root)
     rows = progress(root, plan, details=True)
-    return dict(training_seed=plan["training_seed"], gpus=len(plan["gpus"]),
-                arm_order=list(_arms(plan)),
-                prox_logp_method=plan.get("prox_logp_method"), frozen_inputs=plan.get("frozen_inputs"),
-                pack_prefix_calls=plan.get("pack_prefix_calls", False),
-                source_sha256=plan["source_sha256"], stages=rows,
-                stages_complete=all(row["state"] == "complete" for row in rows),
-                comparison_saved=(root / "comparison.json").is_file())
+    return dict(
+        training_seed=plan["training_seed"],
+        gpus=len(plan["gpus"]),
+        arm_order=list(_arms(plan)),
+        prox_logp_method=plan.get("prox_logp_method"),
+        frozen_inputs=plan.get("frozen_inputs"),
+        pack_prefix_calls=plan.get("pack_prefix_calls", False),
+        source_sha256=plan["source_sha256"],
+        stages=rows,
+        stages_complete=all(row["state"] == "complete" for row in rows),
+        comparison_saved=(root / "comparison.json").is_file(),
+    )
 
 
 def load_study(root):
@@ -337,18 +389,37 @@ def report(root):
     trials = {kind: _current(root, kind) for kind in STAGES}
     for action, kind in _stage_order(plan):
         trial = trials[kind]
-        status = (inspect_trial(trial, kind, plan) if action == "train"
-                  else settle_evaluation(_panel(root, trial), trial, kind, plan))
+        status = (
+            inspect_trial(trial, kind, plan)
+            if action == "train"
+            else settle_evaluation(_panel(root, trial), trial, kind, plan)
+        )
         if status.state != "complete":
             raise StudyError(f"The study is incomplete: {action} {trial.name} is {status}")
     left, right = (trials[arm] for arm in ARMS)
-    result = compare_trials(left, right, reference_panels=[_panel(root, left)], candidate_panels=[_panel(root, right)],
-                            target_hits=plan["target_hits"])
+    result = compare_trials(
+        left,
+        right,
+        reference_panels=[_panel(root, left)],
+        candidate_panels=[_panel(root, right)],
+        target_hits=plan["target_hits"],
+    )
     # Discarded attempts are part of the result. They were paid for and not chosen.
     unused = sorted(path.name for kind in STAGES for path in _attempts(root, kind)[:-1])
-    result = json.loads(json.dumps(dict(
-        study=dict(training_seed=plan["training_seed"], gpus=[gpu["name"] for gpu in plan["gpus"]],
-                   order=[trials[arm].name for arm in _arms(plan)], discarded_attempts=unused), **result), allow_nan=False))
+    result = json.loads(
+        json.dumps(
+            dict(
+                study=dict(
+                    training_seed=plan["training_seed"],
+                    gpus=[gpu["name"] for gpu in plan["gpus"]],
+                    order=[trials[arm].name for arm in _arms(plan)],
+                    discarded_attempts=unused,
+                ),
+                **result,
+            ),
+            allow_nan=False,
+        )
+    )
     # Older immutable reports predate this setting and must remain reproducible.
     for key in ("prox_logp_method", "frozen_inputs", "pack_prefix_calls", "external_inputs"):
         if key in plan:
@@ -386,13 +457,17 @@ def foreground(command, env, name, locks=()):
 
     # A handler rather than SIG_IGN also restores the default action in the stage,
     # which a background shell would otherwise start with SIGINT ignored.
-    handled = [s for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-               if s != signal.SIGHUP or signal.getsignal(s) != signal.SIG_IGN]
+    handled = [
+        s
+        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+        if s != signal.SIGHUP or signal.getsignal(s) != signal.SIG_IGN
+    ]
     previous = {signum: signal.signal(signum, stop) for signum in handled}
     try:
         if requested is None:
-            process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=2,
-                                       start_new_session=True, pass_fds=locks)
+            process = subprocess.Popen(
+                command, env=env, stdin=subprocess.DEVNULL, stdout=2, start_new_session=True, pass_fds=locks
+            )
             if requested is not None:
                 forward()
             process.wait()
@@ -402,15 +477,29 @@ def foreground(command, env, name, locks=()):
     if requested is not None:
         raise Interrupted(requested, name)
     if process.returncode:
-        raise StudyError(f"{name} exited with status {process.returncode}. Fix the cause, then repeat the same command")
+        raise StudyError(
+            f"{name} exited with status {process.returncode}. Fix the cause, then repeat the same command"
+        )
 
 
 class Study:
     """The explicit choices of one study and the commands that carry it out."""
 
-    def __init__(self, root, gpus, *, eval_python=None, training_seed=812, sampling_seed=731,
-                 target_hits=42, port=29992, reuse_train_logp=False, frozen_inputs=False, integrated_first=False,
-                 pack_prefix_calls=False):
+    def __init__(
+        self,
+        root,
+        gpus,
+        *,
+        eval_python=None,
+        training_seed=812,
+        sampling_seed=731,
+        target_hits=42,
+        port=29992,
+        reuse_train_logp=False,
+        frozen_inputs=False,
+        integrated_first=False,
+        pack_prefix_calls=False,
+    ):
         self.root = Path(root).resolve()
         self.indices = devices.select(gpus, os.environ.get("CUDA_VISIBLE_DEVICES"))
         if len(gpus) not in PROFILES:
@@ -421,14 +510,21 @@ class Study:
         if not 1 <= port <= 65535:
             raise StudyError("Use an evaluation port from 1 to 65535")
         job_templates(training_seed=training_seed)  # Validates the seed.
-        if missing := [name for name in ("MODEL", "LIBERO_DATA", "LIBERO_PYTHON") if not os.environ.get(name)]:
+        if missing := [
+            name for name in ("MODEL", "LIBERO_DATA", "LIBERO_PYTHON") if not os.environ.get(name)
+        ]:
             raise StudyError(f"Set {', '.join(missing)}")
         self.eval_python = eval_python or sys.executable
         self.prox_logp_method = "reuse_train_logp" if reuse_train_logp else "recompute"
         self.frozen_inputs = frozen_inputs
         self.pack_prefix_calls = pack_prefix_calls
         self.integrated_first = integrated_first
-        self.seed, self.sampling, self.target, self.port = training_seed, schedule(sampling_seed), target_hits, port
+        self.seed, self.sampling, self.target, self.port = (
+            training_seed,
+            schedule(sampling_seed),
+            target_hits,
+            port,
+        )
         self.config = f"configs/cluster/libero-{len(gpus)}gpu.yaml"
         self.launched = False
         self.runtime_checked = False
@@ -443,31 +539,65 @@ class Study:
         # Both default to the interpreter of the current process, which differs
         # between training and evaluation.
         env.setdefault("URA_PYTHON", sys.executable)
-        env.update(AREAL_ROOT=str(self.root / "areal"), CUDA_DEVICE_ORDER="PCI_BUS_ID",
-                   CUDA_VISIBLE_DEVICES=",".join(map(str, gpus)))
+        env.update(
+            AREAL_ROOT=str(self.root / "areal"),
+            CUDA_DEVICE_ORDER="PCI_BUS_ID",
+            CUDA_VISIBLE_DEVICES=",".join(map(str, gpus)),
+        )
         return env
 
     def train_command(self, kind, trial):
         stage = STAGES[kind]
         recover = ["recover.mode=on", "+recover.freq_steps=1"] if stage.resumable else []
-        overrides = [f"+actor.{key}=true" for key in ("frozen_inputs", "pack_prefix_calls") if getattr(self, key)]
-        return [sys.executable, *CLI, "cluster", "--config", str(ROOT / self.config), f"trial_name={trial}",
-                f"seed={self.seed}", f"+total_train_steps={stage.updates}", f"train_dataset.path={stage.robot}",
-                f"actor.prox_logp_method={self.prox_logp_method}", *overrides, *recover]
+        overrides = [
+            f"+actor.{key}=true" for key in ("frozen_inputs", "pack_prefix_calls") if getattr(self, key)
+        ]
+        return [
+            sys.executable,
+            *CLI,
+            "cluster",
+            "--config",
+            str(ROOT / self.config),
+            f"trial_name={trial}",
+            f"seed={self.seed}",
+            f"+total_train_steps={stage.updates}",
+            f"train_dataset.path={stage.robot}",
+            f"actor.prox_logp_method={self.prox_logp_method}",
+            *overrides,
+            *recover,
+        ]
 
     def evaluate_command(self, kind, trial):
         stage, gpu = STAGES[kind], self.indices[0]
-        values = ["evaluate", self.root / TRIALS / trial, "--output", self.root / "panels" / trial,
-                  "--policy-gpu", gpu, "--render-gpus", gpu, "--port", self.port, "--steps", *stage.steps,
-                  "--seeds", *stage.seeds, "--sampling-seed", self.sampling["seed"],
-                  "--agent-workspace", self.root / "cases"]
+        values = [
+            "evaluate",
+            self.root / TRIALS / trial,
+            "--output",
+            self.root / "panels" / trial,
+            "--policy-gpu",
+            gpu,
+            "--render-gpus",
+            gpu,
+            "--port",
+            self.port,
+            "--steps",
+            *stage.steps,
+            "--seeds",
+            *stage.seeds,
+            "--sampling-seed",
+            self.sampling["seed"],
+            "--agent-workspace",
+            self.root / "cases",
+        ]
         return [self.eval_python, *CLI, *map(str, values)]
 
     def _probe(self, python, modules, label):
         env = self.environment([])
         result = None
         if shutil.which(python, path=env["PATH"]):
-            result = subprocess.run([python, "-c", _PROBE, *modules], env=env, stdout=subprocess.PIPE, text=True)
+            result = subprocess.run(
+                [python, "-c", _PROBE, *modules], env=env, stdout=subprocess.PIPE, text=True
+            )
         if result is None or result.returncode:
             return None, [f"The {label} interpreter cannot import RoboAReaL from this checkout"]
         found, problems = json.loads(result.stdout.splitlines()[-1]), []
@@ -490,12 +620,16 @@ class Study:
         try:
             result = subprocess.run(
                 command,
-                env=self.environment([]), stdout=subprocess.DEVNULL, timeout=300,
+                env=self.environment([]),
+                stdout=subprocess.DEVNULL,
+                timeout=300,
             )
         except subprocess.TimeoutExpired:
             return ["SGLang import and argument check timed out"]
         if result.returncode:
-            return ["SGLang runtime check failed. See stderr for scheduler, kernel or argument incompatibilities"]
+            return [
+                "SGLang runtime check failed. See stderr for scheduler, kernel or argument incompatibilities"
+            ]
         self.runtime_checked = True
         return []
 
@@ -512,12 +646,17 @@ class Study:
             allocated, arm = plan["allocated_gpus"], plan["optimizations"]["arm"]
         except (KeyError, ValueError) as error:
             raise StudyError("Unexpected output from roboareal cluster --dry-run") from error
-        if (trial != self.root / TRIALS / "preview" or allocated != len(self.indices)
-                or arm != ("reference" if kind == "reference" else "integrated")):
+        if (
+            trial != self.root / TRIALS / "preview"
+            or allocated != len(self.indices)
+            or arm != ("reference" if kind == "reference" else "integrated")
+        ):
             raise StudyError(f"The {kind} configuration resolved to other GPUs, paths or simulator settings")
-        if (plan["optimizations"].get("frozen_inputs") is not self.frozen_inputs
-                or plan["optimizations"].get("pack_prefix_calls") is not self.pack_prefix_calls
-                or plan["optimizations"].get("prox_logp_method") != self.prox_logp_method):
+        if (
+            plan["optimizations"].get("frozen_inputs") is not self.frozen_inputs
+            or plan["optimizations"].get("pack_prefix_calls") is not self.pack_prefix_calls
+            or plan["optimizations"].get("prox_logp_method") != self.prox_logp_method
+        ):
             raise StudyError(f"The {kind} configuration resolved to different actor optimizations")
         return plan, problems
 
@@ -528,12 +667,20 @@ class Study:
         serving, problems = self._probe(self.eval_python, _SERVING, "evaluation")
         assets, missing = fingerprint_inputs(env)
         problems.extend(missing)
-        files = [self.config, *(f"configs/cluster/{name}" for name in (
-            "libero.yaml", "libero-robot.json", "libero-reference.json")),
-            "configs/libero-transfer.json", "configs/libero-execution.json"]
+        files = [
+            self.config,
+            *(
+                f"configs/cluster/{name}"
+                for name in ("libero.yaml", "libero-robot.json", "libero-reference.json")
+            ),
+            "configs/libero-transfer.json",
+            "configs/libero-execution.json",
+        ]
         if len(self.indices) == 1:
             files.append("configs/cluster/libero-2gpu.yaml")  # parent of the colocated profile
-        files += [str(p.relative_to(ROOT)) for p in sorted((ROOT / "recipes/libero/native").glob("_chunk*.so"))]
+        files += [
+            str(p.relative_to(ROOT)) for p in sorted((ROOT / "recipes/libero/native").glob("_chunk*.so"))
+        ]
         stages = {}
         if not blockers:
             problems += self._server_problems(gpus)
@@ -543,16 +690,24 @@ class Study:
         if set(ARMS) <= stages.keys() and len({stages[arm]["experiment_sha256"] for arm in ARMS}) != 1:
             raise StudyError("The two arms resolve to different experiments")
         plan = dict(
-            schema=SCHEMA, gpus=[gpu.identity() for gpu in gpus], training_seed=self.seed, sampling=self.sampling,
-            prox_logp_method=self.prox_logp_method, frozen_inputs=self.frozen_inputs,
+            schema=SCHEMA,
+            gpus=[gpu.identity() for gpu in gpus],
+            training_seed=self.seed,
+            sampling=self.sampling,
+            prox_logp_method=self.prox_logp_method,
+            frozen_inputs=self.frozen_inputs,
             pack_prefix_calls=self.pack_prefix_calls,
             integrated_first=self.integrated_first,
-            target_hits=self.target, source_sha256=source_digest(), config=self.config,
+            target_hits=self.target,
+            source_sha256=source_digest(),
+            config=self.config,
             files={name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files},
             # Locations can be private, so only their identity is kept.
             inputs={name: digest(env[name]) if name in env else None for name in _INPUTS},
             external_inputs=assets,
-            packages=dict(training=training, evaluation=serving), stages=stages)
+            packages=dict(training=training, evaluation=serving),
+            stages=stages,
+        )
         return json.loads(json.dumps(plan)), blockers + problems
 
     def _verify(self, plan, gpus, kinds=()):
@@ -560,8 +715,10 @@ class Study:
         current, blockers = self.describe(gpus, kinds)
         expected = dict(plan, stages={kind: plan["stages"][kind] for kind in current["stages"]})
         if changed := differences(expected, current):
-            raise StudyError(f"This is not the recorded study. Changed: {', '.join(changed)}. "
-                             "Restore them, or start a new study in another directory")
+            raise StudyError(
+                f"This is not the recorded study. Changed: {', '.join(changed)}. "
+                "Restore them, or start a new study in another directory"
+            )
         if blockers:
             raise StudyError("Fix this host first:\n- " + "\n- ".join(blockers))
 
@@ -585,11 +742,15 @@ class Study:
             raise StudyError(f"A controller is still running {path.name}")
         if status.state == "unusable":
             if STAGES[kind].resumable and kind not in replace:
-                raise StudyError(f"{path.name} is {status}. It cannot support the comparison. To keep it and train "
-                                 f"this arm again from the start, add --new-attempt {kind}")
+                raise StudyError(
+                    f"{path.name} is {status}. It cannot support the comparison. To keep it and train "
+                    f"this arm again from the start, add --new-attempt {kind}"
+                )
             path = path.with_name(f"{kind}-{int(path.name.rpartition('-')[2]) + 1}")
         self._ready(plan, self.indices, (kind,))
-        foreground(self.train_command(kind, path.name), self.environment(self.indices), f"train {path.name}", locks)
+        foreground(
+            self.train_command(kind, path.name), self.environment(self.indices), f"train {path.name}", locks
+        )
         status = inspect_trial(path, kind, plan)
         if status.state != "complete":
             raise StudyError(f"{path.name} did not pass its checks: {status}")
@@ -640,14 +801,29 @@ class Study:
             stages = progress(self.root, saved)
         elif self.root.exists() and any(self.root.iterdir()):
             blockers.append(f"{self.root} is not empty and holds no study")
-        commands = [self.train_command(kind, f"{kind}-1") if action == "train" else self.evaluate_command(kind, f"{kind}-1")
-                    for action, kind in _stage_order(plan)]
-        return dict(study=str(self.root), ready=not blockers, blockers=blockers, recorded_progress=stages,
-                    budget={kind: dict(updates=stage.updates,
-                                       trained_episodes=stage.updates * plan["stages"][kind]["samples_per_batch"],
-                                       held_out_cases=len(stage.steps) * len(stage.seeds) * len(_adapter().agents))
-                            for kind, stage in STAGES.items() if kind in plan["stages"]},
-                    commands=[shlex.join(command) for command in commands], plan=plan)
+        commands = [
+            self.train_command(kind, f"{kind}-1")
+            if action == "train"
+            else self.evaluate_command(kind, f"{kind}-1")
+            for action, kind in _stage_order(plan)
+        ]
+        return dict(
+            study=str(self.root),
+            ready=not blockers,
+            blockers=blockers,
+            recorded_progress=stages,
+            budget={
+                kind: dict(
+                    updates=stage.updates,
+                    trained_episodes=stage.updates * plan["stages"][kind]["samples_per_batch"],
+                    held_out_cases=len(stage.steps) * len(stage.seeds) * len(_adapter().agents),
+                )
+                for kind, stage in STAGES.items()
+                if kind in plan["stages"]
+            },
+            commands=[shlex.join(command) for command in commands],
+            plan=plan,
+        )
 
     def run(self, replace=()):
         """Start or continue the study. Returns the verified comparison."""
@@ -678,33 +854,59 @@ class Study:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("output", type=Path, help="Study directory, on storage that keeps the checkpoints")
-    parser.add_argument("--gpus", type=int, nargs="+", help="One, two, four or six nvidia-smi indices assigned to you")
+    parser.add_argument(
+        "--gpus", type=int, nargs="+", help="One, two, four or six nvidia-smi indices assigned to you"
+    )
     parser.add_argument("--eval-python", help="Interpreter with vLLM, if this environment has none")
     parser.add_argument("--eval-port", type=int, default=29992)
     parser.add_argument("--training-seed", type=int, default=812)
     parser.add_argument("--sampling-seed", type=int, default=731)
-    parser.add_argument("--target-hits", type=int, default=42, help="Held-out successes for the time-to-target ratio")
-    parser.add_argument("--reuse-train-logp", action="store_true",
-                        help="Use AReaL's training forward for proximal log probabilities in all three training stages")
-    parser.add_argument("--frozen-inputs", action="store_true",
-                        help="Remove forced input gradients with non-reentrant LoRA checkpointing in all training stages")
-    parser.add_argument("--pack-prefix-calls", action="store_true",
-                        help="Share verified token and image prefixes within each training episode")
-    parser.add_argument("--integrated-first", action="store_true",
-                        help="Train and evaluate Integrated before Reference, keeping Reference as the denominator for throughput")
-    parser.add_argument("--new-attempt", choices=ARMS, action="append", default=[],
-                        help="Keep an unusable attempt and train that arm again from update zero")
+    parser.add_argument(
+        "--target-hits", type=int, default=42, help="Held-out successes for the time-to-target ratio"
+    )
+    parser.add_argument(
+        "--reuse-train-logp",
+        action="store_true",
+        help="Use AReaL's training forward for proximal log probabilities in all three training stages",
+    )
+    parser.add_argument(
+        "--frozen-inputs",
+        action="store_true",
+        help="Remove forced input gradients with non-reentrant LoRA checkpointing in all training stages",
+    )
+    parser.add_argument(
+        "--pack-prefix-calls",
+        action="store_true",
+        help="Share verified token and image prefixes within each training episode",
+    )
+    parser.add_argument(
+        "--integrated-first",
+        action="store_true",
+        help="Train and evaluate Integrated before Reference, keeping Reference as the denominator for throughput",
+    )
+    parser.add_argument(
+        "--new-attempt",
+        choices=ARMS,
+        action="append",
+        default=[],
+        help="Keep an unusable attempt and train that arm again from update zero",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--run", action="store_true", help="Start the study, or continue it. Uses the GPUs")
-    mode.add_argument("--status", action="store_true", help="Show progress from local records without GPUs or writes")
+    mode.add_argument(
+        "--status", action="store_true", help="Show progress from local records without GPUs or writes"
+    )
     mode.add_argument("--report", action="store_true", help="Verify and compare a finished study offline")
     args = parser.parse_args(argv)
     if bool(args.gpus) == (args.report or args.status):
         parser.error("Specify --gpus, except with --report or --status")
     if (args.reuse_train_logp or args.frozen_inputs or args.integrated_first or args.pack_prefix_calls) and (
-            args.status or args.report):
+        args.status or args.report
+    ):
         parser.error("Training and order options are for preflight and training only")
     if args.new_attempt and not args.run:
         parser.error("--new-attempt requires --run")
@@ -714,11 +916,19 @@ def main(argv=None):
         elif args.report:
             result = report(args.output.resolve())
         else:
-            study = Study(args.output, args.gpus, eval_python=args.eval_python, training_seed=args.training_seed,
-                          sampling_seed=args.sampling_seed, target_hits=args.target_hits, port=args.eval_port,
-                          reuse_train_logp=args.reuse_train_logp, frozen_inputs=args.frozen_inputs,
-                          pack_prefix_calls=args.pack_prefix_calls,
-                          integrated_first=args.integrated_first)
+            study = Study(
+                args.output,
+                args.gpus,
+                eval_python=args.eval_python,
+                training_seed=args.training_seed,
+                sampling_seed=args.sampling_seed,
+                target_hits=args.target_hits,
+                port=args.eval_port,
+                reuse_train_logp=args.reuse_train_logp,
+                frozen_inputs=args.frozen_inputs,
+                pack_prefix_calls=args.pack_prefix_calls,
+                integrated_first=args.integrated_first,
+            )
             result = study.run(args.new_attempt) if args.run else study.preview()
     except Interrupted as error:
         parser.exit(error.status, f"{error}\n")

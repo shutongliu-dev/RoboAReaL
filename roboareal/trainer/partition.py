@@ -68,8 +68,16 @@ def order_modalities(layout):
     if layout.forward_indices is None or len(layout.forward_indices) != len(visual):
         raise ValueError("Mixed vision and text alignment requires one call per microbatch")
     order = sorted(range(len(visual)), key=visual.__getitem__)
-    for name in ("mbs", "padded_mbs", "group_lens", "padding_lengths",
-                 "padded_to_lengths", "align_to_lengths", "old_cu_seqlens_list", "forward_indices"):
+    for name in (
+        "mbs",
+        "padded_mbs",
+        "group_lens",
+        "padding_lengths",
+        "padded_to_lengths",
+        "align_to_lengths",
+        "old_cu_seqlens_list",
+        "forward_indices",
+    ):
         seq = getattr(layout, name, None)
         if seq is not None:
             if len(seq) != len(order):

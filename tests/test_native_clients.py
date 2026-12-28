@@ -15,12 +15,21 @@ from examples.blackbox_agent.clients import launch_spec
 
 
 def launch(folder, agent, url, generation):
-    args = SimpleNamespace(agent=agent, model_name="test-policy", policy_url=url + "/v1", timeout_s=25,
-                           max_turns=3, task_text="Say OK.", ura_python=sys.executable, ura_root="",
-                           agent_generation=generation)
+    args = SimpleNamespace(
+        agent=agent,
+        model_name="test-policy",
+        policy_url=url + "/v1",
+        timeout_s=25,
+        max_turns=3,
+        task_text="Say OK.",
+        ura_python=sys.executable,
+        ura_root="",
+        agent_generation=generation,
+    )
     (folder / "scratch").mkdir()
-    return launch_spec(args, folder, url, "local-test", "local-test", "test",
-                       "You are a robot assistant.", ["finish_task"])
+    return launch_spec(
+        args, folder, url, "local-test", "local-test", "test", "You are a robot assistant.", ["finish_task"]
+    )
 
 
 class NativeClientTests(unittest.TestCase):
@@ -67,19 +76,39 @@ class NativeClientTests(unittest.TestCase):
                         return
                     result = {}
                     if request["method"] == "initialize":
-                        result = dict(protocolVersion=request["params"]["protocolVersion"],
-                                      serverInfo=dict(name="test", version="1.0"), capabilities=dict(tools={}))
+                        result = dict(
+                            protocolVersion=request["params"]["protocolVersion"],
+                            serverInfo=dict(name="test", version="1.0"),
+                            capabilities=dict(tools={}),
+                        )
                     elif request["method"] == "tools/list":
-                        result = dict(tools=[dict(name="finish_task", description="Finish",
-                                                  inputSchema=dict(type="object", properties={}))])
+                        result = dict(
+                            tools=[
+                                dict(
+                                    name="finish_task",
+                                    description="Finish",
+                                    inputSchema=dict(type="object", properties={}),
+                                )
+                            ]
+                        )
                     data = json.dumps(dict(jsonrpc="2.0", id=request["id"], result=result))
                     kind = "application/json"
                 elif self.path == "/v1/chat/completions":
                     calls.append(request)
-                    chunks = [dict(id="chatcmpl-test", object="chat.completion.chunk", model=request["model"],
-                                   created=1, choices=[dict(index=0, delta=delta, finish_reason=stop)])
-                              for delta, stop in [(dict(role="assistant", content="OK"), None), ({}, "stop")]]
-                    data = "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks) + "data: [DONE]\n\n"
+                    chunks = [
+                        dict(
+                            id="chatcmpl-test",
+                            object="chat.completion.chunk",
+                            model=request["model"],
+                            created=1,
+                            choices=[dict(index=0, delta=delta, finish_reason=stop)],
+                        )
+                        for delta, stop in [(dict(role="assistant", content="OK"), None), ({}, "stop")]
+                    ]
+                    data = (
+                        "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks)
+                        + "data: [DONE]\n\n"
+                    )
                     kind = "text/event-stream"
                 else:
                     self.send_error(404)
@@ -96,8 +125,14 @@ class NativeClientTests(unittest.TestCase):
             thread = Thread(target=http.serve_forever, daemon=True)
             thread.start()
             try:
-                subprocess.run(spec.command, env=dict(os.environ, **spec.env, HOME=tmp), cwd=spec.cwd,
-                               capture_output=True, check=True, timeout=35)
+                subprocess.run(
+                    spec.command,
+                    env=dict(os.environ, **spec.env, HOME=tmp),
+                    cwd=spec.cwd,
+                    capture_output=True,
+                    check=True,
+                    timeout=35,
+                )
             finally:
                 http.shutdown()
                 thread.join()

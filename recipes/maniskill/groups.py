@@ -16,8 +16,14 @@ from .worker import ACTIONS
 
 def simulator_command(args, gpu, seed):
     root = args.worker_root or Path(__file__).resolve().parents[2]
-    return worker_command(args.maniskill_python, root, "recipes.maniskill.worker",
-                          gpu=gpu, host=args.worker_host, arguments=("--seed", seed))
+    return worker_command(
+        args.maniskill_python,
+        root,
+        "recipes.maniskill.worker",
+        gpu=gpu,
+        host=args.worker_host,
+        arguments=("--seed", seed),
+    )
 
 
 class ManiSkillGroups:
@@ -26,18 +32,42 @@ class ManiSkillGroups:
         self.traces = traces
 
     def infer(self, binding, name, observation, seed, prior):
-        description = ("Move the Panda in simulation so the blue cube reaches the red-white target. "
-                       "Forward is +world-X; left is +world-Y. Choose one motion: "
-                       + ", ".join(ACTIONS) + ". Output only its name. Last motion: " + prior)
-        body = {"model": binding["alias"], "request_id": name, "seed": seed, "temperature": 0.9,
-                "max_tokens": 32, "return_token_ids": True, "return_tokens_as_token_ids": True,
-                "logprobs": True, "top_logprobs": 0, "chat_template_kwargs": {"enable_thinking": False},
-                "messages": [{"role": "user", "content": [
-                    {"type": "text", "text": description},
-                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + observation["image"]}},
-                ]}]}
-        request = Request(f"http://127.0.0.1:{self.args.port}/v1/chat/completions",
-                          json.dumps(body).encode(), {"Content-Type": "application/json"})
+        description = (
+            "Move the Panda in simulation so the blue cube reaches the red-white target. "
+            "Forward is +world-X; left is +world-Y. Choose one motion: "
+            + ", ".join(ACTIONS)
+            + ". Output only its name. Last motion: "
+            + prior
+        )
+        body = {
+            "model": binding["alias"],
+            "request_id": name,
+            "seed": seed,
+            "temperature": 0.9,
+            "max_tokens": 32,
+            "return_token_ids": True,
+            "return_tokens_as_token_ids": True,
+            "logprobs": True,
+            "top_logprobs": 0,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": description},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": "data:image/jpeg;base64," + observation["image"]},
+                        },
+                    ],
+                }
+            ],
+        }
+        request = Request(
+            f"http://127.0.0.1:{self.args.port}/v1/chat/completions",
+            json.dumps(body).encode(),
+            {"Content-Type": "application/json"},
+        )
         with urlopen(request, timeout=150) as response:
             result = json.load(response)
         if binding.get("kind", "lora") == "lora" and result["model"] != binding["alias"]:
@@ -59,14 +89,17 @@ class ManiSkillGroups:
         moves, turns = [], []
         penalty, reward = 0.0, 0.0
         begin = time.monotonic()
-        async with SimulatorWorker(simulator_command(self.args, gpu, 17), log, self.args.episode_timeout) as worker:
+        async with SimulatorWorker(
+            simulator_command(self.args, gpu, 17), log, self.args.episode_timeout
+        ) as worker:
             state = await worker.exchange({"action": "observe"})
             times["simulator_seconds"] += time.monotonic() - begin
             prior = "none"
             for index in range(self.args.turn_limit):
                 start = time.monotonic()
-                action, trace = await asyncio.to_thread(self.infer, binding, f"ag-{identity}-{nonce}-t{index}",
-                                                        state, seed + index, prior)
+                action, trace = await asyncio.to_thread(
+                    self.infer, binding, f"ag-{identity}-{nonce}-t{index}", state, seed + index, prior
+                )
                 times["policy_seconds"] += time.monotonic() - start
                 turns.append(trace)
                 if action not in ACTIONS:
@@ -80,10 +113,19 @@ class ManiSkillGroups:
                 prior = action
                 if state["terminated"]:
                     break
-        record = {"identity": identity, "case": "PushCube-v1", "turns": turns, "moves": moves,
-                  "policy_version": binding["weight_sha256"][:16], "task_success": state["success"],
-                  "reward": reward - penalty, "worker_host": state["host"], "controller_host": socket.gethostname(),
-                  "wall_seconds": time.monotonic() - begin, **times}
+        record = {
+            "identity": identity,
+            "case": "PushCube-v1",
+            "turns": turns,
+            "moves": moves,
+            "policy_version": binding["weight_sha256"][:16],
+            "task_success": state["success"],
+            "reward": reward - penalty,
+            "worker_host": state["host"],
+            "controller_host": socket.gethostname(),
+            "wall_seconds": time.monotonic() - begin,
+            **times,
+        }
         store_json(destination, record)
         return record
 
@@ -92,7 +134,9 @@ class ManiSkillGroups:
             gpu = slots.get_nowait()
             try:
                 identity = group_id * self.args.group_size + index
-                return await self.episode(f"maniskill-{identity}", 8172 + identity * 100, gpu, binding, output)
+                return await self.episode(
+                    f"maniskill-{identity}", 8172 + identity * 100, gpu, binding, output
+                )
             finally:
                 slots.put(gpu)
 

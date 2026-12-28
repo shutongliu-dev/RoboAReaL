@@ -3,7 +3,12 @@ import unittest
 from pathlib import Path
 
 from roboareal.backends.publication import (
-    active_binding, binding_path, loopback_address, make_binding, read_binding, store_json,
+    active_binding,
+    binding_path,
+    loopback_address,
+    make_binding,
+    read_binding,
+    store_json,
 )
 
 
@@ -38,7 +43,11 @@ class PolicyPublicationTests(unittest.TestCase):
 
     def test_publisher_endpoint_is_local_and_unambiguous(self):
         self.assertEqual(loopback_address("http://127.0.0.1:29991"), "127.0.0.1:29991")
-        for unsafe in ("https://127.0.0.1:29991", "http://0.0.0.0:29991",
-                       "http://127.0.0.1:29991/v1", "http://user@127.0.0.1:29991"):
+        for unsafe in (
+            "https://127.0.0.1:29991",
+            "http://0.0.0.0:29991",
+            "http://127.0.0.1:29991/v1",
+            "http://user@127.0.0.1:29991",
+        ):
             with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
                 loopback_address(unsafe)

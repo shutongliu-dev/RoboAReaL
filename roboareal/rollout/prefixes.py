@@ -8,8 +8,17 @@ import torch
 # Only ordinary HF exports have the loss and position semantics checked here.
 # Token rewards, future per-token fields and unfamiliar media stay independent.
 _FIELDS = {
-    "input_ids", "attention_mask", "loss_mask", "logprobs", "versions", "turn_ids",
-    "mm_token_type_ids", "multi_modal_input", "is_truncated", "rewards", "original_rewards",
+    "input_ids",
+    "attention_mask",
+    "loss_mask",
+    "logprobs",
+    "versions",
+    "turn_ids",
+    "mm_token_type_ids",
+    "multi_modal_input",
+    "is_truncated",
+    "rewards",
+    "original_rewards",
 }
 _VISION = {"pixel_values", "image_grid_thw"}
 
@@ -40,8 +49,11 @@ def _extends(parent, child, prompt_len):
     # Re-rendering the same placeholders can change the image. A new image
     # also changes the visual batch. Keep either case on the original path.
     left, right = parent["multi_modal_input"][0], child["multi_modal_input"][0]
-    return (not child["mm_token_type_ids"][:, n:].any() and left.keys() == right.keys()
-            and all(_same(left[k], right[k]) for k in left))
+    return (
+        not child["mm_token_type_ids"][:, n:].any()
+        and left.keys() == right.keys()
+        and all(_same(left[k], right[k]) for k in left)
+    )
 
 
 def pack_prefix_calls(interactions, max_response_tokens):
@@ -64,11 +76,17 @@ def pack_prefix_calls(interactions, max_response_tokens):
             continue
         response = int(row["loss_mask"].sum())
         prompt_len = row["input_ids"].shape[1] - response
-        if (previous is not None and previous_index == interaction.rollout_index and used + response <= max_response_tokens
-                and _extends(previous, row, prompt_len)):
+        if (
+            previous is not None
+            and previous_index == interaction.rollout_index
+            and used + response <= max_response_tokens
+            and _extends(previous, row, prompt_len)
+        ):
             end = previous["input_ids"].shape[1]
-            merged = {k: torch.cat([previous[k], row[k][:, end:]], dim=1)
-                      for k in ("loss_mask", "versions", "logprobs", "turn_ids")}
+            merged = {
+                k: torch.cat([previous[k], row[k][:, end:]], dim=1)
+                for k in ("loss_mask", "versions", "logprobs", "turn_ids")
+            }
             merged["turn_ids"][:, prompt_len:] = previous["turn_ids"].max() + 1
             # The proxy has already serialized these interactions. The worker
             # owns the dictionaries, but their underlying tensors can be shared.

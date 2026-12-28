@@ -1,4 +1,5 @@
 """Environment RPC conformance with a real child process."""
+
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
@@ -64,7 +65,7 @@ class WorkerClientTests(unittest.TestCase):
             if not guard.acquire(blocking=False):
                 raise RuntimeError("overlapping process creation")
             try:
-                await asyncio.sleep(.01)
+                await asyncio.sleep(0.01)
                 return await spawn(*args, **kwargs)
             finally:
                 guard.release()
@@ -77,7 +78,10 @@ class WorkerClientTests(unittest.TestCase):
             finally:
                 client.close()
 
-        with tempfile.TemporaryDirectory() as tmp, patch.object(asyncio, "create_subprocess_exec", guarded_spawn):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(asyncio, "create_subprocess_exec", guarded_spawn),
+        ):
             with ThreadPoolExecutor(max_workers=6) as pool:
                 replies = list(pool.map(run, range(6)))
         self.assertEqual(replies, [dict(payload=i, idx=0) for i in range(6)])
@@ -89,7 +93,7 @@ class WorkerClientTests(unittest.TestCase):
     def test_late_reply_cannot_leak_across_episodes(self):
         client = self.connect()
         self.assertEqual(client.exchange({})["idx"], 0)
-        client.worker.timeout = .05
+        client.worker.timeout = 0.05
         with self.assertRaises(TimeoutError):
             client.exchange({"late": True})
         self.assertIsNotNone(client.worker.process.returncode)

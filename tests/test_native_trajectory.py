@@ -4,8 +4,10 @@ import unittest
 from pathlib import Path
 
 
-@unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "transformers", "safetensors")),
-                     "requires the Qwen training environment")
+@unittest.skipUnless(
+    all(importlib.util.find_spec(name) for name in ("torch", "transformers", "safetensors")),
+    "requires the Qwen training environment",
+)
 class NativeTrajectoryTests(unittest.TestCase):
     def test_only_sampled_tokens_are_eligible_for_the_actor_loss(self):
         import torch
@@ -37,17 +39,33 @@ class NativeTrajectoryTests(unittest.TestCase):
             records = []
             for index, response in enumerate(([9], [7, 8], [10, 11, 12, 13])):
                 path = Path(directory) / f"{index}.pt"
-                torch.save({
-                    "prompt_ids": [2, 3], "response_ids": response,
-                    "old_logps": [-0.4] * len(response), "policy_version": "v0",
-                    "vision_layout": {}, "vision": {},
-                }, path)
+                torch.save(
+                    {
+                        "prompt_ids": [2, 3],
+                        "response_ids": response,
+                        "old_logps": [-0.4] * len(response),
+                        "policy_version": "v0",
+                        "vision_layout": {},
+                        "vision": {},
+                    },
+                    path,
+                )
                 records.append(str(path))
             episodes = [
-                {"identity": "success", "case": "same-snapshot", "policy_version": "v0",
-                 "reward": 1.0, "turns": records[:2]},
-                {"identity": "failure", "case": "same-snapshot", "policy_version": "v0",
-                 "reward": -0.1, "turns": records[2:]},
+                {
+                    "identity": "success",
+                    "case": "same-snapshot",
+                    "policy_version": "v0",
+                    "reward": 1.0,
+                    "turns": records[:2],
+                },
+                {
+                    "identity": "failure",
+                    "case": "same-snapshot",
+                    "policy_version": "v0",
+                    "reward": -0.1,
+                    "turns": records[2:],
+                },
             ]
             batch, stats, advantages = training_batch(episodes, 43, 0)
         self.assertEqual(stats["response_tokens"], 7)
@@ -63,22 +81,43 @@ class NativeTrajectoryTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             episodes = []
-            for i, reward in enumerate((0.,0.,1.,0.)):
+            for i, reward in enumerate((0.0, 0.0, 1.0, 0.0)):
                 path = Path(folder) / f"trace{i}.pt"
-                torch.save(dict(prompt_ids=[2,3], response_ids=[7]*(1+i), old_logps=[-.5]*(1+i),
-                                policy_version="test", vision_layout={}, vision={}), path)
-                episodes.append(dict(identity=str(i), state_key="root", policy_version="test", reward=reward,
-                                     case="same", inclusion=1. if i<2 else .5, pair=i//2, target=.4, proposal=.5,
-                                     turns=[str(path)]))
-            full, a, adv = training_batch(episodes,43,0)
-            pruned, b, _ = training_batch(episodes,43,0,skip_zero=True)
+                torch.save(
+                    dict(
+                        prompt_ids=[2, 3],
+                        response_ids=[7] * (1 + i),
+                        old_logps=[-0.5] * (1 + i),
+                        policy_version="test",
+                        vision_layout={},
+                        vision={},
+                    ),
+                    path,
+                )
+                episodes.append(
+                    dict(
+                        identity=str(i),
+                        state_key="root",
+                        policy_version="test",
+                        reward=reward,
+                        case="same",
+                        inclusion=1.0 if i < 2 else 0.5,
+                        pair=i // 2,
+                        target=0.4,
+                        proposal=0.5,
+                        turns=[str(path)],
+                    )
+                )
+            full, a, adv = training_batch(episodes, 43, 0)
+            pruned, b, _ = training_batch(episodes, 43, 0, skip_zero=True)
             self.assertEqual(len(pruned), 2)
-            with self.assertRaisesRegex(ValueError,"counted twice"):
-                training_batch([*episodes[:3],dict(episodes[-1],turns=episodes[0]["turns"])],43,0)
+            with self.assertRaisesRegex(ValueError, "counted twice"):
+                training_batch([*episodes[:3], dict(episodes[-1], turns=episodes[0]["turns"])], 43, 0)
             self.assertEqual(b["skipped_episodes"], 2)
-            for left,right in zip(full[2:],pruned,strict=True):
-                torch.testing.assert_close(left["advantages"]/a["trained_tokens"],
-                                           right["advantages"]/b["trained_tokens"])
+            for left, right in zip(full[2:], pruned, strict=True):
+                torch.testing.assert_close(
+                    left["advantages"] / a["trained_tokens"], right["advantages"] / b["trained_tokens"]
+                )
 
     def test_served_adapter_reloads_peft_keys(self):
         import torch

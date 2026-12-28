@@ -14,10 +14,11 @@ class SpecTests(unittest.TestCase):
         from roboareal.backends.journal import RunJournal
         from roboareal.backends.publication import active_binding, store_json
         from roboareal.synchronization import commit_full_publication
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             journal = RunJournal(root)
-            old = make_binding("roboareal-v0", 0, "a"*64, root, kind="full")
+            old = make_binding("roboareal-v0", 0, "a" * 64, root, kind="full")
             journal.initialize(old, {})
             checkpoint = journal.checkpoint(1) / "model"
             checkpoint.mkdir(parents=True)
@@ -27,14 +28,22 @@ class SpecTests(unittest.TestCase):
                 raise OSError("disk full")
 
             with self.assertRaises(OSError):
-                commit_full_publication(journal.registry, 1, "b"*64, checkpoint=checkpoint, prepare_commit=fail)
+                commit_full_publication(
+                    journal.registry, 1, "b" * 64, checkpoint=checkpoint, prepare_commit=fail
+                )
             self.assertEqual(active_binding(journal.registry), old)
             journal.recover({})
             checkpoint.mkdir(parents=True)
+
             def stage(pub):
-                store_json(checkpoint.parent / "native-update.json",
-                           {"group": 0, "publication": pub, "parameter_sha256_after": "b"*64})
-            commit_full_publication(journal.registry, 1, "b"*64, checkpoint=checkpoint, prepare_commit=stage)
+                store_json(
+                    checkpoint.parent / "native-update.json",
+                    {"group": 0, "publication": pub, "parameter_sha256_after": "b" * 64},
+                )
+
+            commit_full_publication(
+                journal.registry, 1, "b" * 64, checkpoint=checkpoint, prepare_commit=stage
+            )
             _, active, rows = journal.recover({})
             self.assertEqual(weight_path(active), checkpoint)
             self.assertEqual(len(rows), 1)
@@ -46,11 +55,18 @@ class SpecTests(unittest.TestCase):
             full.write_text(json.dumps({"method": "full"}))
             self.assertEqual(load_training_spec(full).to_dict(), {"method": "full"})
             lora = root / "lora.json"
-            lora.write_text(json.dumps({
-                "method": "lora", "rank": 16, "alpha": 32,
-                "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj"],
-                "layers": {"start": 4, "end": 7}, "dropout": 0.05,
-            }))
+            lora.write_text(
+                json.dumps(
+                    {
+                        "method": "lora",
+                        "rank": 16,
+                        "alpha": 32,
+                        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj"],
+                        "layers": {"start": 4, "end": 7},
+                        "dropout": 0.05,
+                    }
+                )
+            )
             spec = load_training_spec(lora)
             self.assertEqual(spec.to_dict()["lora"]["layers"], [4, 5, 6, 7])
             self.assertEqual(spec.to_dict()["lora"]["rank"], 16)
@@ -82,8 +98,10 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(weight_path(old).name, "adapter")
 
 
-@unittest.skipUnless(importlib.util.find_spec("torch") and importlib.util.find_spec("safetensors"),
-                     "requires torch and safetensors")
+@unittest.skipUnless(
+    importlib.util.find_spec("torch") and importlib.util.find_spec("safetensors"),
+    "requires torch and safetensors",
+)
 class DigestTests(unittest.TestCase):
     def test_full_model_file_digest_matches_loaded_parameters(self):
         import torch
@@ -95,6 +113,7 @@ class DigestTests(unittest.TestCase):
                 super().__init__()
                 self.a = torch.nn.Linear(3, 2)
                 self.b = torch.nn.Linear(2, 1)
+
             def forward(self, x):
                 return self.b(self.a(x))
 
@@ -102,8 +121,10 @@ class DigestTests(unittest.TestCase):
         model = Tiny()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            save_file({name: p.detach().contiguous() for name, p in model.named_parameters()},
-                      root / "model.safetensors")
+            save_file(
+                {name: p.detach().contiguous() for name, p in model.named_parameters()},
+                root / "model.safetensors",
+            )
             self.assertEqual(full_model_digest(root), full_parameters_digest(model))
             with torch.no_grad():
                 model.a.weight.add_(1)
@@ -121,18 +142,34 @@ class DigestTests(unittest.TestCase):
                 self.self_attn.q_proj = torch.nn.Linear(2, 2)
                 self.self_attn.v_proj = torch.nn.Linear(2, 2)
                 self.self_attn.o_proj = torch.nn.Linear(2, 2)
+
         class Tiny(torch.nn.Module):
             def __init__(self):
                 super().__init__()
                 self.layers = torch.nn.ModuleList([Layer() for _ in range(4)])
-        spec = TrainingSpec.from_dict({"method": "lora", "rank": 4, "alpha": 8,
-                                       "target_modules": ["q_proj", "v_proj"], "layers": [1, 3]})
+
+        spec = TrainingSpec.from_dict(
+            {
+                "method": "lora",
+                "rank": 4,
+                "alpha": 8,
+                "target_modules": ["q_proj", "v_proj"],
+                "layers": [1, 3],
+            }
+        )
         names = resolve_lora_targets(Tiny(), spec)
-        self.assertEqual(names, [
-            "layers.1.self_attn.q_proj", "layers.1.self_attn.v_proj",
-            "layers.3.self_attn.q_proj", "layers.3.self_attn.v_proj",
-        ])
-        spec_all = TrainingSpec.from_dict({"method": "lora", "rank": 4, "alpha": 8, "target_modules": ["q_proj"]})
+        self.assertEqual(
+            names,
+            [
+                "layers.1.self_attn.q_proj",
+                "layers.1.self_attn.v_proj",
+                "layers.3.self_attn.q_proj",
+                "layers.3.self_attn.v_proj",
+            ],
+        )
+        spec_all = TrainingSpec.from_dict(
+            {"method": "lora", "rank": 4, "alpha": 8, "target_modules": ["q_proj"]}
+        )
         self.assertEqual(resolve_lora_targets(Tiny(), spec_all), ["q_proj"])
 
 

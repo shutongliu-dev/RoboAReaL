@@ -11,8 +11,12 @@ from roboareal.metrics import evidence, percentiles, utilization
 class EvidenceTests(unittest.TestCase):
     def test_checkpoint_validation_and_transfer_can_overlap(self):
         from roboareal.metrics import stage_timings
-        row = dict(checkpoint_written_ns=11, checkpoint_verified_ns=19,
-                   publication=dict(sync_started_ns=14, sync_finished_ns=21))
+
+        row = dict(
+            checkpoint_written_ns=11,
+            checkpoint_verified_ns=19,
+            publication=dict(sync_started_ns=14, sync_finished_ns=21),
+        )
         self.assertEqual(stage_timings(row)["verification_xccl_overlap"], (14, 19))
         row["checkpoint_verified_ns"] = 12
         self.assertEqual(stage_timings(row)["verification_xccl_overlap"], (14, 14))
@@ -34,20 +38,38 @@ class EvidenceTests(unittest.TestCase):
         self.folder.mkdir(parents=True)
         admission = {"group": 0, "admitted_ns": 1_000_000_000, "policy": initial}
         store_json(self.folder / "admission.json", admission)
-        self.row = {"agent": "custom", "policy_version": "1" * 16,
-                    "turns": ["/private/path"], "metrics": {"physics_steps": 40, "success": True}}
+        self.row = {
+            "agent": "custom",
+            "policy_version": "1" * 16,
+            "turns": ["/private/path"],
+            "metrics": {"physics_steps": 40, "success": True},
+        }
         self.group = {**admission, "completed_ns": 2_000_000_000, "episodes": [self.row]}
         store_json(self.folder / "rollouts.json", self.group)
-        publication = dict(previous=initial, active=active, routing_committed_ns=3_000_000_000,
-                           publish_started_ns=2_900_000_000)
+        publication = dict(
+            previous=initial,
+            active=active,
+            routing_committed_ns=3_000_000_000,
+            publish_started_ns=2_900_000_000,
+        )
         checkpoint = journal.checkpoint(1)
         checkpoint.mkdir(parents=True)
-        store_json(checkpoint / "native-update.json", dict(
-            group=0, behavior_revision=0, source_revision=0, lag=0, logp_mae=.01,
-            behavior_sha256="1" * 64, parameter_sha256_after="2" * 64,
-            training_started_ns=2_000_000_000, optimizer_finished_ns=2_800_000_000,
-            masks={"turns": 1, "response_tokens": 10, "trained_tokens": 8, "context_tokens_in_loss": 0},
-            publication=publication))
+        store_json(
+            checkpoint / "native-update.json",
+            dict(
+                group=0,
+                behavior_revision=0,
+                source_revision=0,
+                lag=0,
+                logp_mae=0.01,
+                behavior_sha256="1" * 64,
+                parameter_sha256_after="2" * 64,
+                training_started_ns=2_000_000_000,
+                optimizer_finished_ns=2_800_000_000,
+                masks={"turns": 1, "response_tokens": 10, "trained_tokens": 8, "context_tokens_in_loss": 0},
+                publication=publication,
+            ),
+        )
 
     def test_includes_rejected_work_in_denominator_and_no_private_paths(self):
         other = self.folder.parent / "0001"
@@ -64,7 +86,8 @@ class EvidenceTests(unittest.TestCase):
     def test_step_cache_reports_delivered_and_executed_chunks_separately(self):
         self.row["metrics"]["transitions"] = [
             dict(reused=True, source="coalesced", terminal=False, elapsed_ns=250000),
-            dict(reused=False, source="miss", terminal=True, elapsed_ns=500000)]
+            dict(reused=False, source="miss", terminal=True, elapsed_ns=500000),
+        ]
         store_json(self.folder / "rollouts.json", self.group)
         result = evidence(self.root)
         self.assertNotIn("physics_steps_s", result)
@@ -76,14 +99,17 @@ class EvidenceTests(unittest.TestCase):
     def test_validate_per_rank_clocks_and_absent_events(self):
         step = self.root / "checkpoints/v1/native-update.json"
         record = json.loads(step.read_text())
-        phases = [dict(stage="collate", offset_ns=0, elapsed_ns=500000, cpu_ns=20000),
-                  dict(stage="score", offset_ns=500000, elapsed_ns=5000000, cpu_ns=300, stream_ms=4.2)]
-        record["ranks"] = [dict(rank=0, response_tokens=8, input_tokens=50, peak_mib=1234,
-                                microbatches=1, phases=phases)]
+        phases = [
+            dict(stage="collate", offset_ns=0, elapsed_ns=500000, cpu_ns=20000),
+            dict(stage="score", offset_ns=500000, elapsed_ns=5000000, cpu_ns=300, stream_ms=4.2),
+        ]
+        record["ranks"] = [
+            dict(rank=0, response_tokens=8, input_tokens=50, peak_mib=1234, microbatches=1, phases=phases)
+        ]
         store_json(step, record)
         summary = evidence(self.root)["rank_phases"]["0"]
         self.assertNotIn("stream_ms", summary["collate"])
-        self.assertEqual(summary["collate"]["wall_ms"]["p50"], .5)
+        self.assertEqual(summary["collate"]["wall_ms"]["p50"], 0.5)
         self.assertEqual(summary["score"]["stream_ms"]["p95"], 4.2)
         phases[-1]["offset_ns"] = 4
         store_json(step, record)
@@ -91,11 +117,32 @@ class EvidenceTests(unittest.TestCase):
             evidence(self.root)
 
     def test_control_accounting_and_last_process_timing_are_separate(self):
-        self.row["metrics"].update(reset=dict(images_reused=True), transitions=[
-            dict(reused=False, source="miss", terminal=False, elapsed_ns=400, controls=30,
-                 reused_controls=20, segments=3, reused_segments=2, cross_view_hits=1, camera_fills=1),
-            dict(reused=True, source="hit", terminal=True, elapsed_ns=200, controls=10,
-                 reused_controls=10, images_reused=True)])
+        self.row["metrics"].update(
+            reset=dict(images_reused=True),
+            transitions=[
+                dict(
+                    reused=False,
+                    source="miss",
+                    terminal=False,
+                    elapsed_ns=400,
+                    controls=30,
+                    reused_controls=20,
+                    segments=3,
+                    reused_segments=2,
+                    cross_view_hits=1,
+                    camera_fills=1,
+                ),
+                dict(
+                    reused=True,
+                    source="hit",
+                    terminal=True,
+                    elapsed_ns=200,
+                    controls=10,
+                    reused_controls=10,
+                    images_reused=True,
+                ),
+            ],
+        )
         store_json(self.folder / "rollouts.json", self.group)
         physical = dict(step=dict(counts=dict(controls=14, physics_substeps=350)))
         store_json(self.root / "resource-profile.json", dict(simulation=physical))
@@ -108,31 +155,38 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(stats["reused_terminal_chunks"], 1)
         self.assertEqual(stats["reused_camera_sets"], 1)
         self.assertEqual(stats["reused_segments"], 2)
-        self.assertEqual(stats["control_reuse_fraction"], .75)
+        self.assertEqual(stats["control_reuse_fraction"], 0.75)
         self.assertEqual(stats["cross_view_hits"], 1)
         self.assertEqual(stats["camera_fills"], 1)
         self.assertEqual(result["calls"]["reused_reset_camera_sets"], 1)
         self.assertEqual(result["simulation_last_session"], physical)
 
     def test_wire_totals_without_per_tick_profiling(self):
-        rpc = dict(step=dict(calls=3, failures=1, sent_bytes=17, received_bytes=32),
-                   snapshot=dict(calls=1, failures=0, sent_bytes=4, received_bytes=22))
-        store_json(self.root / "resource-profile.json",
-                   dict(simulator_rpc=rpc, bundled_simulator_reads=dict(snapshot=5, state=2)))
+        rpc = dict(
+            step=dict(calls=3, failures=1, sent_bytes=17, received_bytes=32),
+            snapshot=dict(calls=1, failures=0, sent_bytes=4, received_bytes=22),
+        )
+        store_json(
+            self.root / "resource-profile.json",
+            dict(simulator_rpc=rpc, bundled_simulator_reads=dict(snapshot=5, state=2)),
+        )
         result = evidence(self.root)
         self.assertNotIn("simulation_last_session", result)
-        self.assertEqual(result["simulator_transport_last_session"],
-                         dict(calls=4, failures=1, sent_bytes=21, received_bytes=54, read_calls=1, bundled_reads=7))
+        self.assertEqual(
+            result["simulator_transport_last_session"],
+            dict(calls=4, failures=1, sent_bytes=21, received_bytes=54, read_calls=1, bundled_reads=7),
+        )
 
     def test_simulator_redo_excluded_from_committed_step_counts(self):
         self.row["metrics"]["continuations"] = [
             dict(kind="checkpoint", elapsed_ns=750000),
-            dict(kind="recovered", elapsed_ns=22500000, replayed=2)]
+            dict(kind="recovered", elapsed_ns=22500000, replayed=2),
+        ]
         store_json(self.folder / "rollouts.json", self.group)
         result = evidence(self.root)
         self.assertEqual(result["calls"]["physics_steps"], 40)
         summary = result["simulator_continuations"]
-        self.assertEqual(summary["checkpoint_ms"]["p50"], .75)
+        self.assertEqual(summary["checkpoint_ms"]["p50"], 0.75)
         self.assertEqual(summary["recovery_ms"]["p95"], 22.5)
         self.assertEqual(summary["replayed_chunks"], 2)
 
@@ -162,8 +216,9 @@ class EvidenceTests(unittest.TestCase):
         record = json.loads(step.read_text())
         with self.assertRaisesRegex(ValueError, "rank receipt"):
             evidence(self.root)
-        record["ranks"] = [dict(rank=i, response_tokens=4, input_tokens=134, microbatches=1,
-                                peak_mib=1000) for i in range(2)]
+        record["ranks"] = [
+            dict(rank=i, response_tokens=4, input_tokens=134, microbatches=1, peak_mib=1000) for i in range(2)
+        ]
         store_json(step, record)
         self.assertEqual(evidence(self.root)["ranks"]["1"]["responses"], 4)
         record["ranks"][0]["response_tokens"] = 5

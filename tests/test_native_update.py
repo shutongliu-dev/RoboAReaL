@@ -24,8 +24,14 @@ class ParityTests(unittest.TestCase):
         batches = []
         for version, values in [(3, current), (2, stale)]:
             raw = torch.tensor([[False] + [True] * len(values)])
-            batches.append(dict(input_token_loss_mask=raw, loss_mask=raw.roll(-1, -1).float(),
-                                versions=torch.where(raw, version, -1), logprobs=torch.zeros_like(raw).float()))
+            batches.append(
+                dict(
+                    input_token_loss_mask=raw,
+                    loss_mask=raw.roll(-1, -1).float(),
+                    versions=torch.where(raw, version, -1),
+                    logprobs=torch.zeros_like(raw).float(),
+                )
+            )
         tagged = audit.label(batches, version=3)
         self.assertNotIn("robot_logp_group", batches[0])
         loss = audit.wrap(lambda logp, entropy, inputs, *, factor: logp.sum() * factor)
@@ -33,24 +39,24 @@ class ParityTests(unittest.TestCase):
         for group, values in [(1, stale), (0, current)]:
             if omit and not group:
                 continue
-            logits = torch.tensor([*values, 20.], requires_grad=True)
+            logits = torch.tensor([*values, 20.0], requires_grad=True)
             loss(logits, None, tagged[group], factor=2).backward()
-            torch.testing.assert_close(logits.grad, torch.full_like(logits, 2.))
+            torch.testing.assert_close(logits.grad, torch.full_like(logits, 2.0))
         return audit.verify(None)
 
     def test_checks_current_groups_and_tolerates_finite_policy_lag(self):
-        mean, p95 = self.check_groups([.10, .12], [1., 2.])
-        self.assertAlmostEqual(mean, .11)
-        self.assertAlmostEqual(p95, .119)
+        mean, p95 = self.check_groups([0.10, 0.12], [1.0, 2.0])
+        self.assertAlmostEqual(mean, 0.11)
+        self.assertAlmostEqual(p95, 0.119)
         # A tiny failing group cannot be hidden by another group's many tokens.
         with self.assertRaisesRegex(ValueError, "parity"):
-            self.check_groups([.16], [0.] * 100)
+            self.check_groups([0.16], [0.0] * 100)
         with self.assertRaisesRegex(ValueError, "parity"):
-            self.check_groups([0.] * 9 + [1.], [0.])
+            self.check_groups([0.0] * 9 + [1.0], [0.0])
         with self.assertRaisesRegex(ValueError, "Non-finite"):
-            self.check_groups([0.], [float("nan")])
+            self.check_groups([0.0], [float("nan")])
         with self.assertRaisesRegex(ValueError, "cover"):
-            self.check_groups([0.], [0.], omit=True)
+            self.check_groups([0.0], [0.0], omit=True)
 
 
 def exercise_recovery(actor, mesh, root):
@@ -76,7 +82,7 @@ def exercise_recovery(actor, mesh, root):
     def initialize():
         torch.manual_seed(45)
         actor.model = fully_shard(Policy(), mesh=mesh, reshard_after_forward=True)
-        actor.optimizer = torch.optim.AdamW(actor.model.adapter.parameters(), lr=.01)
+        actor.optimizer = torch.optim.AdamW(actor.model.adapter.parameters(), lr=0.01)
 
     def advance(index):
         actor.optimizer.zero_grad()
@@ -150,8 +156,8 @@ def exercise_frozen_lora(rank, mesh, config, root):
         actor.model = fully_shard(actor.model, mesh=mesh["dp_sp"]).train()
         params = [p for p in actor.model.parameters() if p.requires_grad]
         assert len(params) == 4
-        actor.optimizer = torch.optim.SGD(params, lr=.1)
-        actor.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(actor.optimizer, lambda _: 1.)
+        actor.optimizer = torch.optim.SGD(params, lr=0.1)
+        actor.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(actor.optimizer, lambda _: 1.0)
         values = []
 
         def collect(*_):
@@ -167,9 +173,11 @@ def exercise_frozen_lora(rank, mesh, config, root):
             mask = group["loss_mask"]
             assert mask.sum() == 2 + rank
             assert len(mask) == (2 if packed else 2 + rank)
-            logp, = actor.compute_logp([group])
+            (logp,) = actor.compute_logp([group])
             group["logprobs"] = logp.reshape_as(mask).roll(1, -1)
-            data = actor.compute_advantages([group], max_lag=1, ledger=root / f"visual-{frozen}-{packed}.jsonl")
+            data = actor.compute_advantages(
+                [group], max_lag=1, ledger=root / f"visual-{frozen}-{packed}.jsonl"
+            )
             if packed:
                 last = actor.receipt["groups"][-1]
                 assert (last["calls"], last["learner_rows"]) == (3, 2)
@@ -210,8 +218,13 @@ def exercise_actor(rank, world_size, folder, method):
             return Output(logits=self.head(input_ids.reshape(-1)[logits_to_keep]).unsqueeze(0))
 
     root = Path(folder)
-    dist.init_process_group("gloo", init_method=(root / "store").as_uri(),
-                            rank=rank, world_size=world_size, timeout=timedelta(seconds=80))
+    dist.init_process_group(
+        "gloo",
+        init_method=(root / "store").as_uri(),
+        rank=rank,
+        world_size=world_size,
+        timeout=timedelta(seconds=80),
+    )
     try:
         cfg = Path(__file__).resolve().parents[1] / "configs/cluster/libero-6gpu.yaml"
         reuse = method != "recompute"
@@ -227,23 +240,25 @@ def exercise_actor(rank, world_size, folder, method):
         mesh = init_device_mesh("cpu", (world_size, 1), mesh_dim_names=("dp_sp", "tp"))
         actor.world_mesh = mesh
         actor.model = fully_shard(TinyPolicy(), mesh=mesh["dp_sp"], reshard_after_forward=True)
-        actor.optimizer = torch.optim.SGD(actor.model.parameters(), lr=.1)
-        actor.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(actor.optimizer, lambda _: 1.)
+        actor.optimizer = torch.optim.SGD(actor.model.parameters(), lr=0.1)
+        actor.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(actor.optimizer, lambda _: 1.0)
 
         for version in range(3 if reuse else 2):
             actor.set_version(version)
             lengths = [1, 2] if rank == 0 else [1, 2, 3]
-            group = toy_group(lengths, [1, len(lengths) - 1], [0., 1.], revision=version)
+            group = toy_group(lengths, [1, len(lengths) - 1], [0.0, 1.0], revision=version)
             group["input_ids"][0, 2] = 7
-            group["robot_dispatch"] = [dict(id=f"{rank + world_size * version:032x}", revision=version)] * len(lengths)
+            group["robot_dispatch"] = [
+                dict(id=f"{rank + world_size * version:032x}", revision=version)
+            ] * len(lengths)
             group["multi_modal_input"] = [{} for _ in lengths]
-            logp, = actor.compute_logp([group])
+            (logp,) = actor.compute_logp([group])
             if not reuse:
                 group["prox_logp"] = logp
             group["logprobs"] = logp.reshape_as(group["loss_mask"]).roll(1, -1)
             if version == 2 and rank == 1:
                 # Only one rank disagrees with the learner. Neither may step.
-                group["logprobs"] += .3
+                group["logprobs"] += 0.3
             data = actor.compute_advantages([group], max_lag=1, ledger=root / "learner.jsonl")
             before = actor.model.head.weight.full_tensor().detach().clone()
             if version == 2:
@@ -265,22 +280,23 @@ def exercise_actor(rank, world_size, folder, method):
             # supervised tokens respectively, the latter split across two calls.
             dense = before.requires_grad_()
             scores = dense.log_softmax(-1)
-            advantage = .5 / (2 ** -.5 + 1e-6)
+            advantage = 0.5 / (2**-0.5 + 1e-6)
             good = (scores[5, 6] + scores[6, 6]) / 2 + (2 * scores[5, 6] + 3 * scores[6, 6]) / 5
             loss = advantage * (2 * scores[5, 7] - good) / 4
-            grad, = torch.autograd.grad(loss, dense)
-            torch.testing.assert_close(after, before - .1 * grad, rtol=1e-5, atol=1e-6)
+            (grad,) = torch.autograd.grad(loss, dense)
+            torch.testing.assert_close(after, before - 0.1 * grad, rtol=1e-5, atol=1e-6)
         if rank == 0:
             actor.ledger.close()
         if not reuse:
             exercise_recovery(actor, mesh["dp_sp"], root)
             exercise_frozen_lora(rank, mesh, actor.config, root)
             from roboareal.trainer.logprob_parity import TrainingLogprobs
-            for current, expected in [(True, (.12, .36)), (rank == 1, (.11, .36)), (False, None)]:
+
+            for current, expected in [(True, (0.12, 0.36)), (rank == 1, (0.11, 0.36)), (False, None)]:
                 audit = TrainingLogprobs()
                 audit.expected = [(5, current)]
                 audit.indices = [torch.ones(5, dtype=torch.int32)]
-                audit.deltas = [torch.tensor([.12] * 5 if rank == 0 else [.425, .1, 0., 0., .025])]
+                audit.deltas = [torch.tensor([0.12] * 5 if rank == 0 else [0.425, 0.1, 0.0, 0.0, 0.025])]
                 observed = audit.verify(dist.group.WORLD)
                 if expected is None:
                     assert observed is None
@@ -297,8 +313,14 @@ class NativeUpdateTests(unittest.TestCase):
         import torch.multiprocessing as mp
         from roboareal.rollout.ledger import read_ledger
 
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(
-            os.environ, TORCH_COMPILE_DISABLE="1", MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"], AREAL_ROOT=tmp
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(
+                os.environ,
+                TORCH_COMPILE_DISABLE="1",
+                MODEL=os.environ["ROBOAREAL_TEST_PROCESSOR"],
+                AREAL_ROOT=tmp,
+            ),
         ):
             methods = ("recompute", "reuse_train_logp", "loglinear")
             for name in methods:
@@ -311,13 +333,17 @@ class NativeUpdateTests(unittest.TestCase):
                 self.assertEqual([e["revision"] for e in events[1:]], [1, 2])
                 for step in events[1:]:
                     self.assertTrue(step["applied"])
-                    self.assertEqual(step["logp_error"], [0., 0.])
+                    self.assertEqual(step["logp_error"], [0.0, 0.0])
                     self.assertEqual(step["rank_tokens"], [3, 6])
-                    self.assertEqual([(g["rank"], g["calls"], g["input_tokens"]) for g in step["groups"]],
-                                     [(0, 2, 7), (1, 3, 12)])
-                    self.assertGreater(step["grad_norm"], 0.)
+                    self.assertEqual(
+                        [(g["rank"], g["calls"], g["input_tokens"]) for g in step["groups"]],
+                        [(0, 2, 7), (1, 3, 12)],
+                    )
+                    self.assertGreater(step["grad_norm"], 0.0)
             for version in range(2):
-                weights = [torch.load(Path(tmp) / name / f"weights-{version}.pt", weights_only=True)
-                           for name in methods]
+                weights = [
+                    torch.load(Path(tmp) / name / f"weights-{version}.pt", weights_only=True)
+                    for name in methods
+                ]
                 for other in weights[1:]:
                     torch.testing.assert_close(weights[0], other, rtol=0, atol=0)

@@ -24,8 +24,10 @@ class Event:
 
 class ProfileTests(unittest.TestCase):
     def test_nonblocking_and_consecutive_phases(self):
-        with patch("time.perf_counter_ns", side_effect=[10, 13, 22]), patch(
-                "time.process_time_ns", side_effect=[30, 36, 42]):
+        with (
+            patch("time.perf_counter_ns", side_effect=[10, 13, 22]),
+            patch("time.process_time_ns", side_effect=[30, 36, 42]),
+        ):
             clock = StepClock(Event)
             clock.finish("collate")
             clock.finish("score")

@@ -4,6 +4,7 @@ Agents only need a URL (and optional bearer token). Chat/Responses traffic goes
 to AReaL's OpenAI proxy; robotics resources use this gateway. The same service
 also provides an MCP-style JSON-RPC endpoint (initialize, tools/list, tools/call).
 """
+
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -65,8 +66,10 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if self.server.tools_only:
             # An episode client can invoke registered tools but cannot set its
             # own reward or access simulator reset, snapshot and admin routes.
-            if not ((method == "GET" and path in ("/health", "/v1/tools"))
-                    or (method == "POST" and (path == "/mcp" or parts[:2] == ["v1", "tools"]))):
+            if not (
+                (method == "GET" and path in ("/health", "/v1/tools"))
+                or (method == "POST" and (path == "/mcp" or parts[:2] == ["v1", "tools"]))
+            ):
                 raise KeyError("Route unavailable to a scoped tool client")
             sid = self.server.default_session_id
             if path == "/mcp":
@@ -83,17 +86,24 @@ class GatewayHandler(BaseHTTPRequestHandler):
             return self._mcp(gateway, body)
         if method == "POST" and parts[:2] == ["v1", "sessions"] and len(parts) == 2:
             session = gateway.open_agent_session(
-                body.get("owner", "external-agent"), session_id=body.get("session_id"),
-                policy=body.get("policy"), capabilities=body.get("capabilities"),
-                metadata=body.get("metadata"))
+                body.get("owner", "external-agent"),
+                session_id=body.get("session_id"),
+                policy=body.get("policy"),
+                capabilities=body.get("capabilities"),
+                metadata=body.get("metadata"),
+            )
             return {"session": session.to_dict()}
         if parts[:2] == ["v1", "sessions"] and len(parts) >= 3:
             sid, action = parts[2], parts[3:]
             if method == "GET" and not action:
                 return {"session": gateway.sessions.get(sid).to_dict()}
             if method == "POST" and action == ["reward"]:
-                return gateway.reward(sid, body.get("value"), interaction_id=body.get("interaction_id"),
-                                      breakdown=body.get("breakdown"))
+                return gateway.reward(
+                    sid,
+                    body.get("value"),
+                    interaction_id=body.get("interaction_id"),
+                    breakdown=body.get("breakdown"),
+                )
             if method == "POST" and action == ["finalize"]:
                 return gateway.finalize_session(sid)
             if method == "GET" and action == ["trajectory"]:
@@ -103,9 +113,13 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 env_id = gateway.sessions.get(sid).metadata.get("environment_session")
                 if op == "open":
                     env_id, observation = gateway.open_environment(
-                        body["profile"], body.get("owner", gateway.sessions.get(sid).owner),
-                        seed=body.get("seed"), options=body.get("options"),
-                        metadata=body.get("metadata"), parent_agent=sid)
+                        body["profile"],
+                        body.get("owner", gateway.sessions.get(sid).owner),
+                        seed=body.get("seed"),
+                        options=body.get("options"),
+                        metadata=body.get("metadata"),
+                        parent_agent=sid,
+                    )
                     return {"environment_session": env_id, "observation": observation}
                 if op == "reset":
                     return gateway.environments.reset(env_id, body["seed"], body.get("options"))
@@ -120,22 +134,34 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 if op == "close":
                     return {"closed": gateway.environments.close(env_id)}
             if method == "POST" and action == ["state", "snapshot"]:
-                handle = gateway.snapshot(sid, agent_context=body.get("agent_context"),
-                                          controller_state=body.get("controller_state"),
-                                          rng=body.get("rng"), tool_state=body.get("tool_state"),
-                                          observations=body.get("observations"),
-                                          pending_ops=body.get("pending_ops"),
-                                          complete=bool(body.get("complete", False)))
+                handle = gateway.snapshot(
+                    sid,
+                    agent_context=body.get("agent_context"),
+                    controller_state=body.get("controller_state"),
+                    rng=body.get("rng"),
+                    tool_state=body.get("tool_state"),
+                    observations=body.get("observations"),
+                    pending_ops=body.get("pending_ops"),
+                    complete=bool(body.get("complete", False)),
+                )
                 return {"handle": handle.to_dict()}
             if method == "POST" and action == ["state", "restore"]:
-                bundle = gateway.restore(sid, body["key"], require_complete=bool(body.get("require_complete", True)))
-                return {"restored": bundle.session_id, "agent_context": bundle.agent_context,
-                        "tool_state": bundle.tool_state, "controller_state": bundle.controller_state,
-                        "observations": bundle.observations, "rng": bundle.rng,
-                        "policy_revision": bundle.policy_revision}
+                bundle = gateway.restore(
+                    sid, body["key"], require_complete=bool(body.get("require_complete", True))
+                )
+                return {
+                    "restored": bundle.session_id,
+                    "agent_context": bundle.agent_context,
+                    "tool_state": bundle.tool_state,
+                    "controller_state": bundle.controller_state,
+                    "observations": bundle.observations,
+                    "rng": bundle.rng,
+                    "policy_revision": bundle.policy_revision,
+                }
             if method == "POST" and action == ["state", "fork"]:
-                child, obs = gateway.fork(sid, body["session_id"], rng=body.get("rng"),
-                                          complete=bool(body.get("complete", True)))
+                child, obs = gateway.fork(
+                    sid, body["session_id"], rng=body.get("rng"), complete=bool(body.get("complete", True))
+                )
                 return {"session": child.to_dict(), "observation": obs}
         if method == "POST" and parts[:2] == ["v1", "tools"]:
             if parts[2:] == ["call"]:
@@ -144,11 +170,18 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 name = parts[2]
             else:
                 raise KeyError(f"No route for {method} {path}")
-            return {"result": gateway.call_tool(name, body.get("arguments", {}),
-                                                session_id=body.get("session_id"))}
+            return {
+                "result": gateway.call_tool(
+                    name, body.get("arguments", {}), session_id=body.get("session_id")
+                )
+            }
         if method == "POST" and parts[:2] == ["v1", "reward"]:
-            return gateway.reward(body["session_id"], body.get("value"),
-                                  interaction_id=body.get("interaction_id"), breakdown=body.get("breakdown"))
+            return gateway.reward(
+                body["session_id"],
+                body.get("value"),
+                interaction_id=body.get("interaction_id"),
+                breakdown=body.get("breakdown"),
+            )
         raise KeyError(f"No route for {method} {path}")
 
     def _mcp(self, gateway, body):
@@ -157,28 +190,36 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if method == "notifications/initialized":
             return {}
         if method == "initialize":
-            result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
-                      "serverInfo": {"name": "roboareal-resource-gateway", "version": "1.0"}}
+            result = {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "roboareal-resource-gateway", "version": "1.0"},
+            }
         elif method == "tools/list":
-            result = {"tools": [
-                {"name": tool.name, "description": tool.description,
-                 "inputSchema": tool.input_schema} for tool in gateway.tools.tools.values()
-            ]}
+            result = {
+                "tools": [
+                    {"name": tool.name, "description": tool.description, "inputSchema": tool.input_schema}
+                    for tool in gateway.tools.tools.values()
+                ]
+            }
         elif method == "tools/call":
             params = body.get("params", {})
             session_id = params.get("session_id") or self.server.default_session_id
-            value = gateway.call_tool(params["name"], params.get("arguments", {}),
-                                      session_id=session_id)
+            value = gateway.call_tool(params["name"], params.get("arguments", {}), session_id=session_id)
             meta, images = separate_views(value)
             result = {"content": [{"type": "text", "text": json.dumps(meta, default=str)}]}
-            result["content"].extend({"type": "image", "data": image, "mimeType": "image/jpeg"}
-                                     for image in images)
+            result["content"].extend(
+                {"type": "image", "data": image, "mimeType": "image/jpeg"} for image in images
+            )
             if isinstance(meta, dict):
                 # Repeating encoded pixels in structured text can spill to disk in MCP clients.
                 result["structuredContent"] = meta
         else:
-            return {"jsonrpc": "2.0", "id": request_id,
-                    "error": {"code": -32601, "message": f"Unknown method: {method}"}}
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {"code": -32601, "message": f"Unknown method: {method}"},
+            }
         return {"jsonrpc": "2.0", "id": request_id, "result": result}
 
     def _handle(self, method):
@@ -203,8 +244,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def serve_gateway(gateway, *, host="127.0.0.1", port=0, api_key=None, default_session_id=None,
-                  tools_only=False):
+def serve_gateway(
+    gateway, *, host="127.0.0.1", port=0, api_key=None, default_session_id=None, tools_only=False
+):
     """Run the HTTP ResourceGateway in a daemon thread; yields (server, url)."""
     if tools_only and (not api_key or not default_session_id):
         raise ValueError("A scoped tool gateway needs a key and session")
@@ -215,7 +257,9 @@ def serve_gateway(gateway, *, host="127.0.0.1", port=0, api_key=None, default_se
     server.gateway = gateway
     server.api_key = api_key
     server.default_session_id = default_session_id
-    thread = threading.Thread(target=server.serve_forever, args=(.025,), name="roboareal-gateway", daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, args=(0.025,), name="roboareal-gateway", daemon=True
+    )
     thread.start()
     try:
         yield server, f"http://{host}:{server.server_address[1]}"

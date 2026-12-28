@@ -21,10 +21,14 @@ def names(function):
 class RuntimeTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("packaging"), "requires version comparison")
     def test_gated_delta_backward_check_follows_fla_dispatch(self):
-        with (patch.dict(native_runtime.os.environ, clear=True),
-              patch.object(native_runtime, "find_spec", return_value=True) as available,
-              patch.object(native_runtime, "version", return_value="3.5.0") as version,
-              patch.object(native_runtime, "import_module", side_effect=ValueError("TVM registry conflict")) as load):
+        with (
+            patch.dict(native_runtime.os.environ, clear=True),
+            patch.object(native_runtime, "find_spec", return_value=True) as available,
+            patch.object(native_runtime, "version", return_value="3.5.0") as version,
+            patch.object(
+                native_runtime, "import_module", side_effect=ValueError("TVM registry conflict")
+            ) as load,
+        ):
             native_runtime.check_tilelang(False)
             load.assert_not_called()
             with self.assertRaisesRegex(RuntimeError, "FLA backward"):
@@ -45,8 +49,12 @@ class RuntimeTests(unittest.TestCase):
         def linear(inputs, outputs):
             return SimpleNamespace(in_features=inputs, out_features=outputs)
 
-        layer = SimpleNamespace(q_proj=linear(2560, 8192), k_proj=linear(2560, 1024),
-                                v_proj=linear(2560, 1024), o_proj=linear(4096, 2560))
+        layer = SimpleNamespace(
+            q_proj=linear(2560, 8192),
+            k_proj=linear(2560, 1024),
+            v_proj=linear(2560, 1024),
+            o_proj=linear(4096, 2560),
+        )
         dims = dict(qkv_proj=(2560, 6144), o_proj=(4096, 2560))
         with self.assertRaisesRegex(RuntimeError, "qkv_proj.*10240.*6144"):
             native_runtime.check_lora_shapes(layer, dims.get)
@@ -65,9 +73,11 @@ class RuntimeTests(unittest.TestCase):
             self.assertTrue(command[-1].endswith(".o"))
             raise FileNotFoundError
 
-        with (patch.dict(native_runtime.os.environ, CUDA_HOME="/test/cu"),
-              patch.object(native_runtime.subprocess, "run", side_effect=compile_command),
-              self.assertRaisesRegex(RuntimeError, "C\\+\\+20")):
+        with (
+            patch.dict(native_runtime.os.environ, CUDA_HOME="/test/cu"),
+            patch.object(native_runtime.subprocess, "run", side_effect=compile_command),
+            self.assertRaisesRegex(RuntimeError, "C\\+\\+20"),
+        ):
             native_runtime.check_compiler()
 
     def test_scheduler_contract_is_checked_without_launching(self):
@@ -86,8 +96,10 @@ class RuntimeTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("packaging"), "requires the native training environment")
     def test_cutlass_jit_signature(self):
         ffi = SimpleNamespace(make_kwargs_wrapper=lambda target, arg_names: None)
-        with (patch.object(native_runtime, "version", return_value="4.9.0") as release,
-              patch.object(native_runtime, "import_module", return_value=ffi) as load):
+        with (
+            patch.object(native_runtime, "version", return_value="4.9.0") as release,
+            patch.object(native_runtime, "import_module", return_value=ffi) as load,
+        ):
             with self.assertRaisesRegex(RuntimeError, "map_dataclass_to_tuple"):
                 native_runtime.check_cutlass()
             ffi.make_kwargs_wrapper = lambda target, arg_names, map_dataclass_to_tuple=None: None
@@ -105,8 +117,10 @@ class ControllerContractTests(unittest.TestCase):
 
         actor = RobotActor.__new__(RobotActor)
         calls = []
-        with (patch.object(FSDPPPOActor, "onload", side_effect=lambda: calls.append("resume")),
-              patch.object(FSDPPPOActor, "destroy", side_effect=lambda: calls.append("free"))):
+        with (
+            patch.object(FSDPPPOActor, "onload", side_effect=lambda: calls.append("resume")),
+            patch.object(FSDPPPOActor, "destroy", side_effect=lambda: calls.append("free")),
+        ):
             for ranks, paused in [(1, True), (1, False), (2, True)]:
                 actor.world_size, actor.is_offload = ranks, paused
                 actor.destroy()
@@ -117,7 +131,9 @@ class ControllerContractTests(unittest.TestCase):
 
         actor = RobotActor.__new__(RobotActor)
         actor.world_size, actor.is_offload = 1, False
-        with patch.object(FSDPPPOActor, "offload", side_effect=lambda: setattr(actor, "is_offload", True)) as pause:
+        with patch.object(
+            FSDPPPOActor, "offload", side_effect=lambda: setattr(actor, "is_offload", True)
+        ) as pause:
             actor.offload()
             actor.offload()
             pause.assert_called_once()
@@ -148,8 +164,10 @@ class ControllerContractTests(unittest.TestCase):
 
         engine = Mock()
         engine.get_version.return_value = 0
-        controller, worker = [StalenessManager(engine, max_concurrent_rollouts=2, consumer_batch_size=2,
-                                               max_staleness=1) for _ in range(2)]
+        controller, worker = [
+            StalenessManager(engine, max_concurrent_rollouts=2, consumer_batch_size=2, max_staleness=1)
+            for _ in range(2)
+        ]
         engine.workflow_executor.staleness_manager = worker
         _worker_admission(engine)
         for _ in range(10):
@@ -182,13 +200,15 @@ class ControllerContractTests(unittest.TestCase):
             pool = SimpleNamespace(ledger=Mock())
 
             async def group(fail):
-                wf = pinned.PinnedRobotWorkflow(robot=robot, output="unused", model_name="default", update_path="test")
+                wf = pinned.PinnedRobotWorkflow(
+                    robot=robot, output="unused", model_name="default", update_path="test"
+                )
 
                 async def sample(engine, pool, ctx, index):
                     await wf._binding
                     if fail:
                         raise OSError("simulator unavailable")
-                    return {"valid": True}, 0.
+                    return {"valid": True}, 0.0
 
                 wf._sample = sample
                 workflow_context.set(workflow_context.WorkflowContext(task_id=5, group_size=3))
@@ -200,8 +220,9 @@ class ControllerContractTests(unittest.TestCase):
                         # Equal-reward samples are valid even though the
                         # dynamic filter later rejects this entire group.
                         for idx in range(3):
-                            workflow_context.set(workflow_context.WorkflowContext(
-                                task_id=5, group_size=3, sample_idx=idx))
+                            workflow_context.set(
+                                workflow_context.WorkflowContext(task_id=5, group_size=3, sample_idx=idx)
+                            )
                             await wf.arun_episode(engine, {"robot_group": 0})
                         self.assertEqual(pool.ledger.append.call_args.kwargs["reason"], "equal_reward")
 
@@ -229,8 +250,11 @@ class ControllerContractTests(unittest.TestCase):
                 trainer.scheduler, trainer.actor = scheduler, actor
                 raise failure("rollout launch failed")
 
-            with (self.subTest(local=local, failure=failure), patch.object(PPOTrainer, "_init_impl", partial_start),
-                  self.assertRaisesRegex(failure, "rollout launch failed")):
+            with (
+                self.subTest(local=local, failure=failure),
+                patch.object(PPOTrainer, "_init_impl", partial_start),
+                self.assertRaisesRegex(failure, "rollout launch failed"),
+            ):
                 RobotTrainer(None, ledger=None, learner_path=None)
             actor.destroy.assert_called_once_with()
             if local:
@@ -242,7 +266,15 @@ class ControllerContractTests(unittest.TestCase):
         from areal.infra.controller.rollout_controller import RolloutController
         from areal.trainer.ppo.actor import PPOActorController
 
-        expected = ["self", "dataloader", "workflow", "workflow_kwargs", "should_accept_fn", "group_size", "dynamic_bs"]
+        expected = [
+            "self",
+            "dataloader",
+            "workflow",
+            "workflow_kwargs",
+            "should_accept_fn",
+            "group_size",
+            "dynamic_bs",
+        ]
         self.assertEqual(names(PPOActorController.prepare_batch)[:7], expected)
         self.assertEqual(names(RolloutController.prepare_batch), names(PPOActorController.prepare_batch))
 
@@ -251,8 +283,12 @@ class ControllerContractTests(unittest.TestCase):
         from areal.infra.staleness_manager import StalenessManager
 
         self.assertIsInstance(inspect.getattr_static(RolloutController, "staleness_manager", None), property)
-        manager = StalenessManager(version_provider=type("V", (), {"get_version": lambda self: 0})(),
-                                   max_concurrent_rollouts=16, consumer_batch_size=8, max_staleness=1)
+        manager = StalenessManager(
+            version_provider=type("V", (), {"get_version": lambda self: 0})(),
+            max_concurrent_rollouts=16,
+            consumer_batch_size=8,
+            max_staleness=1,
+        )
         self.assertEqual(manager.get_capacity(), 16)
         # An accepted group holds its slot until the policy advances. A result
         # dropped after acceptance must be returned or capacity leaks away.
@@ -266,7 +302,9 @@ class ControllerContractTests(unittest.TestCase):
     def test_publication_precedes_statistics_in_the_trainer(self):
         from areal import PPOTrainer
 
-        self.assertEqual(names(PPOTrainer._update_weights_and_publish_version), ["self", "meta", "new_version"])
+        self.assertEqual(
+            names(PPOTrainer._update_weights_and_publish_version), ["self", "meta", "new_version"]
+        )
 
     def test_best_effort_load_must_be_visible_on_every_replica_before_version_advance(self):
         from areal.api.io_struct import WeightUpdateMeta
@@ -297,10 +335,12 @@ class ControllerContractTests(unittest.TestCase):
                 port = int(url.split(":")[-1].split("/")[0])
                 return BytesIO(json.dumps(dict(data=replicas[port])).encode())
 
-            with (patch("roboareal.backends.publication.urlopen", side_effect=registry),
-                  patch.object(PPOActorController, "connect_engine"),
-                  patch.object(PPOActorController, "update_weights"),
-                  patch.object(trainer, "_is_v1_awex_colocate", return_value=False)):
+            with (
+                patch("roboareal.backends.publication.urlopen", side_effect=registry),
+                patch.object(PPOActorController, "connect_engine"),
+                patch.object(PPOActorController, "update_weights"),
+                patch.object(trainer, "_is_v1_awex_colocate", return_value=False),
+            ):
                 actor.connect_engine(rollout, meta)
                 # AReaL can return successfully for both a failed load and a
                 # retry after a successful load. The two GETs disambiguate.
@@ -328,31 +368,43 @@ class ControllerContractTests(unittest.TestCase):
         records = {}
         for sample in range(2):
             mask = torch.tensor([[0, 1, 1]])
-            row = dict(input_ids=mask + 5, attention_mask=mask.bool() | True, loss_mask=mask,
-                       logprobs=mask.float(), versions=mask, rewards=torch.tensor([float(sample)]),
-                       robot_dispatch=[dict(id="a" * 32, revision=3)])
+            row = dict(
+                input_ids=mask + 5,
+                attention_mask=mask.bool() | True,
+                loss_mask=mask,
+                logprobs=mask.float(),
+                versions=mask,
+                rewards=torch.tensor([float(sample)]),
+                robot_dispatch=[dict(id="a" * 32, revision=3)],
+            )
             records[str(sample)] = SimpleNamespace(
-                to_tensor_dict=lambda row=row: row, rollout_index=sample, rollout_reward=float(sample),
-                reward=float(sample), original_reward=float(sample))
+                to_tensor_dict=lambda row=row: row,
+                rollout_index=sample,
+                rollout_reward=float(sample),
+                reward=float(sample),
+                original_reward=float(sample),
+            )
         group = concat_tensor_interactions(records)
         self.assertEqual(group["robot_dispatch"], [dict(id="a" * 32, revision=3)] * 2)
         remote = RTensor.remotize(group, node_addr="127.0.0.1:1")
         self.assertIsInstance(remote["versions"], RTensor)
         self.assertEqual(remote["robot_dispatch"], group["robot_dispatch"])
-        self.assertEqual(remote["rollout_group"].rewards, (0., 1.))
+        self.assertEqual(remote["rollout_group"].rewards, (0.0, 1.0))
         from areal.infra.rpc.serialization import deserialize_value, serialize_value
 
         wire = deserialize_value(serialize_value(group))
         self.assertEqual(wire["robot_dispatch"], group["robot_dispatch"])
         # Tuples arrive as lists at the actor.
-        self.assertEqual(list(wire["rollout_group"].rewards), [0., 1.])
+        self.assertEqual(list(wire["rollout_group"].rewards), [0.0, 1.0])
 
     def test_actor_controller_version_and_release_calls(self):
         from areal.trainer.ppo.actor import PPOActorController
 
         self.assertEqual(names(PPOActorController.get_version), ["self"])
         release = inspect.signature(PPOActorController.clear_batches)
-        self.assertEqual([p.kind for p in release.parameters.values()][1:], [inspect.Parameter.VAR_POSITIONAL])
+        self.assertEqual(
+            [p.kind for p in release.parameters.values()][1:], [inspect.Parameter.VAR_POSITIONAL]
+        )
 
     def test_recovery_reports_the_last_completed_step(self):
         import dataclasses

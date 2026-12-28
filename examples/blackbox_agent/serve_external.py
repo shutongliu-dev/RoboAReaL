@@ -1,4 +1,5 @@
 """Start a private vLLM instance with external tool-call capture for a LoRA experiment."""
+
 import argparse
 import json
 from pathlib import Path
@@ -34,9 +35,15 @@ def main():
     args.max_lag = 1
     args.render_gpus = []
     args.external_capture = True
-    args.chat_options = ["--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
-                         "--reasoning-parser", "qwen3", "--default-chat-template-kwargs",
-                         '{"enable_thinking":false}']
+    args.chat_options = [
+        "--enable-auto-tool-choice",
+        "--tool-call-parser",
+        "qwen3_coder",
+        "--reasoning-parser",
+        "qwen3",
+        "--default-chat-template-kwargs",
+        '{"enable_thinking":false}',
+    ]
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     with serve_policy(args, args.root, traces, journal.registry, initial):

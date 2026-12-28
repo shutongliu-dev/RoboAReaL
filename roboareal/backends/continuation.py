@@ -75,7 +75,9 @@ class SimulatorContinuation:
 
     def _record(self, kind, start, **fields):
         if self._sink is not None:
-            self._sink(dict(kind=kind, generation=self.generation, elapsed_ns=monotonic_ns() - start, **fields))
+            self._sink(
+                dict(kind=kind, generation=self.generation, elapsed_ns=monotonic_ns() - start, **fields)
+            )
 
     def reset(self, seed, options=None):
         self._clear()
@@ -147,8 +149,11 @@ class SimulatorContinuation:
             if _isolated(candidate) != self.capabilities:
                 raise CapabilityError("Replacement simulator has different capabilities")
             receipt = candidate.restore(deepcopy(self.anchor))
-            if (not isinstance(receipt, dict) or receipt.get("verified") is not True
-                    or digest(candidate.snapshot()) != digest(self.anchor)):
+            if (
+                not isinstance(receipt, dict)
+                or receipt.get("verified") is not True
+                or digest(candidate.snapshot()) != digest(self.anchor)
+            ):
                 raise ValueError("Replacement refused the confirmed checkpoint")
             for action, target in self.journal:
                 if digest(candidate.step(deepcopy(action))) != target:

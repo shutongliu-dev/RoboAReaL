@@ -38,9 +38,17 @@ def archive_images(root, images):
     refs = []
     for grid, image in zip(grids, pixels.split(split), strict=True):
         digest = hashlib.sha256(image.contiguous().view(torch.uint8).numpy()).hexdigest()
-        metadata = ["processed-v1", grid.tolist(), str(grid.dtype), list(image.shape), str(image.dtype), digest]
-        refs.append(archive(root, metadata, {"pixel_values": image.clone(),
-                                           "image_grid_thw": grid[None].clone()}))
+        metadata = [
+            "processed-v1",
+            grid.tolist(),
+            str(grid.dtype),
+            list(image.shape),
+            str(image.dtype),
+            digest,
+        ]
+        refs.append(
+            archive(root, metadata, {"pixel_values": image.clone(), "image_grid_thw": grid[None].clone()})
+        )
     return refs
 
 
@@ -69,8 +77,9 @@ def load_trace(path):
         # Only pre-encoder pixels are shared. Forward, position encoding and
         # gradients are always recomputed under the current actor weights.
         images = {key: _read_feature(folder, key) for key in set(refs)}
-        row["vision"] = {k: torch.cat([images[key][k] for key in refs], dim=0)
-                         for k in ("pixel_values", "image_grid_thw")}
+        row["vision"] = {
+            k: torch.cat([images[key][k] for key in refs], dim=0) for k in ("pixel_values", "image_grid_thw")
+        }
     return row
 
 

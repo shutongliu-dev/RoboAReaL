@@ -146,8 +146,17 @@ def informative_group(data):
 class PinnedRobotWorkflow(RolloutWorkflow):
     """AReaL creates this once per submit and shares it among grouped samples."""
 
-    def __init__(self, *, robot, output, model_name, update_path, controller_managed=False, generation=None,
-                 pack_prefix_calls=False):
+    def __init__(
+        self,
+        *,
+        robot,
+        output,
+        model_name,
+        update_path,
+        controller_managed=False,
+        generation=None,
+        pack_prefix_calls=False,
+    ):
         self.robot, self.output, self.model_name = robot, output, model_name
         self.update_path = update_path
         self._controller_managed = controller_managed
@@ -170,8 +179,11 @@ class PinnedRobotWorkflow(RolloutWorkflow):
                 _worker_admission(engine)
             self._task = task
             self._tally = GroupTally(self._dispatch_id, ctx.group_size)
-            self._binding = asyncio.create_task(asyncio.to_thread(
-                read_policy, self.update_path, engine.config.lora_name, engine.get_version()))
+            self._binding = asyncio.create_task(
+                asyncio.to_thread(
+                    read_policy, self.update_path, engine.config.lora_name, engine.get_version()
+                )
+            )
         if self._task != task:
             raise RuntimeError("A pinned workflow cannot be reused across tasks")
         outcome, reward, error = "failed", None, None
@@ -218,14 +230,27 @@ class PinnedRobotWorkflow(RolloutWorkflow):
         def invoke(url, key):
             timing = {}
             dispatch = dict(id=self._dispatch_id, sample=ctx.sample_idx, size=ctx.group_size)
-            reward = pool.run_proxy_episode(index, url, self.model_name, key, binding=policy,
-                                            timing=timing, dispatch=dispatch, cancel=proxy.routes.closing)
+            reward = pool.run_proxy_episode(
+                index,
+                url,
+                self.model_name,
+                key,
+                binding=policy,
+                timing=timing,
+                dispatch=dispatch,
+                cancel=proxy.routes.closing,
+            )
             return dict(reward=reward, timing=timing)
 
         limit = self.generation["max_new_tokens"] if self.generation else None
         records, capture, outcome = await proxy.interactions(invoke, revision, max_new_tokens=limit)
         if engine.get_version() - revision > engine.config.max_head_offpolicyness:
             return None, outcome["reward"]
-        selected = select_interactions(records, capture, outcome, dispatch=self._dispatch_id,
-                                       prefix_budget=limit if self.pack_prefix_calls else None)
+        selected = select_interactions(
+            records,
+            capture,
+            outcome,
+            dispatch=self._dispatch_id,
+            prefix_budget=limit if self.pack_prefix_calls else None,
+        )
         return selected, outcome["reward"]

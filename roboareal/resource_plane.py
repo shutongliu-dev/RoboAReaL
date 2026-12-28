@@ -5,6 +5,7 @@ reward callback, trajectory query) while adapters hide simulator, MCP, HTTP or
 local-callable implementation details. The scheduler uses only descriptors,
 requirements and session/state handles; it never inspects tool semantics.
 """
+
 from __future__ import annotations
 
 import json
@@ -75,6 +76,7 @@ class ResourceRegistry:
 
 class TraceLog:
     """Append-only, thread-safe JSONL trace for resource access observation."""
+
     def __init__(self, path=None):
         self.path = Path(path) if path is not None else None
         if self.path is not None:
@@ -99,9 +101,22 @@ class TraceLog:
 
 
 class ToolSpec:
-    def __init__(self, name, handler, *, kind="generic", resources=None, description="",
-                 stateful=False, transport="local", endpoint=None, input_schema=None,
-                 capabilities=None, snapshot_state=None, restore_state=None):
+    def __init__(
+        self,
+        name,
+        handler,
+        *,
+        kind="generic",
+        resources=None,
+        description="",
+        stateful=False,
+        transport="local",
+        endpoint=None,
+        input_schema=None,
+        capabilities=None,
+        snapshot_state=None,
+        restore_state=None,
+    ):
         if not name or not callable(handler):
             raise ResourceError("A tool needs a name and callable handler")
         self.name = name
@@ -124,17 +139,25 @@ class ToolSpec:
         else:
             self.capabilities = capabilities or CapabilityOffer(
                 level=2 if self.stateful else 1,
-                features=frozenset({"tool_state"} if self.stateful else set()))
+                features=frozenset({"tool_state"} if self.stateful else set()),
+            )
 
     def descriptor(self):
-        return ResourceDescriptor(self.name, self.kind, self.transport, self.endpoint,
-                                  1, self.stateful, self.capabilities.to_dict(),
-                                  {"description": self.description, "resources": self.resources,
-                                   "input_schema": self.input_schema})
+        return ResourceDescriptor(
+            self.name,
+            self.kind,
+            self.transport,
+            self.endpoint,
+            1,
+            self.stateful,
+            self.capabilities.to_dict(),
+            {"description": self.description, "resources": self.resources, "input_schema": self.input_schema},
+        )
 
 
 class EnvironmentProxy:
     """Environment sessions over local or remote-compatible adapters."""
+
     def __init__(self, sessions: SessionManager, trace: TraceLog, registry: ResourceRegistry):
         self.sessions, self.trace, self.registry = sessions, trace, registry
         self.factories = {}
@@ -171,8 +194,9 @@ class EnvironmentProxy:
         if callable(offer):
             offer = offer()
         if offer is None:
-            offer = CapabilityOffer(level=1, features=frozenset({"snapshot", "restore"}),
-                                    contract="environment-proxy")
+            offer = CapabilityOffer(
+                level=1, features=frozenset({"snapshot", "restore"}), contract="environment-proxy"
+            )
         return offer if isinstance(offer, CapabilityOffer) else CapabilityOffer.from_dict(offer)
 
     def open(self, profile, owner, *, seed=None, options=None, metadata=None):
@@ -182,17 +206,25 @@ class EnvironmentProxy:
         session = None
         try:
             offer = self.capabilities(adapter)
-            session = self.sessions.create("environment", owner,
-                                           capabilities=offer.to_dict(),
-                                           metadata={**(metadata or {}), "profile": profile})
+            session = self.sessions.create(
+                "environment",
+                owner,
+                capabilities=offer.to_dict(),
+                metadata={**(metadata or {}), "profile": profile},
+            )
             self.adapters[session.session_id] = adapter
             if seed is not None:
                 with self.locks[session.session_id]:
                     observation = adapter.reset(seed, options or {})
             else:
                 observation = None
-            self.trace.append("environment.open", session_id=session.session_id,
-                              profile=profile, seed=seed, capabilities=offer.to_dict())
+            self.trace.append(
+                "environment.open",
+                session_id=session.session_id,
+                profile=profile,
+                seed=seed,
+                capabilities=offer.to_dict(),
+            )
             return session, observation
         except Exception:
             if session is not None:
@@ -235,10 +267,16 @@ class EnvironmentProxy:
                 result = adapter.step(action)
             else:
                 result, transition = cache.step(adapter, action)
-        self.trace.append("environment.step", session_id=session_id, started_ns=started,
-                          ended_ns=time.time_ns(), action=action, transition=transition,
-                          terminal=bool(result.get("terminated")) if isinstance(result, dict) else None,
-                          reward=result.get("reward") if isinstance(result, dict) else None)
+        self.trace.append(
+            "environment.step",
+            session_id=session_id,
+            started_ns=started,
+            ended_ns=time.time_ns(),
+            action=action,
+            transition=transition,
+            terminal=bool(result.get("terminated")) if isinstance(result, dict) else None,
+            reward=result.get("reward") if isinstance(result, dict) else None,
+        )
         return result
 
     def snapshot(self, session_id):
@@ -315,19 +353,24 @@ class ToolProxy:
     def register_http(self, name, url, *, method="POST", headers=None, timeout=120, **kwargs):
         def call(args, *, context=None):
             body = json.dumps(args).encode("utf-8")
-            request = Request(url, data=body if method == "POST" else None,
-                              headers={"Content-Type": "application/json", **(headers or {})},
-                              method=method)
+            request = Request(
+                url,
+                data=body if method == "POST" else None,
+                headers={"Content-Type": "application/json", **(headers or {})},
+                method=method,
+            )
             with urlopen(request, timeout=timeout) as response:
                 return json.load(response)
+
         return self.register(ToolSpec(name, call, transport="http", endpoint=url, **kwargs))
 
     def describe(self):
         rows = []
         for tool in self.tools.values():
             row = tool.descriptor().to_dict()
-            row.update(description=tool.description, inputSchema=tool.input_schema,
-                       resources=dict(tool.resources))
+            row.update(
+                description=tool.description, inputSchema=tool.input_schema, resources=dict(tool.resources)
+            )
             rows.append(row)
         return rows
 
@@ -349,10 +392,17 @@ class ToolProxy:
             raise
         finally:
             ended = time.time_ns()
-            self.trace.append("tool.call", session_id=session_id, tool=name, tool_kind=tool.kind,
-                              resources=dict(tool.resources), ok=ok if 'ok' in locals() else False,
-                              started_ns=started, ended_ns=ended,
-                              error=error if 'error' in locals() else None)
+            self.trace.append(
+                "tool.call",
+                session_id=session_id,
+                tool=name,
+                tool_kind=tool.kind,
+                resources=dict(tool.resources),
+                ok=ok if "ok" in locals() else False,
+                started_ns=started,
+                ended_ns=ended,
+                error=error if "error" in locals() else None,
+            )
         return result
 
 
@@ -362,6 +412,7 @@ class ResourceGateway:
     LLM inference itself stays with AReaL's OpenAI proxy; this gateway supplies
     the robotics-specific resources plus the agent-agnostic lifecycle around it.
     """
+
     def __init__(self, root=None, *, registry=None, state_store=None, clock=time.time_ns):
         self.root = Path(root) if root is not None else None
         self.sessions = SessionManager(self.root)
@@ -414,6 +465,7 @@ class ResourceGateway:
         import asyncio
 
         from .scheduling import PhysicalAwareScheduler
+
         # Reject a bad resource configuration on the caller thread.
         scheduler = PhysicalAwareScheduler(capacity, max_queue=max_queue, max_inflight=max_inflight)
         ready = threading.Event()
@@ -474,19 +526,27 @@ class ResourceGateway:
         self._scheduler = self._scheduler_thread = self._scheduler_loop = None
         self._direct_tool_call = None
 
-    def open_agent_session(self, owner, *, session_id=None, policy=None, parent=None,
-                           capabilities=None, metadata=None):
-        return self.sessions.create("agent", owner, session_id=session_id, policy=policy,
-                                    parent=parent, capabilities=capabilities, metadata=metadata)
+    def open_agent_session(
+        self, owner, *, session_id=None, policy=None, parent=None, capabilities=None, metadata=None
+    ):
+        return self.sessions.create(
+            "agent",
+            owner,
+            session_id=session_id,
+            policy=policy,
+            parent=parent,
+            capabilities=capabilities,
+            metadata=metadata,
+        )
 
-    def open_environment(self, profile, owner, *, seed=None, options=None, metadata=None,
-                         parent_agent=None):
+    def open_environment(self, profile, owner, *, seed=None, options=None, metadata=None, parent_agent=None):
         if parent_agent is not None:
             parent = self.sessions.require_open(parent_agent)
             if parent.kind != "agent" or parent.owner != owner:
                 raise ResourceError("An environment must belong to its agent")
-        session, observation = self.environments.open(profile, owner, seed=seed, options=options,
-                                                      metadata=metadata)
+        session, observation = self.environments.open(
+            profile, owner, seed=seed, options=options, metadata=metadata
+        )
         if parent_agent is not None:
             try:
                 self.assign_environment(parent_agent, session.session_id)
@@ -508,11 +568,15 @@ class ResourceGateway:
                 raise ResourceError("Environment already belongs to another agent")
             if environment_session_id not in agent.children:
                 agent.children.append(environment_session_id)
-            self.sessions.update(environment_session_id, metadata={**env.metadata, "agent_session": agent_session_id})
-            self.sessions.update(agent_session_id, metadata={**agent.metadata,
-                                                           "environment_session": environment_session_id})
-        self.trace.append("session.bind", session_id=agent_session_id,
-                          environment_session=environment_session_id)
+            self.sessions.update(
+                environment_session_id, metadata={**env.metadata, "agent_session": agent_session_id}
+            )
+            self.sessions.update(
+                agent_session_id, metadata={**agent.metadata, "environment_session": environment_session_id}
+            )
+        self.trace.append(
+            "session.bind", session_id=agent_session_id, environment_session=environment_session_id
+        )
         return agent_session_id
 
     def call_tool(self, name, args, *, session_id=None, state_key=None, **kwargs):
@@ -523,24 +587,32 @@ class ResourceGateway:
             raise ResourceError(f"Unknown tool: {name}")
         tool = self.tools.tools[name]
         import asyncio
+
         if session_id is not None:
             self.sessions.require_open(session_id)
             state_key = state_key or self.sessions.get(session_id).state_key
+
         async def job():
             async def work(slots):
-                return await asyncio.to_thread(self._direct_tool_call, name, args,
-                                               session_id=session_id, **kwargs)
-            return await self._scheduler.run(work, demands=dict(tool.resources),
-                                             session_id=session_id, state_key=state_key)
+                return await asyncio.to_thread(
+                    self._direct_tool_call, name, args, session_id=session_id, **kwargs
+                )
+
+            return await self._scheduler.run(
+                work, demands=dict(tool.resources), session_id=session_id, state_key=state_key
+            )
+
         # Keep the lease until the job actually finishes, even if the client
         # stops waiting. A timeout cannot revoke an already issued robot action.
         lease = self.sessions.operation(session_id)
         lease.__enter__()
+
         async def release_after_execution():
             try:
                 return await job()
             finally:
                 lease.__exit__(None, None, None)
+
         pending = release_after_execution()
         try:
             future = asyncio.run_coroutine_threadsafe(pending, self._scheduler_loop)
@@ -557,12 +629,22 @@ class ResourceGateway:
     def _reward(self, session_id, value, interaction_id, breakdown):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise ResourceError("Reward must be finite and numeric")
-        record = {"session_id": session_id, "value": float(value), "interaction_id": interaction_id,
-                  "breakdown": dict(breakdown or {}), "seq": len(self.rewards[session_id]),
-                  "time_ns": self._clock()}
+        record = {
+            "session_id": session_id,
+            "value": float(value),
+            "interaction_id": interaction_id,
+            "breakdown": dict(breakdown or {}),
+            "seq": len(self.rewards[session_id]),
+            "time_ns": self._clock(),
+        }
         self.rewards[session_id].append(record)
-        self.trace.append("reward", session_id=session_id, value=float(value),
-                          interaction_id=interaction_id, breakdown=breakdown or {})
+        self.trace.append(
+            "reward",
+            session_id=session_id,
+            value=float(value),
+            interaction_id=interaction_id,
+            breakdown=breakdown or {},
+        )
         return record
 
     def finalize_session(self, session_id):
@@ -596,19 +678,25 @@ class ResourceGateway:
         related = {session_id, *session.children}
         if session.metadata.get("environment_session"):
             related.add(session.metadata["environment_session"])
-        return {"session_id": session_id,
-                "events": [e for e in self.trace.list() if e.get("session_id") in related],
-                "rewards": list(self.rewards.get(session_id, []))}
+        return {
+            "session_id": session_id,
+            "events": [e for e in self.trace.list() if e.get("session_id") in related],
+            "rewards": list(self.rewards.get(session_id, [])),
+        }
 
-    def negotiate(self, agent_offer=None, *, environment_session=None, requested_level=2,
-                  stateful_tools=()):
+    def negotiate(self, agent_offer=None, *, environment_session=None, requested_level=2, stateful_tools=()):
         offer = agent_offer or CapabilityOffer()
         env = CapabilityOffer(level=1)
         if environment_session is not None:
             env = CapabilityOffer.from_dict(self.sessions.get(environment_session).capabilities)
         tools = {name: spec.capabilities for name, spec in self.tools.tools.items()}
-        return negotiate_capabilities(offer, env, tools, requested_level=requested_level,
-                                      stateful_tools=set(stateful_tools) | set(self.tools.stateful()))
+        return negotiate_capabilities(
+            offer,
+            env,
+            tools,
+            requested_level=requested_level,
+            stateful_tools=set(stateful_tools) | set(self.tools.stateful()),
+        )
 
     @staticmethod
     def _check_environment(env):
@@ -616,8 +704,18 @@ class ResourceGateway:
         if offer.level < 2 or not {"snapshot", "restore"} <= offer.features:
             raise CapabilityError("Environment does not offer verified checkpoints")
 
-    def snapshot(self, session_id, *, agent_context=None, controller_state=None,
-                 rng=None, tool_state=None, observations=None, complete=False, pending_ops=None):
+    def snapshot(
+        self,
+        session_id,
+        *,
+        agent_context=None,
+        controller_state=None,
+        rng=None,
+        tool_state=None,
+        observations=None,
+        complete=False,
+        pending_ops=None,
+    ):
         with self.sessions.boundary(session_id) as session:
             env_id = session.metadata.get("environment_session")
             if not env_id:
@@ -630,20 +728,38 @@ class ResourceGateway:
             contract = getattr(self.environments.adapters[env_id], "contract", None)
             if callable(contract):
                 contract = contract()
-            metadata = dict(complete_requested=bool(complete), profile=profile, owner=session.owner,
-                            weight_sha256=policy.get("weight_sha256"),
-                            tool_snapshots=self.tools.snapshot(session_id) if complete else {},
-                            rewards=list(self.rewards.get(session_id, [])))
-            bundle = StateBundle(session_id=session_id, contract=contract or {"profile": profile},
-                                 environment=self.environments.snapshot(env_id), agent_context=agent_context,
-                                 tool_state=tool_state or {}, controller_state=controller_state,
-                                 rng=rng or {}, observations=list(observations or []),
-                                 pending_ops=list(pending_ops or []), policy_revision=policy.get("revision"),
-                                 trajectory_ref=session_id, metadata=metadata, parent=session.state_key)
+            metadata = dict(
+                complete_requested=bool(complete),
+                profile=profile,
+                owner=session.owner,
+                weight_sha256=policy.get("weight_sha256"),
+                tool_snapshots=self.tools.snapshot(session_id) if complete else {},
+                rewards=list(self.rewards.get(session_id, [])),
+            )
+            bundle = StateBundle(
+                session_id=session_id,
+                contract=contract or {"profile": profile},
+                environment=self.environments.snapshot(env_id),
+                agent_context=agent_context,
+                tool_state=tool_state or {},
+                controller_state=controller_state,
+                rng=rng or {},
+                observations=list(observations or []),
+                pending_ops=list(pending_ops or []),
+                policy_revision=policy.get("revision"),
+                trajectory_ref=session_id,
+                metadata=metadata,
+                parent=session.state_key,
+            )
             handle = self.virtualizer.save(bundle, complete=complete)
             self.sessions.bind_state(session_id, handle.key)
-            self.trace.append("state.snapshot", session_id=session_id, state_key=handle.key,
-                              parent=bundle.parent, complete=bool(complete))
+            self.trace.append(
+                "state.snapshot",
+                session_id=session_id,
+                state_key=handle.key,
+                parent=bundle.parent,
+                complete=bool(complete),
+            )
             return handle
 
     def _admit(self, session, key, complete):
@@ -654,7 +770,10 @@ class ResourceGateway:
         if bundle.session_id != session.session_id or meta.get("owner") != session.owner:
             raise CapabilityError("Checkpoint belongs to another session or owner")
         policy = session.policy or {}
-        if (policy.get("revision"), policy.get("weight_sha256")) != (bundle.policy_revision, meta.get("weight_sha256")):
+        if (policy.get("revision"), policy.get("weight_sha256")) != (
+            bundle.policy_revision,
+            meta.get("weight_sha256"),
+        ):
             raise CapabilityError("Checkpoint behavior policy differs from the admitted policy")
         if complete and not meta.get("complete_requested"):
             raise CapabilityError("Cannot restore an incomplete agent checkpoint")
@@ -704,8 +823,18 @@ class ResourceGateway:
             self.trace.append("state.restore", session_id=session_id, state_key=key)
             return bundle
 
-    def fork(self, parent_session_id, new_session_id, *, owner=None, agent_context=None,
-             controller_state=None, rng=None, tool_state=None, complete=False):
+    def fork(
+        self,
+        parent_session_id,
+        new_session_id,
+        *,
+        owner=None,
+        agent_context=None,
+        controller_state=None,
+        rng=None,
+        tool_state=None,
+        complete=False,
+    ):
         with self.sessions.boundary(parent_session_id) as parent:
             if not parent.state_key:
                 raise CapabilityError("Parent session has no checkpointable state")
@@ -717,15 +846,29 @@ class ResourceGateway:
                 source = self._admit(parent, parent.state_key, complete)
                 # Start a separate credit interval. Never charge the inherited
                 # prefix a second time, and preserve its observation history.
-                bundle = replace(source, session_id=new_session_id, parent=parent.state_key,
-                                 trajectory_ref=new_session_id, metadata={**source.metadata, "rewards": []})
-                for field_name, value in (("rng", rng), ("agent_context", agent_context),
-                                          ("controller_state", controller_state), ("tool_state", tool_state)):
+                bundle = replace(
+                    source,
+                    session_id=new_session_id,
+                    parent=parent.state_key,
+                    trajectory_ref=new_session_id,
+                    metadata={**source.metadata, "rewards": []},
+                )
+                for field_name, value in (
+                    ("rng", rng),
+                    ("agent_context", agent_context),
+                    ("controller_state", controller_state),
+                    ("tool_state", tool_state),
+                ):
                     if value is not None:
                         setattr(bundle, field_name, value)
                 bundle.validate(complete=complete)
-                child = self.open_agent_session(parent.owner, session_id=new_session_id, policy=parent.policy,
-                                                parent=parent_session_id, capabilities=parent.capabilities)
+                child = self.open_agent_session(
+                    parent.owner,
+                    session_id=new_session_id,
+                    policy=parent.policy,
+                    parent=parent_session_id,
+                    capabilities=parent.capabilities,
+                )
                 try:
                     with self.sessions.boundary(new_session_id):
                         env_id = self._materialize(child, bundle, complete)
@@ -738,6 +881,11 @@ class ResourceGateway:
                         self.environments.close(env_id)
                     self.sessions.fail(child.session_id)
                     raise
-                self.trace.append("state.fork", session_id=new_session_id, parent_session=parent_session_id,
-                                  state_key=handle.key, parent=parent.state_key)
+                self.trace.append(
+                    "state.fork",
+                    session_id=new_session_id,
+                    parent_session=parent_session_id,
+                    state_key=handle.key,
+                    parent=parent.state_key,
+                )
                 return child, observation

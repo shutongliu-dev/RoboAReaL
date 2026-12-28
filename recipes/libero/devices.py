@@ -41,7 +41,9 @@ def select(indices, mask):
     if mask is not None:
         granted = [item.strip() for item in mask.split(",")]
         if not all(item.isdecimal() for item in granted):
-            raise DeviceError("CUDA_VISIBLE_DEVICES must list numeric indices to check the selection against it")
+            raise DeviceError(
+                "CUDA_VISIBLE_DEVICES must list numeric indices to check the selection against it"
+            )
         if outside := set(indices) - set(map(int, granted)):
             raise DeviceError(f"GPUs {sorted(outside)} are outside CUDA_VISIBLE_DEVICES={mask}")
     return list(indices)
@@ -54,7 +56,9 @@ def _query(kind, fields):
     except (OSError, subprocess.TimeoutExpired) as error:
         raise DeviceError(f"Cannot query nvidia-smi: {type(error).__name__}") from error
     if result.returncode:
-        raise DeviceError(f"nvidia-smi failed with status {result.returncode}: {result.stdout or result.stderr}".strip())
+        raise DeviceError(
+            f"nvidia-smi failed with status {result.returncode}: {result.stdout or result.stderr}".strip()
+        )
     rows = [[cell.strip() for cell in line.split(",")] for line in result.stdout.splitlines() if line.strip()]
     if any(len(row) != len(fields) for row in rows):
         raise DeviceError(f"Unexpected nvidia-smi output for {kind}")
@@ -69,9 +73,12 @@ def inspect(indices):
             users.setdefault(uuid, set()).add(int(pid))
         found = {}
         for index, uuid, name, driver, used in _query(
-                "gpu", ("index", "uuid", "name", "driver_version", "memory.used")):
+            "gpu", ("index", "uuid", "name", "driver_version", "memory.used")
+        ):
             if int(index) in indices:  # Another GPU may not support a field.
-                found[int(index)] = Gpu(int(index), uuid, name, driver, int(used), tuple(sorted(users.get(uuid, ()))))
+                found[int(index)] = Gpu(
+                    int(index), uuid, name, driver, int(used), tuple(sorted(users.get(uuid, ())))
+                )
     except ValueError as error:
         raise DeviceError("nvidia-smi does not report process and memory use for these GPUs") from error
     if missing := set(indices) - found.keys():
@@ -86,7 +93,9 @@ def busy(gpus):
         if gpu.pids:
             problems.append(f"GPU {gpu.index} is in use by PIDs {', '.join(map(str, gpu.pids))}")
         elif gpu.used_mib > IDLE_MIB:
-            problems.append(f"GPU {gpu.index} has {gpu.used_mib} MiB in use by a process this host cannot list")
+            problems.append(
+                f"GPU {gpu.index} has {gpu.used_mib} MiB in use by a process this host cannot list"
+            )
     return problems
 
 
@@ -122,8 +131,10 @@ def reserve(gpus):
                 held.append(_open_lock(LOCKS / f"roboareal-{gpu.uuid}.lock"))
                 fcntl.flock(held[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
-                raise DeviceError(f"GPU {gpu.index} is reserved by another study, or by a stage "
-                                  "that is still running after its study stopped") from error
+                raise DeviceError(
+                    f"GPU {gpu.index} is reserved by another study, or by a stage "
+                    "that is still running after its study stopped"
+                ) from error
             except OSError as error:
                 raise DeviceError(f"Cannot lock GPU {gpu.index} in {LOCKS}: {error.strerror}") from error
         yield tuple(held)

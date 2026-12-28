@@ -9,6 +9,7 @@ from roboareal.backends.scene_pool import ScenePool
 class ScenePoolTests(unittest.TestCase):
     def test_blocking_starts_run_on_distinct_slots_concurrently(self):
         startup = Barrier(3, timeout=5)
+
         def factory(index, _):
             startup.wait()
             return Mock(index=index)
@@ -16,6 +17,7 @@ class ScenePoolTests(unittest.TestCase):
         pool = ScenePool([1, 2, 3], factory)
         self.addCleanup(pool.close)
         pool.request(3)
+
         def run(_):
             with pool.lease() as slot:
                 return slot.index
@@ -28,15 +30,19 @@ class ScenePoolTests(unittest.TestCase):
     def test_close_during_startup_defers_cleanup_to_owner(self):
         entered, release = Event(), Event()
         worker = Mock()
+
         def prepare():
             entered.set()
             release.wait(5)
+
         worker.prepare.side_effect = prepare
         pool = ScenePool([0], lambda *_: worker)
         pool.request(1)
+
         def run():
             with pool.lease():
                 self.fail("Pool closed before this worker finished starting")
+
         with ThreadPoolExecutor(1) as executor:
             future = executor.submit(run)
             self.assertTrue(entered.wait(5))

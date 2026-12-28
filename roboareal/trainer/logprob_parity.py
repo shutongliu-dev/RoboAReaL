@@ -12,7 +12,7 @@ def check_logprobs(delta, *, current):
         raise ValueError("Non-finite proximal log probabilities or empty group")
     if not current:
         return None
-    mean, p95 = delta.mean(), delta.quantile(.95)
+    mean, p95 = delta.mean(), delta.quantile(0.95)
     if mean > LOGP_ERROR_LIMITS[0] or p95 > LOGP_ERROR_LIMITS[1]:
         raise ValueError("Current policy failed rollout log-probability parity")
     return float(mean), float(p95)
@@ -87,7 +87,9 @@ class TrainingLogprobs:
             error = exc
         # Reduce the two extrema in the existing error vote. An all-stale rank
         # contributes no statistic and never hides a failure on another rank.
-        vote = torch.tensor([int(error is not None), *(pair or (-1., -1.))], device="cpu", dtype=torch.float64)
+        vote = torch.tensor(
+            [int(error is not None), *(pair or (-1.0, -1.0))], device="cpu", dtype=torch.float64
+        )
         if cpu_group is not None:
             dist.all_reduce(vote, op=dist.ReduceOp.MAX, group=cpu_group)
         if error is not None:

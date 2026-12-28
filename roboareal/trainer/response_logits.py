@@ -49,8 +49,13 @@ class ResponseLogits:
         self._output_rows = None
         if not self.response_logits:
             return inputs, ctx
-        if (self.enable_tree_training or self.parallel_helper.sp_size != 1 or self.parallel_helper.tp_size != 1
-                or self.config.is_critic or getattr(self.config, "use_score_centering", False)):
+        if (
+            self.enable_tree_training
+            or self.parallel_helper.sp_size != 1
+            or self.parallel_helper.tp_size != 1
+            or self.config.is_critic
+            or getattr(self.config, "use_score_centering", False)
+        ):
             raise ValueError("Response projection requires ordinary FSDP policy rows")
         if "loss_mask" not in ctx.mb_input:
             raise ValueError("Missing next-token mask for response projection")

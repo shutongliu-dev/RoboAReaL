@@ -17,25 +17,45 @@ def validate_robot(robot):
     required = {"groups_per_epoch", "episode_timeout", "turn_limit", "options"}
     optional = {"render_gpu", "libero_arm", "prefetch", "max_failed_groups"}
     if not isinstance(robot, dict) or not required <= robot.keys() or robot.keys() - required - optional:
-        raise ValueError("Expected groups_per_epoch, episode_timeout, turn_limit, options and optional render_gpu")
+        raise ValueError(
+            "Expected groups_per_epoch, episode_timeout, turn_limit, options and optional render_gpu"
+        )
     for key in required - {"options"}:
         if type(robot[key]) is not int or robot[key] <= 0:
             raise ValueError(f"Invalid robot {key}")
-    if "max_failed_groups" in robot and ("libero_arm" not in robot
-            or type(robot["max_failed_groups"]) is not int or robot["max_failed_groups"] < 1):
+    if "max_failed_groups" in robot and (
+        "libero_arm" not in robot
+        or type(robot["max_failed_groups"]) is not int
+        or robot["max_failed_groups"] < 1
+    ):
         raise ValueError("max_failed_groups must be a positive integer for a pinned LIBERO workflow")
     if "render_gpu" in robot and (type(robot["render_gpu"]) is not int or robot["render_gpu"] < 0):
         raise ValueError("Expected a nonnegative worker-local render_gpu")
     options = robot["options"]
     if type(robot.get("prefetch", False)) is not bool:
         raise ValueError("prefetch must be a boolean")
-    if not isinstance(options, dict) or not isinstance(options.get("adapter"), str) or options["adapter"].count(":") != 1:
+    if (
+        not isinstance(options, dict)
+        or not isinstance(options.get("adapter"), str)
+        or options["adapter"].count(":") != 1
+    ):
         raise ValueError("Expected options.adapter as module:factory")
-    allowed = {"adapter", "adapter_options", "workers_per_gpu", "persistent", "resources",
-               "simulator_recovery", "reset_cache_bytes", "reset_cache_images",
-               "transition_cache_bytes", "transition_options"}
+    allowed = {
+        "adapter",
+        "adapter_options",
+        "workers_per_gpu",
+        "persistent",
+        "resources",
+        "simulator_recovery",
+        "reset_cache_bytes",
+        "reset_cache_images",
+        "transition_cache_bytes",
+        "transition_options",
+    }
     if options.keys() - allowed:
-        raise ValueError(f"Unknown robot options {sorted(options.keys() - allowed)}. Set policy options in AReaL.")
+        raise ValueError(
+            f"Unknown robot options {sorted(options.keys() - allowed)}. Set policy options in AReaL."
+        )
     slots = options.get("workers_per_gpu", 1)
     if type(slots) is not int or slots <= 0:
         raise ValueError("workers_per_gpu must be a positive integer")
@@ -83,9 +103,14 @@ def _pool(robot, output, engine=None, generation=None):
             options = dict(robot["options"])
             if robot.get("prefetch"):
                 options["reset_prefetch_gpu"] = device
-            args = SimpleNamespace(output=root, backend_options=options, render_gpus=[device],
-                                   agent_generation=generation,
-                                   turn_limit=robot["turn_limit"], episode_timeout=robot["episode_timeout"])
+            args = SimpleNamespace(
+                output=root,
+                backend_options=options,
+                render_gpus=[device],
+                agent_generation=generation,
+                turn_limit=robot["turn_limit"],
+                episode_timeout=robot["episode_timeout"],
+            )
             # Buffered appends survive a worker crash and add no fsync to a rollout.
             ledger = Ledger(root / WORKER_FILE, "worker", durable=False) if engine is not None else None
             pool = ExternalRollouts(args, None, root / "traces")
@@ -112,6 +137,7 @@ class RobotAgent:
         url = base_url.rstrip("/")
         if not url.endswith("/v1"):
             url += "/v1"
+
         # Tool serving and subprocess.wait are blocking. Keep AReaL's event
         # loop free to route concurrent generations and serve the other samples.
         def execute():

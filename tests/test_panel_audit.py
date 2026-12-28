@@ -22,24 +22,50 @@ class PanelAuditTests(unittest.TestCase):
         for step, digest in zip(steps, digests):
             rows = []
             for i, task in enumerate(tasks):
-                row = dict(task=task, digest=digest, agent="a", reward=0.5, success=None, truncated=None,
-                           calls=1, images=2, tools=["secret-tool"], episode=f"secret-{step}-{i}")
+                row = dict(
+                    task=task,
+                    digest=digest,
+                    agent="a",
+                    reward=0.5,
+                    success=None,
+                    truncated=None,
+                    calls=1,
+                    images=2,
+                    tools=["secret-tool"],
+                    episode=f"secret-{step}-{i}",
+                )
                 if not legacy:
                     row["seconds"] = i + 0.5
                 if sampling:
                     key = case_key(sampling, task)
-                    tail = dict(reason="input_tokens", draw=1, sampling_seed=draw_seed(key, 1), captured_at_ns=5)
+                    tail = dict(
+                        reason="input_tokens", draw=1, sampling_seed=draw_seed(key, 1), captured_at_ns=5
+                    )
                     row["sampling"] = dict(
-                        case_key=key, draws=[dict(seed=draw_seed(key, 0), prompt=None, reply="c" * 64)],
-                        rejected_after_terminal=[tail], terminal_ns=4)
+                        case_key=key,
+                        draws=[dict(seed=draw_seed(key, 0), prompt=None, reply="c" * 64)],
+                        rejected_after_terminal=[tail],
+                        terminal_ns=4,
+                    )
                 rows.append(row)
                 self.case(step, i).parent.mkdir(exist_ok=True)
                 self.case(step, i).write_text(json.dumps(row))
-            entries.append(dict(step=step, digest=digest, **summarize(rows),
-                                **({} if legacy else {"recovered_cases": 0})))
+            entries.append(
+                dict(
+                    step=step, digest=digest, **summarize(rows), **({} if legacy else {"recovered_cases": 0})
+                )
+            )
         self.store("evaluation.json", entries)
-        self.store("evaluation-plan.json", dict(
-            source="secret", tasks=tasks, steps=steps, digests=digests, **({"sampling": sampling} if sampling else {})))
+        self.store(
+            "evaluation-plan.json",
+            dict(
+                source="secret",
+                tasks=tasks,
+                steps=steps,
+                digests=digests,
+                **({"sampling": sampling} if sampling else {}),
+            ),
+        )
 
     def case(self, step, index):
         return self.root / f"step-{step}" / f"case-{index:05}.json"
@@ -89,9 +115,20 @@ class PanelAuditTests(unittest.TestCase):
 
     def test_malformed_rows(self):
         original = self.case(0, 1).read_bytes()
-        for change in (dict(success=1), dict(reward=float("nan")), dict(reward=True), dict(reward="1"),
-                       dict(seconds=-1), dict(seconds=None), dict(calls=1.5), dict(tools=[{}]), dict(episode=""),
-                       dict(task={}), dict(digest="b" * 64), dict(sampling={"draws": []})):
+        for change in (
+            dict(success=1),
+            dict(reward=float("nan")),
+            dict(reward=True),
+            dict(reward="1"),
+            dict(seconds=-1),
+            dict(seconds=None),
+            dict(calls=1.5),
+            dict(tools=[{}]),
+            dict(episode=""),
+            dict(task={}),
+            dict(digest="b" * 64),
+            dict(sampling={"draws": []}),
+        ):
             with self.subTest(change=change):
                 self.edit(0, 1, **change)
                 step = inspect_panel(self.root)["steps"][0]
@@ -102,8 +139,9 @@ class PanelAuditTests(unittest.TestCase):
     def test_duplicate_episodes_across_steps_and_extra_cases(self):
         self.edit(4, 2, episode="secret-0-1")
         steps = inspect_panel(self.root)["steps"]
-        self.assertEqual([s["invalid"] for s in steps],
-                         [[dict(index=i, reason="duplicate_episode")] for i in (1, 2)])
+        self.assertEqual(
+            [s["invalid"] for s in steps], [[dict(index=i, reason="duplicate_episode")] for i in (1, 2)]
+        )
         self.write_panel()
         self.case(0, 3).write_text("{}")
         step = inspect_panel(self.root)["steps"][0]
@@ -112,9 +150,12 @@ class PanelAuditTests(unittest.TestCase):
     def test_summaries_are_checked_separately_from_cases(self):
         entries = json.loads((self.root / "evaluation.json").read_bytes())
         wrong = [dict(entries[0], mean_reward=1), entries[1]]
-        for stored, state, first in ((wrong, "complete", "mismatch"), (entries[:1], "partial", "match"),
-                                     (entries + [dict(entries[0], step=9)], "unexpected", "match"),
-                                     ({}, "invalid", "missing")):
+        for stored, state, first in (
+            (wrong, "complete", "mismatch"),
+            (entries[:1], "partial", "match"),
+            (entries + [dict(entries[0], step=9)], "unexpected", "match"),
+            ({}, "invalid", "missing"),
+        ):
             with self.subTest(state=state, first=first):
                 self.store("evaluation.json", stored)
                 result = inspect_panel(self.root)
@@ -138,18 +179,37 @@ class PanelAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "panel-status"):
             resume_prefix(self.root)
 
-    def orphan(self, sid, digest="b"*64, reward=0.5):
+    def orphan(self, sid, digest="b" * 64, reward=0.5):
         folder = self.root / "step-4" / sid
         (folder / "gateway").mkdir(parents=True)
         task = json.loads((self.root / "evaluation-plan.json").read_bytes())["tasks"][1]
-        self.store(folder / "episode.json", dict(
-            identity=sid, case=json.dumps(task), policy_version="b"*16, agent="a",
-            metrics=dict(success=None, truncated=None), turns=["one"], image_counts=[2],
-            reward=0.5, tool_calls=["secret-tool"], wall_seconds=1.5))
-        self.store(folder / "gateway/sessions.json", dict(sessions=[dict(
-            session_id=sid, kind="agent", status="closed", policy=dict(weight_sha256=digest))]))
-        self.store(folder / "gateway/resource-trace.jsonl",
-                   dict(kind="session.finalize", session_id=sid, reward=reward))
+        self.store(
+            folder / "episode.json",
+            dict(
+                identity=sid,
+                case=json.dumps(task),
+                policy_version="b" * 16,
+                agent="a",
+                metrics=dict(success=None, truncated=None),
+                turns=["one"],
+                image_counts=[2],
+                reward=0.5,
+                tool_calls=["secret-tool"],
+                wall_seconds=1.5,
+            ),
+        )
+        self.store(
+            folder / "gateway/sessions.json",
+            dict(
+                sessions=[
+                    dict(session_id=sid, kind="agent", status="closed", policy=dict(weight_sha256=digest))
+                ]
+            ),
+        )
+        self.store(
+            folder / "gateway/resource-trace.jsonl",
+            dict(kind="session.finalize", session_id=sid, reward=reward),
+        )
 
     @unittest.skipUnless(os.name == "posix", "requires fcntl lock")
     def test_finalized_episode_recovered_without_resampling(self):
@@ -162,11 +222,13 @@ class PanelAuditTests(unittest.TestCase):
         self.assertFalse(status["complete"])
         self.assertEqual(self.snapshot(), before)
         self.assertTrue(finalize_panel(self.root)["complete"])
-        self.assertEqual(json.loads(self.case(4, 1).read_bytes()), dict(original, recovered_from_episode=True))
+        self.assertEqual(
+            json.loads(self.case(4, 1).read_bytes()), dict(original, recovered_from_episode=True)
+        )
 
     def test_unverified_or_ambiguous_scores_never_resample(self):
         self.case(4, 1).unlink()
-        for sid, kwargs in [("a", dict(reward=0)), ("b", dict(digest="b"*16 + "f"*48)), ("c", {})]:
+        for sid, kwargs in [("a", dict(reward=0)), ("b", dict(digest="b" * 16 + "f" * 48)), ("c", {})]:
             with self.subTest(sid=sid):
                 self.orphan(sid, **kwargs)
                 if sid == "c":

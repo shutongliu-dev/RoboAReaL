@@ -20,8 +20,12 @@ def _read(trace, episode):
         rows = [json.loads(line) for line in stream]
     first, bind = rows[:2]
     env = first["session_id"]
-    if (first["kind"] != "environment.open" or bind["kind"] != "session.bind"
-            or bind["environment_session"] != env or rows[-1]["kind"] not in ("session.finalize", "environment.close")):
+    if (
+        first["kind"] != "environment.open"
+        or bind["kind"] != "session.bind"
+        or bind["environment_session"] != env
+        or rows[-1]["kind"] not in ("session.finalize", "environment.close")
+    ):
         raise ValueError("Missing gateway binding or unfinished trace")
     for seq, event in enumerate(rows, 1):
         owner = env if event["kind"].startswith("environment.") else episode
@@ -59,8 +63,13 @@ def _unscored(path, counts):
     try:
         proc = json.loads((path / "process.json").read_text(encoding="utf-8"))
         a, b = proc["started_ns"], proc["ended_ns"]
-        if (proc["session_id"] != path.name or type(proc["timed_out"]) is not bool
-                or type(a) is not int or type(b) is not int or not 0 <= a <= b < 2**63):
+        if (
+            proc["session_id"] != path.name
+            or type(proc["timed_out"]) is not bool
+            or type(a) is not int
+            or type(b) is not int
+            or not 0 <= a <= b < 2**63
+        ):
             raise ValueError("Invalid process record")
     except FileNotFoundError:
         counts["no_process_receipt"] += 1
@@ -81,11 +90,18 @@ def rollout_activity(root: Path, trial: Trial | None):
     if not trial.launches or any(row["deployment"].get("nodes") != 1 for row in trial.launches):
         return dict(unavailable="Controller and worker traces require a common single-host clock")
     waits = [(u.batch_started_ns, u.batch_ready_ns) for u in trial.updates]
-    if (any(a > b for a, b in waits) or any(x[1] > y[0] for x, y in zip(waits, waits[1:]))):
+    if any(a > b for a, b in waits) or any(x[1] > y[0] for x, y in zip(waits, waits[1:])):
         return dict(unavailable="Overlapping or reversed controller waits")
     counts = Counter(read=0, missing=0, invalid_or_unfinished=0)
-    unscored = Counter(no_process_receipt=0, invalid_process_receipt=0, timed_out=0, other_finished=0,
-                       timeouts_with_trace=0, timeout_tool_calls=0, timeout_environment_steps=0)
+    unscored = Counter(
+        no_process_receipt=0,
+        invalid_process_receipt=0,
+        timed_out=0,
+        other_finished=0,
+        timeouts_with_trace=0,
+        timeout_tool_calls=0,
+        timeout_environment_steps=0,
+    )
     windows = defaultdict(list)
     for path in root.glob("*/*"):
         if not _ID.fullmatch(path.name) or not _ID.fullmatch(path.parent.name) or not path.is_dir():
@@ -122,6 +138,8 @@ def rollout_activity(root: Path, trial: Trial | None):
         unscored=dict(unscored),
         **{k + "_s": round(sum(t) / 1e9, 6) for k, t in times.items()},
         environment_fraction_of_wait=round(active / elapsed, 6) if elapsed else None,
-        by_update=[dict(step=u.revision, **{k + "_s": round(t[i] / 1e9, 6) for k, t in times.items()})
-                   for i, u in enumerate(trial.updates)],
+        by_update=[
+            dict(step=u.revision, **{k + "_s": round(t[i] / 1e9, 6) for k, t in times.items()})
+            for i, u in enumerate(trial.updates)
+        ],
     )

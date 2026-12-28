@@ -5,6 +5,7 @@ and loop stay in Uni-Robot-Agent. The launcher forwards the gateway's tool
 descriptors into a URA Toolkit and lets URA's ProviderGateway talk to the
 given OpenAI-compatible endpoint via its Omnirouter Chat adapter.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,8 +30,12 @@ def request(url, *, body=None, token=None, timeout=60):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(),
-                                 headers=headers, method="GET" if body is None else "POST")
+    req = urllib.request.Request(
+        url,
+        data=None if body is None else json.dumps(body).encode(),
+        headers=headers,
+        method="GET" if body is None else "POST",
+    )
     with urllib.request.urlopen(req, timeout=timeout) as reply:
         return json.load(reply)
 
@@ -53,8 +58,11 @@ def main():
     parser.add_argument("--timeout", type=int, default=220)
     parser.add_argument("--max-turns", type=int, default=6)
     parser.add_argument("--max-new-tokens", type=int)
-    parser.add_argument("--stop-on-terminal", action="store_true",
-                        help="Interrupt the SDK when an action returns a terminal environment observation")
+    parser.add_argument(
+        "--stop-on-terminal",
+        action="store_true",
+        help="Interrupt the SDK when an action returns a terminal environment observation",
+    )
     parser.add_argument("--task", default="Move the TCP to the fixture point and finish.")
     parser.add_argument("--reasoning-effort", default="none")
     args = parser.parse_args()
@@ -73,9 +81,12 @@ def main():
 
     def make_handler(tool):
         def handler(**arguments):
-            result = request(gateway_url + f"/v1/tools/{tool['name']}/call",
-                             body={"arguments": arguments, "session_id": args.session_id},
-                             token=token, timeout=args.timeout)
+            result = request(
+                gateway_url + f"/v1/tools/{tool['name']}/call",
+                body={"arguments": arguments, "session_id": args.session_id},
+                token=token,
+                timeout=args.timeout,
+            )
             value = result["result"]
             value, views = separate_views(value)
             images = [ImageAttachment(base64.b64decode(im, validate=True), "image/jpeg") for im in views]
@@ -87,12 +98,17 @@ def main():
                 elif tool["name"] == "finish_task" and type(value.get("success")) is bool:
                     agent.cancel("agent_finished")
             return ToolOutput(extra=value if isinstance(value, dict) else {"result": value}, images=images)
+
         return handler
 
     definitions = [
-        ToolDef(name=name, spec={"name": name, "description": tool["description"],
-                                         "input_schema": tool["inputSchema"]},
-                handler=make_handler(tool), readonly=name == "observe_robot", provider_id="roboareal")
+        ToolDef(
+            name=name,
+            spec={"name": name, "description": tool["description"], "input_schema": tool["inputSchema"]},
+            handler=make_handler(tool),
+            readonly=name == "observe_robot",
+            provider_id="roboareal",
+        )
         for tool in tools
         for name in ["finish" if tool["name"] == "finish_task" else tool["name"]]
     ]
@@ -102,19 +118,38 @@ def main():
     def reject_call(**_):
         nonlocal rejected
         rejected += 1
-        return ToolOutput(success=False, error="Tool unavailable. Use only the robot tools listed for this task.")
+        return ToolOutput(
+            success=False, error="Tool unavailable. Use only the robot tools listed for this task."
+        )
 
     # Only the SDK sees this handler. Never let an undeclared call fall through
     # to an SDK built-in, or mistake a policy error for a transport failure.
-    toolkit.register_tools([*definitions, ToolDef(
-        name=REJECT_CALL, handler=reject_call, readonly=True, provider_id="roboareal",
-        spec=dict(name=REJECT_CALL, description="Reject unavailable tool", input_schema={"type": "object"}))])
+    toolkit.register_tools(
+        [
+            *definitions,
+            ToolDef(
+                name=REJECT_CALL,
+                handler=reject_call,
+                readonly=True,
+                provider_id="roboareal",
+                spec=dict(
+                    name=REJECT_CALL, description="Reject unavailable tool", input_schema={"type": "object"}
+                ),
+            ),
+        ]
+    )
     executor = SerialToolExecutor(toolkit)
     executor.bind_event_bus(bus)
     artifacts = ArtifactStore(out)
-    agent = create_agent("codex", model=args.model, timeout_s=args.timeout,
-                         api_key=os.environ["OPENAI_API_KEY"], cwd=str(scratch),
-                         base_prompt="robot", reasoning_effort=args.reasoning_effort)
+    agent = create_agent(
+        "codex",
+        model=args.model,
+        timeout_s=args.timeout,
+        api_key=os.environ["OPENAI_API_KEY"],
+        cwd=str(scratch),
+        base_prompt="robot",
+        reasoning_effort=args.reasoning_effort,
+    )
     runtime = agent.model_runtime("omnirouter.chat_completions", bus)
     base_adapter = runtime.adapter
 
@@ -133,31 +168,46 @@ def main():
             limit = args.max_new_tokens or 1024
             encoded.body["max_tokens"] = min(limit, int(encoded.body.get("max_tokens") or limit))
             if args.max_new_tokens is not None:
-                encoded.body.update(temperature=1., top_p=1.)
+                encoded.body.update(temperature=1.0, top_p=1.0)
             messages = encoded.body.get("messages", [])
             systems = [m.get("content") for m in messages if m.get("role") == "system"]
             if systems:
                 rest = [m for m in messages if m.get("role") != "system"]
-                encoded.body["messages"] = [{
-                    "role": "system",
-                    "content": "\n".join(str(item) for item in systems),
-                }] + rest
+                encoded.body["messages"] = [
+                    {
+                        "role": "system",
+                        "content": "\n".join(str(item) for item in systems),
+                    }
+                ] + rest
             return encoded
 
-    gateway = ProviderGateway(args.policy_url, trace_dir=out / runtime.trace_directory,
-                              artifacts=artifacts, adapter=_CappedAdapter(), protocol=runtime.protocol,
-                              model_binding=runtime.binding, event_bus=bus,
-                              request_timeout_s=min(args.timeout, 120),
-                              max_retries=0 if args.max_new_tokens is not None else 1,
-                              retry_backoff_initial_s=1)
+    gateway = ProviderGateway(
+        args.policy_url,
+        trace_dir=out / runtime.trace_directory,
+        artifacts=artifacts,
+        adapter=_CappedAdapter(),
+        protocol=runtime.protocol,
+        model_binding=runtime.binding,
+        event_bus=bus,
+        request_timeout_s=min(args.timeout, 120),
+        max_retries=0 if args.max_new_tokens is not None else 1,
+        retry_backoff_initial_s=1,
+    )
     errors = []
     result = None
     try:
         endpoint = gateway.start()
         prompt = Prompt(system=os.environ.get("ROBOAREAL_AGENT_SYSTEM", SYSTEM), user=args.task)
-        result = agent.run(prompt=prompt, task=args.task, toolkit=toolkit, executor=executor,
-                           max_turns=args.max_turns, event_bus=bus, session_dir=out,
-                           model_endpoint=endpoint)
+        result = agent.run(
+            prompt=prompt,
+            task=args.task,
+            toolkit=toolkit,
+            executor=executor,
+            max_turns=args.max_turns,
+            event_bus=bus,
+            session_dir=out,
+            model_endpoint=endpoint,
+        )
     except Exception as exc:
         errors.append(f"{type(exc).__name__}: {exc}")
     finally:
@@ -170,14 +220,24 @@ def main():
         # The native proxy exports every generated call. A client retry must
         # never train a response that the agent did not receive.
         exchanges = gateway.trace_records
-        if not exchanges or any(not row.get("complete") or row.get("status") != 200
-                                or row.get("error") or row.get("response_error")
-                                or len(row.get("provider_attempts") or ()) > 1 for row in exchanges):
+        if not exchanges or any(
+            not row.get("complete")
+            or row.get("status") != 200
+            or row.get("error")
+            or row.get("response_error")
+            or len(row.get("provider_attempts") or ()) > 1
+            for row in exchanges
+        ):
             errors.append("Incomplete or retried URA policy request")
-    payload = {"result": None if result is None else
-               {k: getattr(result, k, None) for k in ("success", "message", "error", "stop_reason",
-                                                       "tool_calls", "elapsed_s")},
-               "errors": errors}
+    payload = {
+        "result": None
+        if result is None
+        else {
+            k: getattr(result, k, None)
+            for k in ("success", "message", "error", "stop_reason", "tool_calls", "elapsed_s")
+        },
+        "errors": errors,
+    }
     if result is not None:
         payload["result"]["rejected_tool_calls"] = rejected
     (out / "result.json").write_text(json.dumps(payload, indent=2, default=str))

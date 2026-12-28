@@ -11,10 +11,17 @@ from unittest.mock import patch
 
 from recipes.libero import preflight
 from roboareal.rollout.trial import (
-    check_trial, claim_trial, differences, read_trial, supersede_adapters, trial_record,
+    check_trial,
+    claim_trial,
+    differences,
+    read_trial,
+    supersede_adapters,
+    trial_record,
 )
 
-PLAN = dict(scheduler="local", nodes=1, gpus_per_node=6, allocated_gpus=6, actor="fsdp:d2", rollout="sglang:d4")
+PLAN = dict(
+    scheduler="local", nodes=1, gpus_per_node=6, allocated_gpus=6, actor="fsdp:d2", rollout="sglang:d4"
+)
 
 
 @dataclass
@@ -49,19 +56,33 @@ class TrialIdentityTests(unittest.TestCase):
         self.root = Path(temp.name) / "trial"
 
     def record(self, *, options=None, **config):
-        robot = dict(groups_per_epoch=8, turn_limit=4, episode_timeout=10, options=dict(
-            adapter="lab:Task", adapter_options=dict(token="private-lab-value", level=1, **(options or {}))))
+        robot = dict(
+            groups_per_epoch=8,
+            turn_limit=4,
+            episode_timeout=10,
+            options=dict(
+                adapter="lab:Task",
+                adapter_options=dict(token="private-lab-value", level=1, **(options or {})),
+            ),
+        )
         return trial_record(Config(Actor(str(self.model)), **config), robot, PLAN)
 
     def test_private_values_are_never_stored(self):
         record = self.record()
         self.assertNotIn("private", str(record))
-        self.assertEqual(differences(record["experiment"], self.record(options={"extra": 1})["experiment"]),
-                         ["task.adapter_options.extra"])
+        self.assertEqual(
+            differences(record["experiment"], self.record(options={"extra": 1})["experiment"]),
+            ["task.adapter_options.extra"],
+        )
 
     def test_libero_resume_requires_the_same_robot_tools(self):
-        robot = dict(libero_arm="reference", groups_per_epoch=8, turn_limit=4, episode_timeout=10,
-                     options=dict(adapter="lab:Task", adapter_options={}))
+        robot = dict(
+            libero_arm="reference",
+            groups_per_epoch=8,
+            turn_limit=4,
+            episode_timeout=10,
+            options=dict(adapter="lab:Task", adapter_options={}),
+        )
         record = trial_record(Config(Actor(str(self.model))), robot, PLAN)
         self.assertEqual(record["experiment"]["task"]["ura_tool_scope"], "episode_robot_mcp_v1")
         self.assertNotIn("ura_tool_scope", self.record()["experiment"]["task"])
@@ -112,14 +133,23 @@ class TrialIdentityTests(unittest.TestCase):
 
     def test_only_abandoned_adapter_digests_are_set_aside(self):
         self.root.mkdir()
-        for name in ("weight_update_v2.robot.json", "weight_update_v3.robot.json", "weight_update_v10.robot.json",
-                     "weight_update_v4", "other.json"):
+        for name in (
+            "weight_update_v2.robot.json",
+            "weight_update_v3.robot.json",
+            "weight_update_v10.robot.json",
+            "weight_update_v4",
+            "other.json",
+        ):
             (self.root / name).write_text(name)
         self.assertEqual(supersede_adapters(self.root, 2), [3, 10])
-        self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.is_file()),
-                         ["other.json", "weight_update_v2.robot.json", "weight_update_v4"])
-        archived, = self.root.glob("superseded-*")
-        self.assertEqual((archived / "weight_update_v3.robot.json").read_text(), "weight_update_v3.robot.json")
+        self.assertEqual(
+            sorted(p.name for p in self.root.iterdir() if p.is_file()),
+            ["other.json", "weight_update_v2.robot.json", "weight_update_v4"],
+        )
+        (archived,) = self.root.glob("superseded-*")
+        self.assertEqual(
+            (archived / "weight_update_v3.robot.json").read_text(), "weight_update_v3.robot.json"
+        )
         self.assertEqual(supersede_adapters(self.root, 2), [])
 
 
@@ -133,13 +163,31 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(list(preflight._agent_problems(["ura"])), [])
 
     def test_each_missing_input_is_named(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(
-            os.environ, URA_PYTHON=f"{tmp}/python", URA_ROOT=f"{tmp}/ura", QWEN_CLI=f"{tmp}/cli.js", NODE_BIN=f"{tmp}/node"
-        ), patch.object(preflight, "find_spec", return_value=None), patch.object(preflight, "NATIVE", Path(tmp)):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(
+                os.environ,
+                URA_PYTHON=f"{tmp}/python",
+                URA_ROOT=f"{tmp}/ura",
+                QWEN_CLI=f"{tmp}/cli.js",
+                NODE_BIN=f"{tmp}/node",
+            ),
+            patch.object(preflight, "find_spec", return_value=None),
+            patch.object(preflight, "NATIVE", Path(tmp)),
+        ):
             options = dict(data=tmp, python=f"{tmp}/python", execution=dict(backend="native"))
             text = "\n".join(preflight.inspect_host(options))
-            for name in ("LIBERO_DATA", "h5py", "msgpack", "LIBERO_PYTHON", "native.build", "URA_PYTHON", "URA_ROOT",
-                         "QWEN_CLI", "NODE_BIN"):
+            for name in (
+                "LIBERO_DATA",
+                "h5py",
+                "msgpack",
+                "LIBERO_PYTHON",
+                "native.build",
+                "URA_PYTHON",
+                "URA_ROOT",
+                "QWEN_CLI",
+                "NODE_BIN",
+            ):
                 self.assertIn(name, text)
             # A remote simulator host owns its interpreter and extension.
             remote = "\n".join(preflight.inspect_host(dict(options, host="lab-gpu")))
@@ -147,17 +195,28 @@ class PreflightTests(unittest.TestCase):
             self.assertNotIn("native.build", remote)
 
     def test_ready_host_has_no_problems(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(
-            os.environ, URA_PYTHON=sys.executable, URA_ROOT=tmp, QWEN_CLI=__file__, NODE_BIN=sys.executable
-        ), patch.object(preflight, "find_spec", return_value=SimpleNamespace()), patch.object(
-            preflight, "NATIVE", Path(tmp)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(
+                os.environ,
+                URA_PYTHON=sys.executable,
+                URA_ROOT=tmp,
+                QWEN_CLI=__file__,
+                NODE_BIN=sys.executable,
+            ),
+            patch.object(preflight, "find_spec", return_value=SimpleNamespace()),
+            patch.object(preflight, "NATIVE", Path(tmp)),
         ):
             demo = Path(tmp) / (preflight.SPATIAL[0] + "_demo.hdf5")
             demo.parent.mkdir(parents=True, exist_ok=True)
             demo.touch()
             (Path(tmp) / "_chunk.cpython.so").touch()
-            self.assertEqual(preflight.inspect_host(
-                dict(data=tmp, python=sys.executable, execution=dict(backend="native"))), [])
+            self.assertEqual(
+                preflight.inspect_host(
+                    dict(data=tmp, python=sys.executable, execution=dict(backend="native"))
+                ),
+                [],
+            )
 
 
 if __name__ == "__main__":

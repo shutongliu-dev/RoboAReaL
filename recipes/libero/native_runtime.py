@@ -54,8 +54,14 @@ def check_offload():
 
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", **get_tms_env_vars())
     try:
-        subprocess.run([sys.executable, "-c", "import torch_memory_saver"], env=env,
-                       capture_output=True, text=True, check=True, timeout=30)
+        subprocess.run(
+            [sys.executable, "-c", "import torch_memory_saver"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
     except (OSError, subprocess.SubprocessError) as error:
         detail = getattr(error, "stderr", None) or str(error)
         raise RuntimeError(
@@ -94,8 +100,11 @@ def check_compiler():
         source = Path(tmp) / "probe.cu"
         source.write_text("#include <concepts>\nstatic_assert(std::integral<int>);\n")
         try:
-            subprocess.run([nvcc, "-std=c++20", "-c", str(source), "-o", str(source.with_suffix(".o"))],
-                           check=True, timeout=60)
+            subprocess.run(
+                [nvcc, "-std=c++20", "-c", str(source), "-o", str(source.with_suffix(".o"))],
+                check=True,
+                timeout=60,
+            )
         except (OSError, subprocess.SubprocessError) as error:
             raise RuntimeError(
                 "SGLang JIT requires nvcc with a C++20 host compiler and <concepts>. "
@@ -106,8 +115,10 @@ def check_compiler():
 def check_lora_shapes(attention, dimensions):
     """Compare the actor's unpacked projections to the serving pool's (in, out) sizes."""
     expected = {
-        "qkv_proj": (attention.q_proj.in_features, sum(layer.out_features for layer in
-                                                      (attention.q_proj, attention.k_proj, attention.v_proj))),
+        "qkv_proj": (
+            attention.q_proj.in_features,
+            sum(layer.out_features for layer in (attention.q_proj, attention.k_proj, attention.v_proj)),
+        ),
         "o_proj": (attention.o_proj.in_features, attention.o_proj.out_features),
     }
     for name, shape in expected.items():
@@ -154,11 +165,10 @@ def check(profile, *, hopper=False):
     os.environ.update(extra)
     from sglang.srt.server_args import ServerArgs
 
-    command = SGLangConfig.build_cmd(config.sglang, tp_size=1, base_gpu_id=0,
-                                    host="127.0.0.1", port=23333)
+    command = SGLangConfig.build_cmd(config.sglang, tp_size=1, base_gpu_id=0, host="127.0.0.1", port=23333)
     parser = argparse.ArgumentParser(allow_abbrev=False)
     ServerArgs.add_cli_args(parser)
-    parser.parse_args(command[command.index("-m") + 2:])
+    parser.parse_args(command[command.index("-m") + 2 :])
     # Both find_spec and --help succeed even when the kernel cannot link to
     # PyTorch. Exercise the imports used by AReaL's server without starting it.
     check_scheduler(import_module("sglang.srt.managers.scheduler"))

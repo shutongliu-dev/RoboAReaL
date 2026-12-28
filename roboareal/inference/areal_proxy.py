@@ -3,6 +3,7 @@
 AReaL owns protocol parsing, tokenization, generation, reward and tensor export.
 Only the generation capability crosses the boundary to a third-party program.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -22,8 +23,15 @@ from roboareal.areal_bridge import interaction_to_trace, make_openai_proxy_workf
 _active = ContextVar("robot_session", default=None)
 _owner = Lock()  # AReaL 2.1's ASGI application has process-global engine state.
 _GENERATION = {"/chat/completions", "/v1/chat/completions", "/v1/messages", "/responses"}
-_CONTROL = {"/grant_capacity", "/rl/start_session", "/rl/end_session", "/rl/set_reward",
-            "/rl/end_processor_cache_group", "/rl/fetch_shared_tensors", "/export_trajectories"}
+_CONTROL = {
+    "/grant_capacity",
+    "/rl/start_session",
+    "/rl/end_session",
+    "/rl/set_reward",
+    "/rl/end_processor_cache_group",
+    "/rl/fetch_shared_tensors",
+    "/export_trajectories",
+}
 
 
 def _signature(prompt, response, scores):
@@ -43,8 +51,9 @@ class Capture:
     max_new_tokens: int | None = None
 
     def append(self, result, start, end):
-        if (len(result.output_versions) != len(result.output_tokens)
-                or set(result.output_versions) != {self.revision}):
+        if len(result.output_versions) != len(result.output_tokens) or set(result.output_versions) != {
+            self.revision
+        }:
             raise ValueError("AReaL returned unexpected behavior versions")
         key = _signature(result.input_tokens, result.output_tokens, result.output_logprobs)
         self.calls[key].append((start, end))
@@ -62,8 +71,13 @@ class Capture:
 
 def check_robot_sampling(config):
     """The PPO actor recomputes untruncated, unit-temperature log probabilities."""
-    if (config.temperature != 1 or config.top_p != 1 or config.top_k not in (-1, 0, 100_000_000)
-            or config.frequency_penalty != 0 or config.greedy):
+    if (
+        config.temperature != 1
+        or config.top_p != 1
+        or config.top_k not in (-1, 0, 100_000_000)
+        or config.frequency_penalty != 0
+        or config.greedy
+    ):
         raise ValueError("Robot PPO requires temperature=1, untruncated sampling and no penalties")
 
 
@@ -104,8 +118,11 @@ class ProxyRoutes:
     @contextmanager
     def grant(self, capture, session_id, gateway_key, token):
         client_key = secrets.token_urlsafe(32)
-        headers = [(b"authorization", b"Bearer " + gateway_key.encode()),
-                   (b"x-session-id", session_id.encode()), (b"x-session-token", token.encode())]
+        headers = [
+            (b"authorization", b"Bearer " + gateway_key.encode()),
+            (b"x-session-id", session_id.encode()),
+            (b"x-session-token", token.encode()),
+        ]
         self.keys[client_key.encode()] = capture, headers
         try:
             yield client_key
@@ -177,8 +194,12 @@ class Proxy:
         task_id = int(sid, 16)
         workflow_context.set(workflow_context.WorkflowContext(task_id=task_id))
         workflow = make_openai_proxy_workflow(
-            mode="inline", agent=agent, proxy_addr=self.address, export_style="individual",
-            admin_api_key=self.engine.config.agent.admin_api_key)
+            mode="inline",
+            agent=agent,
+            proxy_addr=self.address,
+            export_style="individual",
+            admin_api_key=self.engine.config.agent.admin_api_key,
+        )
         with self.routes.starts.episode(str(task_id)) as agent.opening:
             async with asyncio.timeout(self.engine.config.setup_timeout) as startup:
                 agent.startup = startup
@@ -204,9 +225,15 @@ class Proxy:
         calls = []
         for index, interaction in enumerate(interactions.values()):
             trace, path = interaction_to_trace(
-                interaction, directory, alias=binding["alias"], revision=capture.revision,
-                policy_version=binding["weight_sha256"][:16], image_token_id=image_token_id,
-                request_id=f"{sid}-t{index}", capture=capture, session_digest=digest,
+                interaction,
+                directory,
+                alias=binding["alias"],
+                revision=capture.revision,
+                policy_version=binding["weight_sha256"][:16],
+                image_token_id=image_token_id,
+                request_id=f"{sid}-t{index}",
+                capture=capture,
+                session_digest=digest,
             )
             trace.pop("vision", None)
             calls.append((path.resolve(), trace))
@@ -234,8 +261,15 @@ def serve_proxy(engine):
             server._engine = engine
             server._setup_openai_client()
             routes = ProxyRoutes(server.app, starts=SessionStarts(server))
-            config = uvicorn.Config(routes, loop="asyncio", lifespan="off", access_log=False,
-                                    log_level="warning", proxy_headers=False, timeout_graceful_shutdown=10)
+            config = uvicorn.Config(
+                routes,
+                loop="asyncio",
+                lifespan="off",
+                access_log=False,
+                log_level="warning",
+                proxy_headers=False,
+                timeout_graceful_shutdown=10,
+            )
             service = uvicorn.Server(config)
             ready = Event()
 
@@ -253,7 +287,7 @@ def serve_proxy(engine):
                 while not service.started:
                     if not thread.is_alive() or time.monotonic() >= deadline:
                         raise RuntimeError("Upstream proxy failed to bind")
-                    time.sleep(.01)
+                    time.sleep(0.01)
                 yield Proxy(engine, server, f"http://{host}:{port}", routes, service.session_loop)
             finally:
                 # Cancelling an asyncio.to_thread future cannot stop its agent

@@ -1,4 +1,5 @@
 """Limit the URA Codex adapter to the tools registered for one robot episode."""
+
 from __future__ import annotations
 
 import json
@@ -21,8 +22,11 @@ class RobotTools:
         # Codex can declare tools as individual functions or under a namespace.
         for tool in tools:
             if tool.get("type") == "namespace" and tool.get("name") == _SERVER:
-                functions = [item for item in tool.get("tools", ())
-                             if item.get("type") == "function" and item.get("name") in self.names]
+                functions = [
+                    item
+                    for item in tool.get("tools", ())
+                    if item.get("type") == "function" and item.get("name") in self.names
+                ]
                 if functions:
                     yield dict(tool, tools=functions)
             elif tool.get("type") == "function" and tool.get("name") in self.wire_names:
@@ -34,7 +38,8 @@ class RobotTools:
         if isinstance(request.get("input"), list):
             scoped["input"] = [
                 dict(item, tools=list(self._declarations(item.get("tools", ()))))
-                if isinstance(item, dict) and item.get("type") == "additional_tools" else item
+                if isinstance(item, dict) and item.get("type") == "additional_tools"
+                else item
                 for item in request["input"]
             ]
         return scoped

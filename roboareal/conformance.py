@@ -1,4 +1,5 @@
 """Reject state shortcuts that change a paired, simulator-defined outcome."""
+
 from collections import defaultdict
 
 

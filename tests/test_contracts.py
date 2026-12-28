@@ -34,9 +34,7 @@ class WorkflowTests(unittest.TestCase):
             async def run_episode(self, job):
                 return {"finished": job}
 
-        result = asyncio.run(HarnessWorkflow(Harness()).arun_episode(
-            None, {"job": "snapshot", "index": 3}
-        ))
+        result = asyncio.run(HarnessWorkflow(Harness()).arun_episode(None, {"job": "snapshot", "index": 3}))
         self.assertEqual(result, {"episode": {"finished": "snapshot"}, "index": 3})
 
     def test_worker_failure_keeps_job_identity(self):
@@ -44,7 +42,7 @@ class WorkflowTests(unittest.TestCase):
             async def run_episode(self, job):
                 raise TimeoutError(job)
 
-        result = asyncio.run(HarnessWorkflow(Harness()).arun_episode(
-            None, {"job": "over budget", "index": 4}
-        ))
+        result = asyncio.run(
+            HarnessWorkflow(Harness()).arun_episode(None, {"job": "over budget", "index": 4})
+        )
         self.assertEqual(result, {"index": 4, "error": "TimeoutError: over budget"})

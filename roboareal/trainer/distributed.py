@@ -25,12 +25,14 @@ class ActorGroup:
     def barrier(self):
         if self.world > 1:
             from torch import distributed as dist
+
             dist.barrier(group=self.cpu)
 
     def broadcast(self, value=None):
         if self.world == 1:
             return value
         from torch import distributed as dist
+
         data = [value]
         dist.broadcast_object_list(data, src=0, group=self.cpu)
         return data[0]
@@ -39,6 +41,7 @@ class ActorGroup:
         if self.world == 1:
             return [value]
         from torch import distributed as dist
+
         data = [None] * self.world
         dist.all_gather_object(data, value, group=self.cpu)
         return data
@@ -75,6 +78,7 @@ class RolloutGate:
                 self.drain.quiesce()
                 self.timings["quiesce_finished_ns"] = time.time_ns()
             self.engine.pause()
+
         self.ranks.primary(pause)
 
     def resume(self):
@@ -82,6 +86,7 @@ class RolloutGate:
             self.engine.resume()
             if self.drain:
                 self.drain.reopen()
+
         self.ranks.primary(resume)
 
 
@@ -110,21 +115,27 @@ def actor_group(args):
     if os.getenv("ROBOAREAL_DEBUG_STACKS") == "1":
         import faulthandler
         import signal
+
         faulthandler.register(signal.SIGUSR2, all_threads=True)
 
     devices = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")
     world = int(os.environ.get("WORLD_SIZE", "0"))
     local_rank = int(os.environ.get("LOCAL_RANK", "0"))
-    if (not all(d.isdecimal() for d in devices) or len(set(devices)) != len(devices)
-            or not 0 <= local_rank < len(devices) or world != len(devices)
-            or set(map(int, devices)).intersection([args.policy_gpu, *args.replica_gpus])):
+    if (
+        not all(d.isdecimal() for d in devices)
+        or len(set(devices)) != len(devices)
+        or not 0 <= local_rank < len(devices)
+        or world != len(devices)
+        or set(map(int, devices)).intersection([args.policy_gpu, *args.replica_gpus])
+    ):
         raise ValueError("Expose one device per local torchrun actor and separate GPUs for inference")
     torch.cuda.set_device(local_rank)
     if world == 1:
         yield ActorGroup()
         return
-    timeout = timedelta(seconds=max(1800, args.startup_timeout * (1 + len(args.replica_gpus)),
-                                    args.episode_timeout * 4))
+    timeout = timedelta(
+        seconds=max(1800, args.startup_timeout * (1 + len(args.replica_gpus)), args.episode_timeout * 4)
+    )
     init_actor_collectives(dist, timeout)
     try:
         group = dist.new_group(backend="gloo", timeout=timeout)

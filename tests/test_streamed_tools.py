@@ -1,4 +1,5 @@
 """Merged vLLM deltas must carry the same message as one-token deltas."""
+
 import asyncio
 from importlib.metadata import PackageNotFoundError, version
 import json
@@ -34,14 +35,26 @@ ARGUMENTS = {"program": PROGRAM, "timeout_s": 20}
 
 
 def call_text(program=PROGRAM, timeout=20):
-    return (f"<tool_call>\n<function=run_program>\n<parameter=program>\n{program}\n</parameter>\n"
-            f"<parameter=timeout_s>\n{timeout}\n</parameter>\n</function>\n</tool_call>")
+    return (
+        f"<tool_call>\n<function=run_program>\n<parameter=program>\n{program}\n</parameter>\n"
+        f"<parameter=timeout_s>\n{timeout}\n</parameter>\n</function>\n</tool_call>"
+    )
 
 
 TWO_CALLS = call_text() + "\n" + call_text("print('second')", 5)
 TWO_ARGUMENTS = [ARGUMENTS, {"program": "print('second')", "timeout_s": 5}]
-TOOLS = [{"type": "function", "function": {"name": "run_program", "parameters": {
-    "type": "object", "properties": {"program": {"type": "string"}, "timeout_s": {"type": "integer"}}}}}]
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "run_program",
+            "parameters": {
+                "type": "object",
+                "properties": {"program": {"type": "string"}, "timeout_s": {"type": "integer"}},
+            },
+        },
+    }
+]
 
 
 class Tokenizer:
@@ -67,8 +80,10 @@ class Tokenizer:
 class SelectionTests(unittest.TestCase):
     def test_tags_are_isolated_with_their_own_tokens(self):
         tags = {1: "<think>", 2: "</think>", 3: "<tool_call>", 4: "</tool_call>"}
-        self.assertEqual(split_delta("why</think>\n\n<tool_call>body", [9, 2, 8, 3, 7, 6], tags),
-                         [("why", [9]), ("</think>", [2]), ("\n\n", [8]), ("<tool_call>", [3]), ("body", [7, 6])])
+        self.assertEqual(
+            split_delta("why</think>\n\n<tool_call>body", [9, 2, 8, 3, 7, 6], tags),
+            [("why", [9]), ("</think>", [2]), ("\n\n", [8]), ("<tool_call>", [3]), ("body", [7, 6])],
+        )
         self.assertEqual(split_delta("</tool_call>", [4, 5], tags), [("</tool_call>", [4]), ("", [5])])
         for text, ids in (("", []), ("plain", [9]), ("spelled <tool_call>", [9, 8, 7])):
             with self.subTest(text=text):
@@ -78,9 +93,15 @@ class SelectionTests(unittest.TestCase):
         qwen = type("Parser", (), {"tool_parser_cls": object})
         affected = dict(tools=TOOLS, tool_choice="auto", stop=[])
         named = {"type": "function", "function": {"name": "run_program"}}
-        for parser, change in ((None, {}), (NS(tool_parser_cls=None), {}), (qwen, dict(tools=None)),
-                               (qwen, dict(tool_choice="none")), (qwen, dict(tool_choice="required")),
-                               (qwen, dict(tool_choice=named)), (qwen, dict(stop=["END"]))):
+        for parser, change in (
+            (None, {}),
+            (NS(tool_parser_cls=None), {}),
+            (qwen, dict(tools=None)),
+            (qwen, dict(tool_choice="none")),
+            (qwen, dict(tool_choice="required")),
+            (qwen, dict(tool_choice=named)),
+            (qwen, dict(stop=["END"])),
+        ):
             with self.subTest(parser=parser, change=change):
                 chat = NS(parser_cls=parser)
                 self.assertIs(serving_view(chat, NS(**dict(affected, **change))), chat)
@@ -98,18 +119,35 @@ class NativeStreamTests(unittest.TestCase):
     def chat(self, cls=OpenAIServingChat, tool="qwen3_coder"):
         chat = object.__new__(cls)
         chat.__dict__.update(
-            use_harmony=False, enable_auto_tools=True, tool_call_id_type="random", response_role="assistant",
+            use_harmony=False,
+            enable_auto_tools=True,
+            tool_call_id_type="random",
+            response_role="assistant",
             tool_parser=ParserManager.get_tool_parser(tool, True),
             reasoning_parser_cls=ParserManager.get_reasoning_parser("qwen3"),
-            parser_cls=ParserManager.get_parser(tool, "qwen3", True), enable_force_include_usage=False,
-            enable_prompt_tokens_details=False, enable_log_outputs=False, enable_log_deltas=False,
-            request_logger=None, return_tokens_as_token_ids=False)
+            parser_cls=ParserManager.get_parser(tool, "qwen3", True),
+            enable_force_include_usage=False,
+            enable_prompt_tokens_details=False,
+            enable_log_outputs=False,
+            enable_log_deltas=False,
+            request_logger=None,
+            return_tokens_as_token_ids=False,
+        )
         return chat
 
     def request(self, **changes):
-        return ChatCompletionRequest(**dict(dict(
-            model="v0", messages=[{"role": "user", "content": "go"}], tools=TOOLS, stream=True,
-            stream_options={"include_usage": True}), **changes))
+        return ChatCompletionRequest(
+            **dict(
+                dict(
+                    model="v0",
+                    messages=[{"role": "user", "content": "go"}],
+                    tools=TOOLS,
+                    stream=True,
+                    stream_options={"include_usage": True},
+                ),
+                **changes,
+            )
+        )
 
     def prompt(self, thinking):
         return self.tokenizer.encode("<think>" if thinking else "<think></think>")
@@ -120,17 +158,41 @@ class NativeStreamTests(unittest.TestCase):
         for i, token in enumerate(ids, 1):
             text = self.tokenizer.decode(token)
             last = i == len(ids)
-            queue.put(RequestOutput("r", None, self.prompt(thinking), None, [CompletionOutput(
-                0, "" if text == EOS else text, [token], None, [{token: Logprob(-0.25, 1, text)}],
-                finish_reason=reason if last else None)], last))
+            queue.put(
+                RequestOutput(
+                    "r",
+                    None,
+                    self.prompt(thinking),
+                    None,
+                    [
+                        CompletionOutput(
+                            0,
+                            "" if text == EOS else text,
+                            [token],
+                            None,
+                            [{token: Logprob(-0.25, 1, text)}],
+                            finish_reason=reason if last else None,
+                        )
+                    ],
+                    last,
+                )
+            )
             if last or i in cuts:
                 yield queue.get_nowait()
 
     def generate(self, chat, request, source, thinking):
         kwargs = {"enable_thinking": thinking}
         return chat.chat_completion_stream_generator(
-            request, source, "chatcmpl-r", "v0", [], self.tokenizer, NS(),
-            chat.reasoning_parser_cls(self.tokenizer, chat_template_kwargs=kwargs), chat_template_kwargs=kwargs)
+            request,
+            source,
+            "chatcmpl-r",
+            "v0",
+            [],
+            self.tokenizer,
+            NS(),
+            chat.reasoning_parser_cls(self.tokenizer, chat_template_kwargs=kwargs),
+            chat_template_kwargs=kwargs,
+        )
 
     async def assemble(self, stream):
         """Accumulate chunks as an OpenAI streaming client does."""
@@ -161,8 +223,9 @@ class NativeStreamTests(unittest.TestCase):
     def run_stream(self, ids, cuts, *, thinking=False, fixed=True, reason="stop", **changes):
         chat, request = self.chat(), self.request(**changes)
         serving = serving_view(chat, request) if fixed else chat
-        return asyncio.run(self.assemble(self.generate(
-            serving, request, self.source(ids, cuts, thinking, reason), thinking)))
+        return asyncio.run(
+            self.assemble(self.generate(serving, request, self.source(ids, cuts, thinking, reason), thinking))
+        )
 
     def message(self, result):
         """Everything except the random call IDs, whose form is checked here."""
@@ -202,7 +265,13 @@ class NativeStreamTests(unittest.TestCase):
     def test_every_partition_preserves_the_message(self):
         cases = {
             "parallel calls": (False, "Moving now.\n" + TWO_CALLS, "", "Moving now.\n", TWO_ARGUMENTS),
-            "closed reasoning": (True, "Look first.</think>\n\n" + TWO_CALLS, "Look first.", "\n\n", TWO_ARGUMENTS),
+            "closed reasoning": (
+                True,
+                "Look first.</think>\n\n" + TWO_CALLS,
+                "Look first.",
+                "\n\n",
+                TWO_ARGUMENTS,
+            ),
             "implicit reasoning end": (True, "Look first." + call_text(), "Look first.", "", [ARGUMENTS]),
             "plain text": (False, "The <b>cube</b> is placed.", "", "The <b>cube</b> is placed.", []),
             "reasoned text": (True, "Check it.</think>Done.", "Check it.", "Done.", []),
@@ -227,7 +296,9 @@ class NativeStreamTests(unittest.TestCase):
     def test_qwen_tokenizer_preserves_program_with_merged_output(self):
         from transformers import AutoTokenizer
 
-        self.tokenizer = AutoTokenizer.from_pretrained(os.environ["ROBOAREAL_TEST_PROCESSOR"], local_files_only=True)
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            os.environ["ROBOAREAL_TEST_PROCESSOR"], local_files_only=True
+        )
         ids = self.tokenizer.encode(TWO_CALLS + EOS, add_special_tokens=False)
         self.assertEqual(self.tokenizer.decode(ids), TWO_CALLS + EOS)
         for cuts in (set(), {1}, {len(ids) - 1}, set(range(0, len(ids), 3))):
@@ -278,9 +349,16 @@ class NativeStreamTests(unittest.TestCase):
             return await self.assemble(stream)
 
         key = case_key(schedule(0), dict(seed=18))
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(
-                os.environ, ROBOAREAL_EXTERNAL_CAPTURE="1", ROBOAREAL_SCOPED_CAPTURE="1",
-                ROBOAREAL_PAIRED_DRAWS="1", ROBOAREAL_FEATURES="0"):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(
+                os.environ,
+                ROBOAREAL_EXTERNAL_CAPTURE="1",
+                ROBOAREAL_SCOPED_CAPTURE="1",
+                ROBOAREAL_PAIRED_DRAWS="1",
+                ROBOAREAL_FEATURES="0",
+            ),
+        ):
             root = Path(tmp)
             store_json(binding_path(root, "v0"), make_binding("v0", 0, "a" * 64, root))
             install(Chat, root, root)

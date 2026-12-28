@@ -30,16 +30,27 @@ def check_dist(directory):
     base = "roboareal-" + version
     wheel = directory / (base + "-py3-none-any.whl")
     source = directory / (base + ".tar.gz")
-    require(set(directory.glob("*.whl")) == {wheel} and set(directory.glob("*.tar.gz")) == {source},
-            "Expected one matching wheel and sdist in a clean output directory")
+    require(
+        set(directory.glob("*.whl")) == {wheel} and set(directory.glob("*.tar.gz")) == {source},
+        "Expected one matching wheel and sdist in a clean output directory",
+    )
     core = {f.relative_to(ROOT).as_posix() for f in (ROOT / "roboareal").rglob("*.py")}
     core.add("roboareal/viewer.html")
     info = base + ".dist-info/"
     with ZipFile(wheel) as z:
         names = z.namelist()
         require(len(set(names)) == len(names), "Duplicate wheel entries")
-        expected = core | {info + f for f in ("METADATA", "WHEEL", "entry_points.txt",
-                                               "RECORD", "licenses/LICENSE", "licenses/NOTICE")}
+        expected = core | {
+            info + f
+            for f in (
+                "METADATA",
+                "WHEEL",
+                "entry_points.txt",
+                "RECORD",
+                "licenses/LICENSE",
+                "licenses/NOTICE",
+            )
+        }
         require(set(names) == expected, f"Unexpected wheel contents {set(names) ^ expected}")
         check_meta(z.read(info + "METADATA"), version)
         require(b"roboareal = roboareal.cli:main" in z.read(info + "entry_points.txt"), "Missing CLI")
@@ -51,20 +62,35 @@ def check_dist(directory):
         files = set()
         for member in tar:
             path = PurePosixPath(member.name)
-            require(path.parts[0] == base and ".." not in path.parts and "\\" not in member.name, "Invalid sdist path")
+            require(
+                path.parts[0] == base and ".." not in path.parts and "\\" not in member.name,
+                "Invalid sdist path",
+            )
             if member.isdir():
                 continue
             require(member.isfile(), "Unexpected sdist link or special file")
             name = path.relative_to(base).as_posix()
             require(name not in files, "Duplicate sdist entry")
             files.add(name)
-        required = core | {"LICENSE", "NOTICE", "README.md", "requirements/alpha.txt", "PKG-INFO", "pyproject.toml"}
+        required = core | {
+            "LICENSE",
+            "NOTICE",
+            "README.md",
+            "requirements/alpha.txt",
+            "PKG-INFO",
+            "pyproject.toml",
+        }
         require(files == required, f"Unexpected sdist contents {files ^ required}")
         check_meta(tar.extractfile(base + "/PKG-INFO").read(), version)
         # The backend reformats TOML arrays when building the source archive.
-        require(tomllib.load(tar.extractfile(base + "/pyproject.toml")) == config, "Stale project configuration")
+        require(
+            tomllib.load(tar.extractfile(base + "/pyproject.toml")) == config, "Stale project configuration"
+        )
         for name in required - {"PKG-INFO", "pyproject.toml"}:
-            require(tar.extractfile(base + "/" + name).read() == (ROOT / name).read_bytes(), f"Stale source {name}")
+            require(
+                tar.extractfile(base + "/" + name).read() == (ROOT / name).read_bytes(),
+                f"Stale source {name}",
+            )
     for artifact in (wheel, source):
         print(hashlib.sha256(artifact.read_bytes()).hexdigest(), artifact.name, sep="  ")
 

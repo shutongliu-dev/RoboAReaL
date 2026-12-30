@@ -68,6 +68,7 @@ def run(args, owner):
             root=Path(__file__).resolve().parents[2],
             gpu=args.render[idx % len(args.render)],
             pose=True,
+            defer_render=True,
             rgb_dir=directory,
             slot=idx,
             fresh_scene=True,

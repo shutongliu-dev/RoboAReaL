@@ -50,6 +50,8 @@ def job_templates(profile=False, *, engine_timers=False, training_seed=None):
     if training_seed is not None and (type(training_seed) is not int or not 0 <= training_seed < 2**31):
         raise ValueError("Specify a training seed in [0, 2**31)")
     original = json.loads((ROOT / "configs/libero-transfer.json").read_bytes())
+    # Each study arm defines its own observation policy, including the eager reference.
+    original["options"]["adapter_options"].pop("execution", None)
     optimized = json.loads((ROOT / "configs/libero-execution.json").read_bytes())
     fast = Execution.parse(optimized["options"]["adapter_options"]["execution"])
     result = {}

@@ -22,6 +22,7 @@ class ManiSkillWorkerAdapter:
         timeout=180.0,
         log_path=None,
         headless=False,
+        defer_render=False,
         fresh_scene=False,
         verified_replay=False,
         binary=False,
@@ -36,6 +37,7 @@ class ManiSkillWorkerAdapter:
         self.timeout = timeout
         self.headless = headless
         self.pose = pose
+        self.defer_render = defer_render
         self.log_path = Path(log_path) if log_path else Path("/tmp/roboareal-maniskill-adapter.log")
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         arguments = (["--cpu"] if physics == "cpu" else []) + (["--headless"] if headless else [])
@@ -72,33 +74,44 @@ class ManiSkillWorkerAdapter:
         self.success = False
         self.reward = 0.0
         self.steps = 0
-        self._last_obs = None
+        self._camera = self._native = None
+        self._observed = False
         self.fixture = None
 
-    def _render(self, extra=None):
-        r = self._call({"op": "observe_state"}) if self.headless else self._call({"op": "render"})
-        result = {
-            "tcp": r["tcp"],
-            "task": self.task,
-            "step": self.steps,
-            "fixture": self.fixture,
-            "success": self.success,
-            "terminated": self.terminal,
-        }
-        if not self.headless:
-            result["image"] = r["image"]
-        if self.pose:
-            # Local tool input only. Do not include raw frames or scene
-            # metadata in agent-facing receipts.
-            self._native = {k: r[k] for k in ("base", "rgb_slot", "rgb_hash", "qpos", "task") if k in r}
-        if extra:
-            result.update(extra)
-        self._last_obs = result
+    def _observation(self, response=None, **extra):
+        if response is not None:
+            # Even identical TCP poses can hide different object poses.
+            self._camera = self._native = None
+        if self.headless:
+            view = self._call({"op": "observe_state"})
+        elif response is not None and self.defer_render:
+            view = response
+        else:
+            if self._camera is None:
+                self._camera = self._call({"op": "render", "view": "agent"})
+            view = self._camera
+        result = dict(
+            tcp=list(view["tcp"]),
+            task=self.task,
+            step=self.steps,
+            fixture=self.fixture,
+            success=self.success,
+            terminated=self.terminal,
+            **extra,
+        )
+        if "image" in view:
+            result["image"] = view["image"]
+        self._observed = True
         return result
 
     def native_observation(self):
-        if not self.pose or self._last_obs is None:
+        if not self.pose or not self._observed:
             raise ValueError("Render the pose-mode environment before requesting a VLA observation")
+        if self._native is None:
+            frame = self._call({"op": "render", "view": "native"})
+            self._native = {
+                k: frame[k] for k in ("base", "rgb_slot", "rgb_hash", "qpos", "task") if k in frame
+            }
         return self._native.copy()
 
     def reset(self, seed, options=None):
@@ -110,10 +123,10 @@ class ManiSkillWorkerAdapter:
         self.success = False
         self.reward = 0.0
         self.steps = 0
-        return self._render({"fixture": response.get("fixture"), "seed": int(seed)})
+        return self._observation(response, seed=int(seed))
 
     def observe(self):
-        return self._render()
+        return self._observation()
 
     def step(self, action):
         if self.terminal:
@@ -143,8 +156,8 @@ class ManiSkillWorkerAdapter:
         self.terminal = bool(response.get("terminal"))
         self.reward = float(response.get("reward", self.reward))
         self.steps = int(response.get("elapsed", self.steps + int(action.get("steps", 0))))
-        return self._render(
-            {"last_reward": response.get("last_reward", 0.0), "action_count": response.get("count")}
+        return self._observation(
+            response, last_reward=response.get("last_reward", 0.0), action_count=response.get("count")
         )
 
     def snapshot(self):
@@ -179,7 +192,8 @@ class ManiSkillWorkerAdapter:
         self.success = bool(state.get("success", physical.get("success", False)))
         self.reward = float(physical.get("reward", 0.0))
         self.steps = int(physical.get("elapsed", 0))
-        self._last_obs = None
+        self._camera = self._native = None
+        self._observed = False
         return response
 
     def close(self):

@@ -86,9 +86,7 @@ class Arena:
             self.devices = [f"cpu-worker:{i}" for i in range(n)]
         self.visual = PrefixCache(getattr(args, "visual_cache", 0))
         self.retries = getattr(args, "sim_retries", 0)
-        self.capacity = dict(physics=n, render=n, vlm=n, cap=n, motion=n, transfer=n, vla=1)
-        if self.headless:
-            self.capacity["observe_state"] = n
+        self.capacity = dict(physics=n, render=n, observe_state=n, vlm=n, cap=n, motion=n, transfer=n, vla=1)
         self.binary = getattr(args, "binary", False)
         self.shared = getattr(args, "shared_rgb", False)
         if self.shared and (not getattr(args, "pose", False) or any(n.get("host") for n in self.nodes)):
@@ -228,7 +226,7 @@ class Arena:
 
     async def observe(self, w, key, first):
         async def render():
-            return await w.exchange(dict(op="render"))
+            return await w.exchange(dict(op="render", view="agent"))
 
         if self.visual.budget and first and not self.shared and not getattr(self.args, "pose", False):
             # The contract includes the renderer profile. Only restored first views
@@ -280,16 +278,17 @@ class Arena:
             )
         actions, traces, images, decisions = [], [], [], []
         parent = key
+        state_only = getattr(policy, "state_only", False)
+        observation = "observe_state" if state_only else "render"
         for t in range(horizon):
-            observation = "observe_state" if self.headless else "render"
 
             async def render(_):
-                if self.headless:
+                if state_only:
                     return await w.exchange(dict(op=observation))
                 return await self.observe(w, key, fork and t == 0)
 
             async def decide(obs):
-                if not self.headless:
+                if not state_only:
                     images.append(hashlib.sha256(obs["image"].encode()).hexdigest())
                 return await policy(identity, seed + t, t, obs, context)
 
@@ -307,10 +306,14 @@ class Arena:
             selected, trace = await graph.tasks[decision]
             if selected == "D" and self.vla is not None:
 
-                async def predict(_, observation):
+                async def native_view(_):
+                    return await w.exchange(dict(op="render", view="native"))
+
+                async def predict(observation):
                     return await self.vla.exchange(dict(op="infer", seed=seed + t, observation=observation))
 
-                plan = submit(f"{t}/pi05", "vla", predict, [decision, obs])
+                camera = submit(f"{t}/native", "render", native_view, [decision], True)
+                plan = submit(f"{t}/pi05", "vla", predict, [camera])
             else:
                 action = submit(f"{t}/compile", "cap", compile_action, [decision])
                 plan = submit(f"{t}/plan", "motion", planning, [action, obs])

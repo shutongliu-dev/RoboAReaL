@@ -206,6 +206,7 @@ class EpisodeTests(unittest.TestCase):
                 side_effect=[
                     dict(contract=contract, fixture=target),
                     frame,
+                    frame,
                     dict(elapsed=10, count=10),
                     frame,
                     dict(contract=contract),
@@ -215,6 +216,10 @@ class EpisodeTests(unittest.TestCase):
             native = env.native_observation()
             self.assertNotIn("fixture", native)
             self.assertEqual(native["rgb_hash"], "digest")
+            self.assertEqual(env.native_observation(), native)
+            self.assertEqual(
+                [call.args[0].get("view") for call in env._call.call_args_list], [None, "agent", "native"]
+            )
             with self.assertRaisesRegex(ValueError, "finite"):
                 env.step({"op": "chunk", "actions": [[float("nan")] * 7] * 10})
             self.assertEqual(env.step({"op": "chunk", "actions": [[0.0] * 7] * 10})["step"], 10)

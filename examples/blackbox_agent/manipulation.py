@@ -68,6 +68,7 @@ class Cube:
             root=ROOT,
             gpu=gpu,
             timeout=self.args.episode_timeout,
+            defer_render=True,
             log_path=self.args.output / "resource-pool" / f"worker-{slot}.log",
             **options,
         )
@@ -83,6 +84,9 @@ class Cube:
         episode.metrics.update(motions=0, invalid=0, actions=[], initial_steps=episode.observation["step"])
 
         def receipt():
+            if "image" not in episode.observation:
+                # Keep the final action reward when attaching its camera frame.
+                episode.observation = {**episode.observation, **episode.observe()}
             return {
                 k: v
                 for k, v in episode.observation.items()

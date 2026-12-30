@@ -14,6 +14,10 @@ python -m recipes.rua.report runs/cpu-demo
 
 Use a fresh output directory. Check `summary.json` for timings and `certification.json` for outcome checks.
 
+RUA training renders the agent camera at visual decisions and program receipts. A π0.5 call requests its own RGB frame and joint positions just before inference. Intermediate controls skip both cameras. Repeated reads reuse the frame until the next action, reset or restore.
+
+For a custom ManiSkill agent, pass `defer_render=True` to `ManiSkillWorkerAdapter`. Use `observe()` for the agent image and `native_observation()` for π0.5 in pose mode. Direct adapter calls keep returning images on reset and step by default.
+
 ## Try branching in Python
 
 Save two agent histories over the same physical state. Pinning one branch keeps its parent alive when the other branch is collected.

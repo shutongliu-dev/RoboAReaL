@@ -14,7 +14,9 @@ from .runtime import Arena, PYTHON
 
 class Script:
     resource = "cap"
-    state_only = True
+
+    def __init__(self, *, state_only=True):
+        self.state_only = state_only
 
     async def __call__(self, identity, seed, turn, obs, context):
         if context[-1]["tool"] == "hover":
@@ -26,6 +28,8 @@ async def run(args):
     root = args.output
     begin = time.monotonic()
     async with Arena(root, args) as arena:
+        # The visual benchmark certifies restored images as well as actions.
+        policy = Script(state_only=arena.headless)
         states = await arena.build(list(range(17, 17 + args.seeds)))
         setup = time.monotonic() - begin
         other = StateStore(root / "replica")
@@ -40,7 +44,7 @@ async def run(args):
             for task, state in fixtures.items():
                 await asyncio.gather(
                     *(
-                        arena.branch(state, f"warm-{task}-{i}", 1, Script(), required=i)
+                        arena.branch(state, f"warm-{task}-{i}", 1, policy, required=i)
                         for i in range(len(arena.nodes))
                     )
                 )
@@ -62,7 +66,7 @@ async def run(args):
 
             async def execute(i, s, j):
                 async with gate:
-                    return await arena.branch(s, f"{name}-{i}", j, Script(), fork=fork)
+                    return await arena.branch(s, f"{name}-{i}", j, policy, fork=fork)
 
             offset = len(graph.events)
             start = time.monotonic()
@@ -111,7 +115,7 @@ async def run(args):
         for state in list(states)[:2]:
             copies = await asyncio.gather(
                 *(
-                    arena.branch(state, f"migrate-{len(migrated)}-{i}", 1, Script(), required=i)
+                    arena.branch(state, f"migrate-{len(migrated)}-{i}", 1, policy, required=i)
                     for i in range(len(arena.nodes))
                 )
             )

@@ -1,5 +1,6 @@
 """LIBERO configuration, supported assets and offline replay contracts."""
 
+import json
 import shlex
 import unittest
 from contextlib import redirect_stderr
@@ -85,6 +86,15 @@ class ExecutionTests(unittest.TestCase):
         for bad in (xml.replace("0 0", "0 5"), xml.replace("<worldbody>", "<default/><worldbody>")):
             with self.assertRaises(ValueError):
                 physics_xml(bad)
+
+    def test_training_defers_frames_but_replay_keeps_an_eager_reference(self):
+        path = Path(__file__).resolve().parents[1] / "configs/libero-transfer.json"
+        options = json.loads(path.read_bytes())["options"]["adapter_options"]
+        self.assertEqual(
+            BowlTransfer(None, options).execution, Execution(lazy_render=True, cache_render=True)
+        )
+        reference = job_templates()["reference"]["options"]["adapter_options"]
+        self.assertEqual(BowlTransfer(None, reference).execution, Execution())
 
     def test_ablation_jobs_hold_policy_and_training_budget_fixed(self):
         jobs = job_templates(profile=True)

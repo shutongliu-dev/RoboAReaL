@@ -12,6 +12,7 @@ from .runtime import Arena, PYTHON
 
 class Route:
     resource = "cap"
+    state_only = True
 
     async def __call__(self, identity, seed, turn, observation, context):
         return ("D" if seed % 2 == 0 else "C"), None

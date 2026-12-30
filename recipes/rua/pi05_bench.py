@@ -51,6 +51,7 @@ def main():
                 root=root,
                 gpu=args.gpu,
                 pose=True,
+                defer_render=True,
                 rgb_dir=directory,
                 slot=i,
                 log_path=args.output / f"sim-{i}.log",

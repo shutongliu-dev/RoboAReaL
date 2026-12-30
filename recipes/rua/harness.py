@@ -89,7 +89,7 @@ class ProgramPolicy(VisionPolicy):
         async def execute(name):
             nonlocal outcome, best
             if name == "actor":
-                observation = await node("render", lambda: w.exchange(dict(op="render")), True)
+                observation = await node("render", lambda: w.exchange(dict(op="render", view="native")), True)
                 cmd = await node(
                     "vla",
                     lambda: arena.vla.exchange(
@@ -146,8 +146,11 @@ class ProgramPolicy(VisionPolicy):
             nonlocal invalid, parent
             if budget < 1:
                 raise ValueError("Exhausted decision budget")
+            obs = None
             for turn in range(budget):
-                obs = await node("render", lambda: arena.observe(w, key, fork and turn == 0), True)
+                # An invalid program consumes a turn without changing the scene.
+                if obs is None:
+                    obs = await node("render", lambda: arena.observe(w, key, fork and turn == 0), True)
                 images.append(hashlib.sha256(obs["image"].encode()).hexdigest())
                 prompt = Prompt(
                     system="Control a Panda. Return Python only. Write one or two calls, no arguments, "
@@ -179,6 +182,7 @@ class ProgramPolicy(VisionPolicy):
                     invalid += 1
                     context.append(dict(tool="invalid_program", ok=False))
                     continue
+                obs = None
                 for name in calls:
                     call_ids.append(await asyncio.to_thread(invoke, name))
                     if outcome["terminal"]:

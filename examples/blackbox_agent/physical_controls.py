@@ -37,6 +37,7 @@ def main():
         gpu=args.gpu,
         log_path=args.output / "robot.log",
         binary=True,
+        defer_render=True,
     )
     try:
         entries = [

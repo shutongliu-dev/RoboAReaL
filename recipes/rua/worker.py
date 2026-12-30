@@ -48,7 +48,8 @@ def main():
         if task not in envs:
             envs[task] = gym.make(
                 task,
-                obs_mode="rgb" if native else "state",
+                # RGB mode captures sensors inside every step, including discarded chunk frames.
+                obs_mode="state_dict" if native else "state",
                 control_mode=mode,
                 sim_backend=sim,
                 sensor_configs={"width": 512, "height": 512},
@@ -242,16 +243,21 @@ def main():
                 raise ValueError("Missing reset")
             elif op == "snapshot":
                 result = dict(physical=snapshot(), contract=contract)
-            elif op == "observe_state" and headless:
+            elif op == "observe_state":
                 result = dict(tcp=tcp().tolist())
             elif op == "render" and not headless:
-                rgb = env.render()[0].cpu().numpy()
-                stream = io.BytesIO()
-                Image.fromarray(rgb).save(stream, format="JPEG", quality=90)
-                result = dict(image=base64.b64encode(stream.getvalue()).decode(), tcp=tcp().tolist())
-                if native:
-                    obs = env.get_obs()
-                    rgb = obs["sensor_data"]["base_camera"]["rgb"][0].cpu().numpy()
+                view = cmd.get("view", "both")
+                if view not in ("agent", "native", "both") or (view == "native" and not native):
+                    raise ValueError("Unsupported camera view")
+                result = dict(tcp=tcp().tolist())
+                if view != "native":
+                    rgb = env.render()[0].cpu().numpy()
+                    stream = io.BytesIO()
+                    Image.fromarray(rgb).save(stream, format="JPEG", quality=90)
+                    result["image"] = base64.b64encode(stream.getvalue()).decode()
+                if native and view != "agent":
+                    sensors = env._get_obs_sensor_data()
+                    rgb = sensors["base_camera"]["rgb"][0].cpu().numpy()
                     if slot is None:
                         result.update(base=base64.b64encode(rgb.tobytes()).decode())
                     else:
@@ -259,7 +265,7 @@ def main():
                             raise ValueError("Unexpected camera shape")
                         shared[:] = rgb
                         result.update(rgb_slot=slot, rgb_hash=hashlib.sha256(shared).hexdigest())
-                    result.update(qpos=obs["agent"]["qpos"][0].tolist(), task=current)
+                    result.update(qpos=env.agent.get_proprioception()["qpos"][0].tolist(), task=current)
             elif op == "chunk":
                 actions = np.array(cmd["actions"], dtype=np.float32)
                 if not native or terminal or actions.shape != (10, 7) or not np.isfinite(actions).all():

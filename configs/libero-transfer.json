@@ -34,6 +34,7 @@
         "qwen-code"
       ],
       "size": 160,
+      "execution": {"lazy_render": true, "cache_render": true},
       "offsets": [
         14
       ]

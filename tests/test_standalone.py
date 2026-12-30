@@ -92,12 +92,17 @@ if importlib.util.find_spec("areal"):
         args.backend_options = {"provider": "areal-sglang"}
         cmd = server_command(args, dict(alias="test", adapter="weights"))
         self.assertEqual(cmd[cmd.index("--random-seed") + 1], "0")
+        args.max_sequences = 1
+        args.backend_options = {"mm_tensor_ipc": "torch_shm"}
+        cmd = server_command(args, dict(alias="test", adapter="weights"))
+        self.assertEqual(cmd[cmd.index("--mm-tensor-ipc") + 1], "torch_shm")
+        self.assertEqual(cmd[cmd.index("--max-num-seqs") + 1], "1")
         args.backend_options = {"vllm_compilation": {"mode": 0}, "prefix_caching": False}
         cmd = server_command(args, dict(alias="test", adapter="weights"))
         self.assertNotIn("--enforce-eager", cmd)
         self.assertEqual(json.loads(cmd[cmd.index("--compilation-config") + 1]), {"mode": 0})
         self.assertIn("--no-enable-prefix-caching", cmd)
-        for settings in ({"prefix_caching": "false"}, {"vllm_compilation": True}):
+        for settings in ({"prefix_caching": "false"}, {"vllm_compilation": True}, {"mm_tensor_ipc": "other"}):
             args.backend_options = settings
             with self.assertRaises(ValueError):
                 server_command(args, dict(alias="test", adapter="weights"))

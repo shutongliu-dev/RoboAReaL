@@ -18,6 +18,22 @@ RUA training renders the agent camera at visual decisions and program receipts. 
 
 For a custom ManiSkill agent, pass `defer_render=True` to `ManiSkillWorkerAdapter`. Use `observe()` for the agent image and `native_observation()` for π0.5 in pose mode. Direct adapter calls keep returning images on reset and step by default.
 
+### Sharing camera work
+
+ManiSkill workers in one rollout process can share a frame when their physical states match. Cube workers include the task, seed, controller and body states in the key. Arena forks reuse the first view for matching restored states. If a pose changes within the restore tolerance, the cache key uses the actual restored state. The agent and π0.5 cameras have separate entries. A writable RGB slot always stays with its worker.
+
+- Set `visual_cache_bytes` to zero to disable cross-trajectory reuse. Set it under `options` for DecisionGroups or `options.adapter_options` for Cube. Look for `visual` in `cache.json` or `simulation_resources.visual` in `resource-profile.json`. A coalesced read joined a render in progress.
+- Local π0.5 training uses shared RGB slots on Linux. Set `options.shared_rgb` to false for inline frames in DecisionGroups. Remote simulators use inline frames.
+- The LIBERO transfer job reuses reset images after verifying the restored state. The reference study keeps eager rendering.
+
+### Inference transport
+
+vLLM and SGLang own their encoder caches. When two replicas have similar estimated latency, the router prefers a replica recently used for the same view and policy. A routing hint never replaces an engine cache lookup or a sampling call. Processor hits and routing counts do not measure encoder hits.
+
+For local vLLM 0.20.2 replicas, set `options.mm_tensor_ipc` to `torch_shm` to share processed CPU tensors with the engine. Each replica needs one rank and enough space in `/dev/shm`. The default is `direct_rpc`. For numerical comparisons, set `options.max_sequences` to 1 on both runs. Batched inference can yield different log probabilities even for repeated requests with identical inputs and seeds.
+
+For Qwen3.5 LoRA on AReaL with SGLang 0.5.10.post1, set `SGLANG_USE_CUDA_IPC_TRANSPORT=1` when the GPU image processor and scheduler run on the same host. The rollout launcher passes through `SGLANG_MM_FEATURE_CACHE_MB` (128 MiB transport pool) and `SGLANG_VLM_CACHE_SIZE_MB` (256 MiB encoder cache). CUDA IPC avoids staging GPU features through host memory. OpenAI image requests still carry the original JPEG.
+
 ## Try branching in Python
 
 Save two agent histories over the same physical state. Pinning one branch keeps its parent alive when the other branch is collected.

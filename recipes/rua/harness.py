@@ -6,7 +6,7 @@ import hashlib
 import time
 
 from .learning import VisionPolicy
-from .runtime import plan_motion
+from .runtime import plan_motion, restored_view_key
 
 
 def parse_program(source, allowed):
@@ -58,6 +58,7 @@ class ProgramPolicy(VisionPolicy):
         loop = asyncio.get_running_loop()
         task, reset_seed, stage = state.split("/")
         key = parent = arena.indices[state]
+        view_key = restored_view_key(key, ack)
         elapsed = arena.store.load(key)["physical"]["elapsed"]
         outcome = dict(success=False, terminal=False, elapsed=elapsed, last_reward=0.0, reward=0.0)
         best = 0.0
@@ -89,7 +90,11 @@ class ProgramPolicy(VisionPolicy):
         async def execute(name):
             nonlocal outcome, best
             if name == "actor":
-                observation = await node("render", lambda: w.exchange(dict(op="render", view="native")), True)
+                observation = await node(
+                    "render",
+                    lambda: arena.observe(w, view_key, fork and not receipts, view="native"),
+                    True,
+                )
                 cmd = await node(
                     "vla",
                     lambda: arena.vla.exchange(
@@ -150,7 +155,7 @@ class ProgramPolicy(VisionPolicy):
             for turn in range(budget):
                 # An invalid program consumes a turn without changing the scene.
                 if obs is None:
-                    obs = await node("render", lambda: arena.observe(w, key, fork and turn == 0), True)
+                    obs = await node("render", lambda: arena.observe(w, view_key, fork and turn == 0), True)
                 images.append(hashlib.sha256(obs["image"].encode()).hexdigest())
                 prompt = Prompt(
                     system="Control a Panda. Return Python only. Write one or two calls, no arguments, "

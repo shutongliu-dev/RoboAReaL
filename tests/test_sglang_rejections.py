@@ -52,6 +52,15 @@ class RejectionTests(unittest.IsolatedAsyncioTestCase):
                 os.environ[key] = "worker.processors"
                 self.assertNotIn(key, sglang_lora_env({}))
 
+    def test_native_vision_settings_respect_replica_overrides(self):
+        with patch.dict(os.environ, {"SGLANG_USE_CUDA_IPC_TRANSPORT": "1"}, clear=True):
+            worker = {"SGLANG_VLM_CACHE_SIZE_MB": "64"}
+            env = sglang_lora_env(worker)
+            self.assertEqual(env["SGLANG_USE_CUDA_IPC_TRANSPORT"], "1")
+            self.assertEqual(env["SGLANG_VLM_CACHE_SIZE_MB"], "64")
+            self.assertEqual(env["SGLANG_MM_FEATURE_CACHE_MB"], "128")
+            self.assertNotIn("SGLANG_MM_FEATURE_CACHE_MB", worker)
+
     async def test_cancelled_preprocessing_releases_only_the_owned_request(self):
         m, obj = self.manager, self.request
         install(self.cls, "0.5.10.post1")

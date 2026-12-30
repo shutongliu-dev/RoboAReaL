@@ -28,9 +28,11 @@ def main():
         slot = int(sys.argv[sys.argv.index("--slot") + 1])
         path = os.path.join(sys.argv[sys.argv.index("--rgb-dir") + 1], str(slot))
         shared = np.memmap(path, dtype=np.uint8, mode="w+", shape=(512, 512, 3))
+        slot_tensor = torch.from_numpy(shared)
     envs = {}
     cache = {}
     native = "--pose" in sys.argv
+    view_keys = "--view-keys" in sys.argv
     headless = "--headless" in sys.argv
     verified_replay = "--verified-replay" in sys.argv
     fresh_scene = "--fresh-scene" in sys.argv or verified_replay
@@ -257,13 +259,14 @@ def main():
                     result["image"] = base64.b64encode(stream.getvalue()).decode()
                 if native and view != "agent":
                     sensors = env._get_obs_sensor_data()
-                    rgb = sensors["base_camera"]["rgb"][0].cpu().numpy()
+                    rgb = sensors["base_camera"]["rgb"][0]
                     if slot is None:
-                        result.update(base=base64.b64encode(rgb.tobytes()).decode())
+                        result.update(base=base64.b64encode(rgb.cpu().numpy().tobytes()).decode())
                     else:
                         if shared.shape != rgb.shape:
                             raise ValueError("Unexpected camera shape")
-                        shared[:] = rgb
+                        # Finish the device copy into the leased slot before publishing its hash.
+                        slot_tensor.copy_(rgb)
                         result.update(rgb_slot=slot, rgb_hash=hashlib.sha256(shared).hexdigest())
                     result.update(qpos=env.agent.get_proprioception()["qpos"][0].tolist(), task=current)
             elif op == "chunk":
@@ -286,6 +289,14 @@ def main():
                 result = execute(motion(target, speed, cmd["steps"]))
             else:
                 raise ValueError("Unknown request")
+            if (view_keys and op in ("reset", "restore", "execute", "chunk")) or (
+                op == "restore" and not headless and delta != 0
+            ):
+                # These two cube tasks have fixed cameras. Include all bodies, not just the TCP.
+                vector = env.get_state().cpu().numpy().tobytes()
+                result["view_key"] = digest(
+                    [contract, seed, result["tcp"], hashlib.sha256(vector).hexdigest()]
+                )
             payload = (
                 pack_message(result) if binary else (json.dumps(result, allow_nan=False) + "\n").encode()
             )

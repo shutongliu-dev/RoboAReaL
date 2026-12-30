@@ -402,7 +402,9 @@ class ExternalRollouts:
 
             with (
                 server as (_, url),
-                self.args.router.lease(binding["alias"], binding["weight_sha256"]) as port,
+                self.args.router.lease(
+                    binding["alias"], binding["weight_sha256"], visual_key=episode.state.get("visual_key")
+                ) as port,
             ):
                 if self.proxy is not None:
                     outcome, digest, calls = self.proxy.collect(

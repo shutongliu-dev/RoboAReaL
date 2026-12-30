@@ -54,6 +54,7 @@
     "response_logits": true,
     "max_sequences": 8,
     "reset_cache_bytes": 16777216,
+    "reset_cache_images": true,
     "max_loras_per_batch": 2,
     "vllm_compilation": {
       "mode": 0,

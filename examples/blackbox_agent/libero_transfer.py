@@ -194,6 +194,7 @@ class BowlTransfer:
         episode.metrics["program_lengths"].append(len(log) - start)
 
     def setup(self, episode):
+        episode.state["visual_key"] = (TASK, episode.task["seed"], episode.task["offset"])
         episode.metrics.update(
             actions=[], program_lengths=[], invalid=0, initial_steps=episode.observation["step"]
         )

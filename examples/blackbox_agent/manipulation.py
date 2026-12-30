@@ -4,6 +4,7 @@ from pathlib import Path
 
 from recipes.rua.env_adapter import ManiSkillWorkerAdapter
 from recipes.rua.harness import parse_program
+from roboareal.reuse import PrefixCache
 from .clients import launch_tool_agent, register_program_tools, truncated, validate_agent_result
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,6 +23,7 @@ class Cube:
     def __init__(self, args, options):
         self.args = args
         self.pi05 = options.get("pi05")
+        self.visual_cache = PrefixCache(options.get("visual_cache_bytes", 16 << 20))
         self.commands = {"lower", "push", "pull"}
         self.help = "lower(), push() or pull()"
         self.system = SYSTEM
@@ -59,6 +61,9 @@ class Cube:
             self.service_gpus = self.pi05["gpus"]
             self.directory, self.delegate = provision(owner, self.args.output / "resource-pool", self.pi05)
 
+    def simulation_resources(self):
+        return dict(visual=self.visual_cache.stats())
+
     def environment(self, slot, gpu):
         options = (
             dict(pose=True, rgb_dir=self.directory, slot=slot, binary=True) if self.pi05 is not None else {}
@@ -69,12 +74,14 @@ class Cube:
             gpu=gpu,
             timeout=self.args.episode_timeout,
             defer_render=True,
+            visual_cache=self.visual_cache,
             log_path=self.args.output / "resource-pool" / f"worker-{slot}.log",
             **options,
         )
 
     def setup(self, episode):
         anchor = episode.observation["fixture"]
+        episode.state["visual_key"] = (episode.task["task"], episode.task["seed"], episode.task["stage"])
         for stage, dz, steps in (("hover", 0.125, 11), ("contact_ready", 0.0, 10)):
             episode.step(dict(target=[*anchor[:2], anchor[2] + dz], speed=0.85, steps=steps))
             if episode.observation["terminated"]:

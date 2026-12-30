@@ -65,6 +65,11 @@ async def plan_motion(direction, tcp):
     )  # bounded Cartesian stroke
 
 
+def restored_view_key(key, ack):
+    # A restore can pass tolerance yet change a pose by a few bits.
+    return key if ack.get("max_abs") == 0.0 else ack.get("view_key")
+
+
 class Arena:
     def __init__(self, root, args, *, adaptive=True):
         self.root, self.args = Path(root), args
@@ -224,17 +229,18 @@ class Arena:
                 return await w.attempt(run, recoverable=fork)
             return await run(w, 0)
 
-    async def observe(self, w, key, first):
+    async def observe(self, w, key, first, *, view="agent"):
         async def render():
-            return await w.exchange(dict(op="render", view="agent"))
+            return await w.exchange(dict(op="render", view=view))
 
-        if self.visual.budget and first and not self.shared and not getattr(self.args, "pose", False):
-            # The contract includes the renderer profile. Only restored first views
-            # are admissible. Never cache stochastic policy calls or mutable RGB slots.
-            from copy import deepcopy
+        # A native shared-memory slot belongs to one worker and can be overwritten.
+        if not self.visual.budget or not first or key is None or (view == "native" and self.shared):
+            return await render()
+        from copy import deepcopy
 
-            return deepcopy(await self.visual.get((key, "rgb"), render, lambda v: len(v["image"]) + 128))
-        return await render()
+        field = "image" if view == "agent" else "base"
+        obs = await self.visual.get((key, view), render, lambda v: len(v[field]) + 256)
+        return deepcopy(obs)
 
     async def _execute(
         self, state, identity, seed, policy, horizon, capture, i, w, key, task, reset_seed, stage, fork, start
@@ -278,6 +284,7 @@ class Arena:
             )
         actions, traces, images, decisions = [], [], [], []
         parent = key
+        view_key = restored_view_key(key, ack)
         state_only = getattr(policy, "state_only", False)
         observation = "observe_state" if state_only else "render"
         for t in range(horizon):
@@ -285,7 +292,7 @@ class Arena:
             async def render(_):
                 if state_only:
                     return await w.exchange(dict(op=observation))
-                return await self.observe(w, key, fork and t == 0)
+                return await self.observe(w, view_key, fork and t == 0)
 
             async def decide(obs):
                 if not state_only:
@@ -307,7 +314,7 @@ class Arena:
             if selected == "D" and self.vla is not None:
 
                 async def native_view(_):
-                    return await w.exchange(dict(op="render", view="native"))
+                    return await self.observe(w, view_key, fork and t == 0, view="native")
 
                 async def predict(observation):
                     return await self.vla.exchange(dict(op="infer", seed=seed + t, observation=observation))

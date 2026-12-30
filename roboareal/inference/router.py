@@ -1,5 +1,6 @@
 """Least estimated time to completion across identical immutable policy replicas."""
 
+from collections import deque
 from contextlib import contextmanager
 import threading
 import time
@@ -27,6 +28,7 @@ class ReplicaPool:
         self.active_leases = {}
         self.cooldown = {}
         self.samples = {p: [] for p in ports}
+        self.recent_views = {p: deque(maxlen=32) for p in ports}
         self.services = {port: dict(pending=0, calls=0, failures=0, latency=0.0) for port in ports}
 
     def admit(self, port, alias, digest):
@@ -75,7 +77,7 @@ class ReplicaPool:
                 self.disabled.add(port)
 
     @contextmanager
-    def lease(self, alias=None, digest=None):
+    def lease(self, alias=None, digest=None, *, visual_key=None):
         with self.lock:
             if alias is not None and alias in self.retired:
                 raise StalePolicyError(f"Policy alias {alias!r} has been retired")
@@ -111,6 +113,16 @@ class ReplicaPool:
             ]
             probe = bool(idle) and any(self.services[p]["pending"] for p in fresh)
             port = min(idle, key=self.last_completion.get) if probe else min(fresh or eligible, key=score)
+            # This is a placement hint only. The engine validates its own encoder cache keys.
+            hint = (alias, digest, visual_key)
+            if visual_key is not None and not probe and len(fresh) > 1:
+                warm = [p for p in fresh if hint in self.recent_views[p]]
+                if warm:
+                    candidate = min(warm, key=score)
+                    if score(candidate)[0] <= 1.1 * score(port)[0]:
+                        port = candidate
+                        service = self.services[port]
+                        service["visual_routes"] = service.get("visual_routes", 0) + 1
             stats = self.services[port]
             stats["pending"] += 1
             if alias is not None:
@@ -131,7 +143,10 @@ class ReplicaPool:
                 stats["pending"] -= 1
                 stats["calls"] += 1
                 stats["failures"] += int(not ok)
+                if ok and visual_key is not None:
+                    self.recent_views[port].append(hint)
                 if not ok:
+                    self.recent_views[port].clear()
                     self.cooldown[port] = time.monotonic() + 5
                 self.samples[port] = (self.samples[port] + [duration])[-32:]
                 stats["latency"] = 0.8 * stats["latency"] + 0.2 * duration if stats["latency"] else duration

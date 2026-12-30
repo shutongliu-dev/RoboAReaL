@@ -124,6 +124,13 @@ def sglang_lora_env(env):
         logging.getLogger(__name__).warning(
             "%s is already configured. Skipping the SGLang 0.5.10.post1 LoRA cleanup hook.", processor
         )
+    # Scope the native encoder cache and GPU feature pool to the rollout workers.
+    for name, default in (
+        ("SGLANG_VLM_CACHE_SIZE_MB", "256"),
+        ("SGLANG_USE_CUDA_IPC_TRANSPORT", "0"),
+        ("SGLANG_MM_FEATURE_CACHE_MB", "128"),
+    ):
+        extra[name] = env.get(name, os.environ.get(name, default))
     return extra
 
 
@@ -191,7 +198,7 @@ def server_command(args, binding, names=None):
         "--model",
         str(model),
         "--max-num-seqs",
-        str(max(4, len(args.render_gpus), getattr(args, "max_sequences", 0))),
+        str(getattr(args, "max_sequences", 0) or max(4, len(args.render_gpus))),
         "--gpu-memory-utilization",
         str(args.memory_fraction),
         "--max-model-len",
@@ -205,6 +212,11 @@ def server_command(args, binding, names=None):
     ]
     if seed is not None:
         common.extend(["--seed", str(seed)])
+    ipc = options.get("mm_tensor_ipc", "direct_rpc")
+    if ipc not in ("direct_rpc", "torch_shm"):
+        raise ValueError("Use direct_rpc or torch_shm for vLLM mm_tensor_ipc")
+    if ipc == "torch_shm":
+        common.extend(["--mm-tensor-ipc", ipc])
     compilation = options.get("vllm_compilation")
     if compilation is None:
         common.append("--enforce-eager")
@@ -277,11 +289,15 @@ def serve_policy(args, logs, traces, registry, binding):
             if model.get("model_type") == "qwen3_5":
                 env.update(sglang_lora_env(env))
                 env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
-    elif getattr(args, "external_capture", False):
-        env["ROBOAREAL_EXTERNAL_CAPTURE"] = "1"
-        if getattr(args, "scoped_capture", False):
-            env["ROBOAREAL_SCOPED_CAPTURE"] = "1"
-        command.extend(args.chat_options)
+    else:
+        if "--mm-tensor-ipc" in command:
+            # vLLM's shared tensor queue requires spawn and a single rank per replica.
+            env["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
+        if getattr(args, "external_capture", False):
+            env["ROBOAREAL_EXTERNAL_CAPTURE"] = "1"
+            if getattr(args, "scoped_capture", False):
+                env["ROBOAREAL_SCOPED_CAPTURE"] = "1"
+            command.extend(args.chat_options)
     command = child_guard.guarded_command(command)
     log = logs / "policy.log"
     endpoint = f"http://127.0.0.1:{args.port}"

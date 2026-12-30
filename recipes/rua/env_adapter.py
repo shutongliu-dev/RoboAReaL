@@ -23,6 +23,7 @@ class ManiSkillWorkerAdapter:
         log_path=None,
         headless=False,
         defer_render=False,
+        visual_cache=None,
         fresh_scene=False,
         verified_replay=False,
         binary=False,
@@ -41,6 +42,10 @@ class ManiSkillWorkerAdapter:
         self.log_path = Path(log_path) if log_path else Path("/tmp/roboareal-maniskill-adapter.log")
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         arguments = (["--cpu"] if physics == "cpu" else []) + (["--headless"] if headless else [])
+        self.visual_cache = visual_cache
+        self._view_key = None
+        if visual_cache and visual_cache.budget and not headless and physics == "cpu":
+            arguments.append("--view-keys")
         if binary:
             arguments.append("--binary")
         if pose:
@@ -82,13 +87,23 @@ class ManiSkillWorkerAdapter:
         if response is not None:
             # Even identical TCP poses can hide different object poses.
             self._camera = self._native = None
+            self._view_key = response.get("view_key")
         if self.headless:
             view = self._call({"op": "observe_state"})
         elif response is not None and self.defer_render:
             view = response
         else:
             if self._camera is None:
-                self._camera = self._call({"op": "render", "view": "agent"})
+
+                def render():
+                    return self._call({"op": "render", "view": "agent"})
+
+                if self._view_key is None or not self.visual_cache:
+                    self._camera = render()
+                else:
+                    self._camera, _ = self.visual_cache.get_sync(
+                        self._view_key, render, lambda obs: len(obs["image"]) + 128, timeout=self.timeout
+                    )
             view = self._camera
         result = dict(
             tcp=list(view["tcp"]),
@@ -194,6 +209,7 @@ class ManiSkillWorkerAdapter:
         self.steps = int(physical.get("elapsed", 0))
         self._camera = self._native = None
         self._observed = False
+        self._view_key = response.get("view_key")
         return response
 
     def close(self):

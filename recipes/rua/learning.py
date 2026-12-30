@@ -66,7 +66,7 @@ class VisionPolicy:
                 )
             ],
         )
-        with self.router.lease(self.alias, self.digest) as port:
+        with self.router.lease(self.alias, self.digest, visual_key=hash(obs["image"])) as port:
             url = f"http://127.0.0.1:{port}/v1/chat/completions"
             request = Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
             with urlopen(request, timeout=120) as reply:
@@ -109,12 +109,17 @@ class DecisionGroups:
         if self.args.verified_replay and self.args.physics != "cpu":
             raise ValueError("Verified control replay requires CPU physics")
         self.args.dedup = self.options.get("dedup", False)
-        self.args.visual_cache = int(self.options.get("visual_cache_bytes", 0))
+        self.args.visual_cache = int(self.options.get("visual_cache_bytes", 16 << 20))
         self.args.sim_retries = int(self.options.get("sim_retries", 0))
         self.args.binary = self.options.get("binary", False)
-        self.args.shared_rgb = self.options.get("shared_rgb", False)
         self.args.nodes = self.options.get("nodes")
         self.args.pose = bool(self.options.get("pi05"))
+        local = not any(node.get("host") for node in self.args.nodes or []) and not getattr(
+            args, "worker_host", None
+        )
+        self.args.shared_rgb = self.options.get(
+            "shared_rgb", self.args.pose and local and Path("/dev/shm").is_dir()
+        )
         self.tree = self.options.get("tree")
         if self.tree:
             if self.options.get("branch_bank") or not self.fork:

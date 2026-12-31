@@ -7,7 +7,8 @@ from pathlib import Path
 import re
 
 from roboareal.episode_timing import resource_spans
-from roboareal.timeline import ENVIRONMENT_STAGES, merged
+from roboareal.metrics import utilization
+from roboareal.timeline import ENVIRONMENT_STAGES, merged, overlap
 
 from .training_report import Trial
 
@@ -133,10 +134,17 @@ def rollout_activity(root: Path, trial: Trial | None):
     times = {k: _durations(waits, windows[k]) for k in ("environment", "prefix", "step", "reuse", "tool")}
     times["rollout_wait"] = [b - a for a, b in waits]
     active, elapsed = sum(times["environment"]), sum(times["rollout_wait"])
+    train = [(u.batch_ready_ns, u.publish_started_ns) for u in trial.updates]
+    train_ns = sum(b - a for a, b in train)
+    shared = overlap(train, windows["environment"])
+    gpu = utilization(root.with_suffix(".gpu"), waits[0][0] / 1e9, trial.updates[-1].published_ns / 1e9)
     return dict(
         traces=dict(counts),
         unscored=dict(unscored),
         **{k + "_s": round(sum(t) / 1e9, 6) for k, t in times.items()},
+        gpu=gpu,
+        environment_during_train_s=round(shared / 1e9, 6),
+        train_with_environment_fraction=round(shared / train_ns, 6) if train_ns else None,
         environment_fraction_of_wait=round(active / elapsed, 6) if elapsed else None,
         by_update=[
             dict(step=u.revision, **{k + "_s": round(t[i] / 1e9, 6) for k, t in times.items()})

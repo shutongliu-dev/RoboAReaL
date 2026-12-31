@@ -71,6 +71,7 @@ def utilization(file, begin, end):
         k: dict(
             mean_percent=round(mean(r[0] for r in rows), 2),
             peak_mib=max(r[1] for r in rows),
+            zero_utilization_readings=sum(r[0] == 0 for r in rows),
             readings=len(rows),
         )
         for k, rows in readings.items()

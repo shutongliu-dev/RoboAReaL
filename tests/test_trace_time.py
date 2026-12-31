@@ -25,7 +25,13 @@ class RolloutActivityTests(unittest.TestCase):
             problems={},
             launches=[dict(deployment=dict(nodes=1))],
             updates=[
-                NS(revision=i, batch_started_ns=a * SECOND, batch_ready_ns=b * SECOND)
+                NS(
+                    revision=i,
+                    batch_started_ns=a * SECOND,
+                    batch_ready_ns=b * SECOND,
+                    publish_started_ns=(b + 2) * SECOND,
+                    published_ns=(b + 3) * SECOND,
+                )
                 for i, (a, b) in enumerate([(10, 15), (20, 24)], 1)
             ],
         )
@@ -84,6 +90,14 @@ class RolloutActivityTests(unittest.TestCase):
         self.assertEqual(result["traces"], dict(read=0, missing=1, invalid_or_unfinished=3))
         self.trace(4, [("environment.step", 11, 12)])
         self.assertEqual(rollout_activity(self.root, self.trial)["environment_s"], 1)
+
+    def test_environment_overlap_unions_workers_and_clips_at_publication(self):
+        self.trace(1, [("environment.step", 14, 16), ("environment.step", 24, 27)])
+        self.trace(2, [("environment.step", 15, 16)])
+        result = rollout_activity(self.root, self.trial)
+        self.assertEqual(result["environment_during_train_s"], 3)
+        self.assertEqual(result["train_with_environment_fraction"], 0.75)
+        self.assertEqual(result["gpu"], {})
 
     def test_absent_or_ambiguous_clocks_suppress_timing(self):
         with redirect_stdout(StringIO()) as out:

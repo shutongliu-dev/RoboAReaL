@@ -37,6 +37,7 @@ PROFILE = {
     2: ("fsdp:d1", "sglang:d1", 1),
     4: ("fsdp:d1", "sglang:d3", 3),
     6: ("fsdp:d2", "sglang:d4", 4),
+    7: ("fsdp:d2", "sglang:d5", 5),
 }
 
 

@@ -208,6 +208,8 @@ class EvidenceTests(unittest.TestCase):
         file = self.root / "gpu"
         file.write_text("2026/12/15 00:00:00.100, 1, 40, 90\ntruncated, 1, 2, 3\n")
         self.assertEqual(utilization(file, 0, 2e9)["1"]["mean_percent"], 40)
+        file.write_text("2026/12/15 00:00:00.100, 1, 0, 92\n")
+        self.assertEqual(utilization(file, 0, 2e9)["1"]["zero_utilization_readings"], 1)
 
     def test_checks_supervision_on_all_ranks(self):
         path = self.root / "run.json"

@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from roboareal.backends.publication import store_json
 from roboareal.inference.draws import schedule
 from roboareal.inference.launch import distributed_launch_keys
 from roboareal.rollout.cluster_report import cluster_report
+from roboareal.metrics import device_samples
 from roboareal.rollout.ledger import launches
 from roboareal.rollout.panel_audit import finalize_panel, inspect_panel
 from roboareal.rollout.policies import NATIVE_PANEL, published_policies
@@ -39,7 +41,7 @@ from .native_inputs import fingerprint_inputs
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ("-m", "roboareal.cli")
 SCHEMA = 1
-PROFILES = (1, 2, 4, 6)
+PROFILES = (1, 2, 4, 6, 7)
 TRIALS = Path("areal/robot/robo_libero")
 # Give the driver time to reclaim the previous stage's memory before the one check.
 SETTLE_S = 15
@@ -362,6 +364,7 @@ def status_snapshot(root):
         prox_logp_method=plan.get("prox_logp_method"),
         frozen_inputs=plan.get("frozen_inputs"),
         pack_prefix_calls=plan.get("pack_prefix_calls", False),
+        profile_gpus=plan.get("profile_gpus", False),
         source_sha256=plan["source_sha256"],
         stages=rows,
         stages_complete=all(row["state"] == "complete" for row in rows),
@@ -417,7 +420,7 @@ def report(root):
         )
     )
     # Older immutable reports predate this setting and must remain reproducible.
-    for key in ("prox_logp_method", "frozen_inputs", "pack_prefix_calls", "external_inputs"):
+    for key in ("prox_logp_method", "frozen_inputs", "pack_prefix_calls", "profile_gpus", "external_inputs"):
         if key in plan:
             result["study"][key] = plan[key]
     path = root / "comparison.json"
@@ -495,11 +498,14 @@ class Study:
         frozen_inputs=False,
         integrated_first=False,
         pack_prefix_calls=False,
+        profile_gpus=False,
     ):
         self.root = Path(root).resolve()
         self.indices = devices.select(gpus, os.environ.get("CUDA_VISIBLE_DEVICES"))
         if len(gpus) not in PROFILES:
-            raise StudyError(f"Select 1, 2, 4 or 6 GPUs for the single-host profiles, received {len(gpus)}")
+            raise StudyError(
+                f"Select 1, 2, 4, 6 or 7 GPUs for the single-host profiles, received {len(gpus)}"
+            )
         cases = len(STAGES["reference"].seeds) * len(_adapter().agents)
         if not 1 <= target_hits <= cases:
             raise StudyError(f"Use a target from 1 to {cases} successes")
@@ -514,6 +520,7 @@ class Study:
         self.prox_logp_method = "reuse_train_logp" if reuse_train_logp else "recompute"
         self.frozen_inputs = frozen_inputs
         self.pack_prefix_calls = pack_prefix_calls
+        self.profile_gpus = profile_gpus
         self.integrated_first = integrated_first
         self.seed, self.sampling, self.target, self.port = (
             training_seed,
@@ -693,6 +700,7 @@ class Study:
             prox_logp_method=self.prox_logp_method,
             frozen_inputs=self.frozen_inputs,
             pack_prefix_calls=self.pack_prefix_calls,
+            profile_gpus=self.profile_gpus,
             integrated_first=self.integrated_first,
             target_hits=self.target,
             source_sha256=source_digest(),
@@ -744,9 +752,15 @@ class Study:
                 )
             path = path.with_name(f"{kind}-{int(path.name.rpartition('-')[2]) + 1}")
         self._ready(plan, self.indices, (kind,))
-        foreground(
-            self.train_command(kind, path.name), self.environment(self.indices), f"train {path.name}", locks
-        )
+        if self.profile_gpus:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        with device_samples(path.with_suffix(".gpu"), self.indices) if self.profile_gpus else nullcontext():
+            foreground(
+                self.train_command(kind, path.name),
+                self.environment(self.indices),
+                f"train {path.name}",
+                locks,
+            )
         status = inspect_trial(path, kind, plan)
         if status.state != "complete":
             raise StudyError(f"{path.name} did not pass its checks: {status}")
@@ -855,9 +869,12 @@ def main(argv=None):
     )
     parser.add_argument("output", type=Path, help="Study directory, on storage that keeps the checkpoints")
     parser.add_argument(
-        "--gpus", type=int, nargs="+", help="One, two, four or six nvidia-smi indices assigned to you"
+        "--gpus", type=int, nargs="+", help="One, two, four, six or seven nvidia-smi indices assigned to you"
     )
     parser.add_argument("--eval-python", help="Interpreter with vLLM, if this environment has none")
+    parser.add_argument(
+        "--profile-gpus", action="store_true", help="Sample allocated GPUs during training only"
+    )
     parser.add_argument("--eval-port", type=int, default=29992)
     parser.add_argument("--training-seed", type=int, default=812)
     parser.add_argument("--sampling-seed", type=int, default=731)
@@ -900,9 +917,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if bool(args.gpus) == (args.report or args.status):
         parser.error("Specify --gpus, except with --report or --status")
-    if (args.reuse_train_logp or args.frozen_inputs or args.integrated_first or args.pack_prefix_calls) and (
-        args.status or args.report
-    ):
+    if (
+        args.reuse_train_logp
+        or args.frozen_inputs
+        or args.integrated_first
+        or args.pack_prefix_calls
+        or args.profile_gpus
+    ) and (args.status or args.report):
         parser.error("Training and order options are for preflight and training only")
     if args.new_attempt and not args.run:
         parser.error("--new-attempt requires --run")
@@ -923,6 +944,7 @@ def main(argv=None):
                 reuse_train_logp=args.reuse_train_logp,
                 frozen_inputs=args.frozen_inputs,
                 pack_prefix_calls=args.pack_prefix_calls,
+                profile_gpus=args.profile_gpus,
                 integrated_first=args.integrated_first,
             )
             result = study.run(args.new_attempt) if args.run else study.preview()

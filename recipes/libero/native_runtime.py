@@ -152,9 +152,7 @@ def check_qwen_lora(path):
     check_lora_shapes(attention, lambda name: get_hidden_dim(name, model.config, model, layer))
 
 
-def check(profile, *, hopper=False):
-    if os.environ.get("CUDA_VISIBLE_DEVICES") != "":
-        raise RuntimeError("Run this check in a fresh process with CUDA_VISIBLE_DEVICES=''")
+def server_args(profile):
     from areal.api.cli_args import GRPOConfig, SGLangConfig, parse_cli_args, to_structured_cfg
     from omegaconf import OmegaConf
     from roboareal.trainer.sglang import configure_server
@@ -168,7 +166,13 @@ def check(profile, *, hopper=False):
     command = SGLangConfig.build_cmd(config.sglang, tp_size=1, base_gpu_id=0, host="127.0.0.1", port=23333)
     parser = argparse.ArgumentParser(allow_abbrev=False)
     ServerArgs.add_cli_args(parser)
-    parser.parse_args(command[command.index("-m") + 2 :])
+    return config, extra, parser.parse_args(command[command.index("-m") + 2 :])
+
+
+def check(profile, *, hopper=False):
+    if os.environ.get("CUDA_VISIBLE_DEVICES") != "":
+        raise RuntimeError("Run this check in a fresh process with CUDA_VISIBLE_DEVICES=''")
+    config, extra, _ = server_args(profile)
     # Both find_spec and --help succeed even when the kernel cannot link to
     # PyTorch. Exercise the imports used by AReaL's server without starting it.
     check_scheduler(import_module("sglang.srt.managers.scheduler"))

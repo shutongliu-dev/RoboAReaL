@@ -252,6 +252,38 @@ class ClusterReportTests(unittest.TestCase):
             dict(complete=1, equal_reward=1, incomplete=1, inconsistent=2, ungrouped_episodes=0),
         )
 
+    def test_group_tail_excludes_staggered_starts_and_incomplete_groups(self):
+        for i, (start, end) in enumerate([(0, 8), (0, 12), (14, 20), (0, 30), (2, 30), (3, 21), (0, 1)]):
+            self.write(
+                A,
+                i,
+                receipt(
+                    policy=dict(revision=1, weight_sha256="a" * 64),
+                    timing=timing(start, end, end),
+                    dispatch=dict(id=f"{i // 3:032x}", sample=i % 3, size=3),
+                ),
+            )
+        tail = self.report()["group_tail"]
+        self.assertEqual(tail["measured"], 2)
+        self.assertEqual(tail["last_member_s"], dict(p50=0, p95=6, p99=6))
+        self.assertEqual(tail["last_member_fraction"], 6 / 50)
+        self.assertEqual(tail["start_spread_s"]["p95"], 14)
+
+    def test_exclude_groups_without_a_common_clock_or_all_times(self):
+        for i, (worker, stamp) in enumerate([(A, True), (B, True), (A, True), (A, False)]):
+            self.write(
+                worker,
+                i,
+                receipt(
+                    policy=dict(revision=1, weight_sha256="b" * 64),
+                    timing=timing(1, 4, 3) if stamp else {},
+                    dispatch=dict(id=f"{i // 2:032x}", sample=i % 2, size=2),
+                ),
+            )
+        tail = self.report()["group_tail"]
+        self.assertEqual((tail["measured"], tail["excluded"]), (0, 2))
+        self.assertIsNone(tail["last_member_fraction"])
+
     def test_no_private_values(self):
         self.write(
             A,

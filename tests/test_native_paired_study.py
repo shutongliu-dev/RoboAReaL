@@ -144,6 +144,25 @@ class PairedStudyTests(StudyCase):
             self.assertIn("kernel ABI mismatch", self.error)
             self.assertFalse(self.root.exists())
 
+    def test_seven_gpu_profile_does_not_sample_during_preview(self):
+        with patch.object(native_study, "device_samples") as sample:
+            plan = self.main("--profile-gpus", gpus=(*GPUS, "6"))
+        sample.assert_not_called()
+        self.assertTrue(plan["ready"])
+        self.assertIn("libero-7gpu.yaml", plan["commands"][0])
+        self.assertFalse(self.root.exists())
+
+    def test_gpu_sampling_only_wraps_new_training_attempts(self):
+        with patch.object(native_study, "device_samples") as sample:
+            result = self.main("--run", "--profile-gpus", gpus=(*GPUS, "6"))
+            self.assertTrue(result["study"]["profile_gpus"])
+            self.main("--run", "--profile-gpus", gpus=(*GPUS, "6"))
+        self.assertEqual(
+            [call.args[0].name for call in sample.call_args_list],
+            ["smoke-1.gpu", "reference-1.gpu", "integrated-1.gpu"],
+        )
+        self.assertEqual(sample.return_value.__exit__.call_count, 3)
+
     def test_plan_is_visible_and_touches_nothing(self):
         plan = self.main()
         self.assertTrue(plan["ready"])
@@ -507,19 +526,17 @@ class NativePlanTests(unittest.TestCase):
                     reuse_train_logp=count == 1,
                     pack_prefix_calls=count in (1, 6),
                 )
-                kinds = native_study.STAGES if count == 6 else ("reference",)
+                kinds = native_study.STAGES if count in (6, 7) else ("reference",)
                 stages = {kind: study._resolve(kind)[0] for kind in kinds}
                 self.assertEqual(stages["reference"]["allocated_gpus"], count)
                 self.assertEqual(stages["reference"]["optimizations"]["frozen_inputs"], count in (1, 6))
                 self.assertEqual(stages["reference"]["optimizations"]["pack_prefix_calls"], count in (1, 6))
                 self.assertEqual(stages["reference"]["samples_per_batch"], 24)
                 self.assertFalse(set(native_study._PLACEMENT) - stages["reference"].keys())
-            self.assertEqual(
-                stages["reference"]["experiment_sha256"], stages["integrated"]["experiment_sha256"]
-            )
-            self.assertNotEqual(
-                stages["smoke"]["experiment_sha256"], stages["integrated"]["experiment_sha256"]
-            )
+                if "integrated" in stages:
+                    fingerprint = stages["integrated"]["experiment_sha256"]
+                    self.assertEqual(stages["reference"]["experiment_sha256"], fingerprint)
+                    self.assertNotEqual(stages["smoke"]["experiment_sha256"], fingerprint)
             versions, problems = study._probe(sys.executable, ("areal", "torch"), "training")
             self.assertEqual(problems, [])
             self.assertTrue(versions["torch"])

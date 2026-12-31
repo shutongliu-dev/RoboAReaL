@@ -191,11 +191,16 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(launch.call_args.kwargs["env"]["CUDA_VISIBLE_DEVICES"], "")
                 self.assertEqual(launch.call_args.kwargs["env"]["LD_PRELOAD"], "hook.so")
 
-    def test_local_six_gpu_pair(self):
+    def test_local_gpu_pairs(self):
+        for width in (6, 7):
+            with self.subTest(width=width):
+                self.check_local_pair(width)
+
+    def check_local_pair(self, width):
         from areal.api.cli_args import GRPOConfig, parse_cli_args, to_structured_cfg
         from omegaconf import OmegaConf
 
-        config = Path(__file__).resolve().parents[1] / "configs/cluster/libero-6gpu.yaml"
+        config = Path(__file__).resolve().parents[1] / f"configs/cluster/libero-{width}gpu.yaml"
         with (
             tempfile.TemporaryDirectory() as root,
             patch.dict(
@@ -214,9 +219,13 @@ class NativeTests(unittest.TestCase):
                 cfg = OmegaConf.to_object(to_structured_cfg(raw, GRPOConfig))
                 robot = driver.load_robot(config.parent / cfg.train_dataset.path)
                 plan = driver.plan(cfg, robot)
-                self.assertEqual((plan["scheduler"], plan["nodes"], plan["gpus_per_node"]), ("local", 1, 6))
-                self.assertEqual((plan["actor_gpus"], plan["rollout_gpus"]), (2, 4))
-                self.assertEqual((plan["samples_per_batch"], cfg.rollout.max_concurrent_rollouts), (24, 8))
+                self.assertEqual(
+                    (plan["scheduler"], plan["nodes"], plan["gpus_per_node"]), ("local", 1, width)
+                )
+                self.assertEqual((plan["actor_gpus"], plan["rollout_gpus"]), (2, width - 2))
+                self.assertEqual(
+                    (plan["samples_per_batch"], cfg.rollout.max_concurrent_rollouts), (24, 2 * (width - 2))
+                )
                 self.assertEqual(plan["optimizations"]["arm"], arm)
                 self.assertEqual(plan["optimizations"]["prefetch"], arm == "integrated")
                 self.assertTrue(plan["optimizations"]["stop_ura_on_terminal"])

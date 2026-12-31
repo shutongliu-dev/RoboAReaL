@@ -80,6 +80,7 @@ AReaL LocalScheduler uses the following placements. The single GPU alternates tr
 | [2](../configs/cluster/libero-2gpu.yaml) | 1 | 1 | 2 |
 | [4](../configs/cluster/libero-4gpu.yaml) | 1 | 3 | 6 |
 | [6](../configs/cluster/libero-6gpu.yaml) | 2 | 4 | 8 |
+| [7](../configs/cluster/libero-7gpu.yaml) | 2 | 5 | 10 |
 
 ```bash
 unset AREAL_SPMD_MODE
@@ -99,6 +100,29 @@ python -m recipes.libero.native_study runs/pair-812 --report
 Resume from the same checkout with the original configuration. The study checks source hashes. Keep a separate checkout for upgrades until the experiment finishes.
 
 The study starts with a three-update smoke test. It then evaluates Reference and Integrated on 68 cases at updates 0, 12, 24 and 32. Compare the same placement and seeds. Use `--integrated-first` on a fresh run to check order effects.
+
+### Inspect a native run
+
+For a seven-GPU study, use `--gpus 0 1 2 3 4 5 6` with the same command above. Each optimizer batch still takes eight groups of three episodes. Add `--profile-gpus` to the preview, run and resume commands to sample the selected devices every 500 ms during training. Preflight and evaluation do not start a sampler.
+
+```bash
+roboareal cluster-report runs/pair-812/areal/robot/robo_libero/reference-1 --rollout-timing
+```
+
+- `training.loop_share` partitions published update time into batch wait, training and publication. Check `sampling_by_policy` for how many groups had varied rewards at each revision.
+- `group_tail.last_member_s` measures how long the last agent ran alone after its peers finished. Only complete groups with one worker clock and all process timestamps qualify. The fraction uses summed group spans. Concurrent groups can hide this time.
+- `rollout_timing` merges concurrent environment requests before measuring their overlap with learner waits and training. These spans include queueing. `gpu` reports sampled utilization and counts of zero readings. Missing measurements give an empty mapping.
+
+### Check SGLang prefix reuse
+
+Keep the training profile unchanged. On one available GPU, compare two distinct published Qwen3.5 LoRA directories against the same base model. Use the training environment and set `MODEL` and `AREAL_ROOT` as above.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m recipes.libero.native_cache \
+  configs/cluster/libero-7gpu.yaml /path/to/first-adapter /path/to/second-adapter
+```
+
+The probe runs fresh SGLang processes sequentially with deterministic inference, first without radix caching and then with Mamba `extra_buffer`. It alternates adapters, changes a synthetic image and compares greedy and seeded samples. `exact_reuse` requires a warm hit, cold starts on new adapter/image pairs, identical generated tokens and identical token log probabilities. This diagnostic never enables caching in a training job.
 
 ### Multiple hosts
 

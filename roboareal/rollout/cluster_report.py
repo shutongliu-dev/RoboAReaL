@@ -251,7 +251,32 @@ def _policy_sampling(trial: Trial, complete: dict) -> dict:
     )
 
 
-def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | None, dict | None]:
+def _group_tail(complete):
+    """The last active member's time after its peers finish, excluding dispatch gaps."""
+    tails, spreads, spans = [], [], []
+    for rows in complete.values():
+        if len(rows) < 2 or any(r.span is None for r in rows):
+            continue
+        # Different workers need not share a host clock.
+        if len({r.worker for r in rows}) != 1:
+            continue
+        intervals = sorted((r.span for r in rows), key=lambda span: span[1])
+        start, end = intervals[-1]
+        starts = [a for a, _ in intervals]
+        tails.append((end - max(start, intervals[-2][1])) / 1e9)
+        spreads.append((max(starts) - min(starts)) / 1e9)
+        spans.append((end - min(starts)) / 1e9)
+    return dict(
+        measured=len(tails),
+        excluded=len(complete) - len(tails),
+        last_member_s=percentiles(tails),
+        start_spread_s=percentiles(spreads),
+        group_span_s=percentiles(spans),
+        last_member_fraction=_ratio(sum(tails), sum(spans)),
+    )
+
+
+def _groups(samples: list[_Sample], trial: Trial | None):
     """Classify samples, then link intact receipts to published learner steps."""
     groups = defaultdict(list)
     counts = dict(complete=0, equal_reward=0, incomplete=0, inconsistent=0, ungrouped_episodes=0)
@@ -279,8 +304,9 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
             counts["complete"] += 1
             counts["equal_reward"] += len({s.reward for s in rows}) == 1
             complete[token] = rows
+    tail = _group_tail(complete)
     if trial is None or not trial.accounting or trial.problems:
-        return counts, None, None
+        return counts, None, None, tail
 
     # A sampled group can be filtered, queued, expired or superseded during
     # recovery. Start from the updates that survived, never from sample counts.
@@ -313,7 +339,7 @@ def _groups(samples: list[_Sample], trial: Trial | None) -> tuple[dict, dict | N
                 owner[key] += update.work[token][key]
     for agent, rows in published.items():
         agents[agent].update(_program_activity(rows))
-    return counts, dict(by_agent=agents, unattributed_groups=missing), _policy_sampling(trial, complete)
+    return counts, dict(by_agent=agents, unattributed_groups=missing), _policy_sampling(trial, complete), tail
 
 
 def _outcomes(samples: list[_Sample]) -> dict:
@@ -435,7 +461,7 @@ def cluster_report(root: Path, *, rollout_timing=False) -> dict:
     slots = Counter((s.worker, s.slot) for s in samples if s.slot is not None)
     trial = load_trial(root)
     training = summarize_trial(trial)
-    sampled_groups, training_mix, sampling_by_policy = _groups(samples, trial)
+    sampled_groups, training_mix, sampling_by_policy, tail = _groups(samples, trial)
     extra = {}
     if rollout_timing:
         from .trace_time import rollout_activity
@@ -449,6 +475,7 @@ def cluster_report(root: Path, *, rollout_timing=False) -> dict:
         "training": training,
         "overall": _summary(samples, issues),
         "sampled_groups": sampled_groups,
+        "group_tail": tail,
         "sampling_by_policy": sampling_by_policy,
         "training_mix": training_mix,
         "workers": workers,

@@ -264,7 +264,9 @@ class EnvironmentProxy:
             ended_ns=time.time_ns(),
             action=action,
             transition=transition,
-            terminal=bool(result.get("terminated")) if isinstance(result, dict) else None,
+            terminal=bool(result.get("terminated") or result.get("truncated"))
+            if isinstance(result, dict)
+            else None,
             reward=result.get("reward") if isinstance(result, dict) else None,
         )
         return result

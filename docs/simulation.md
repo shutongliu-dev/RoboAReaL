@@ -82,6 +82,48 @@ agent:
       standby: {gpu: 5}
 ```
 
+## Isaac Lab and RoboTwin
+
+Use these workers with the [command agent](integration.md). Keep each SDK in its own Python 3.11+ environment. The trainer needs neither SDK. Start with one worker per GPU, without snapshot recovery or transition caching.
+
+Merge this block into your training job. Replace the agent command and paths with your own. `workers[].root` is the directory containing the `roboareal` package on the worker host.
+
+```yaml
+render_gpus: [2]
+options: {workers_per_gpu: 1}
+agent:
+  command: [python, -m, lab.agent]
+  setup: roboareal.simulation.robot:setup
+  reward: roboareal.simulation.robot:reward
+  environment: roboareal.simulation.isaaclab:IsaacLab
+  tasks: [{task: Isaac-Cartpole-Direct-v0, seed: 7}]
+  workers:
+    - {python: /opt/isaaclab/bin/python, root: /srv/RoboAReaL, timeout: 300}
+```
+
+Call `observe_robot` with `{}` to read the cached observation. Send `step_robot` a matrix of 1–32 actions, for example `{"actions": [[0.1], [-0.1]]}` for Cartpole. Each row must have `action_dim` numbers. A chunk stops at termination or timeout. The result includes the chunk reward, cumulative `episode_return`, step count, `terminated` and `truncated`. The trainer uses the cumulative return. Images travel as named JPEGs through the gateway.
+
+**Isaac Lab** uses one GPU world per process. Choose one registered task with a flat continuous action space per job. A trusted `module:Task-ID` imports a custom registration after Kit starts. Install task assets on the worker. Set `ISAACLAB_EXPERIENCE` in the worker environment if Kit needs a custom experience file. Only the policy observation is exported. For vision, set `enable_cameras: true` in the task and expose HWC uint8 RGB or RGBA tensors with Pillow installed. Isaac Lab resets finished worlds inside `step`, so terminal replies omit the next world's observation.
+
+**RoboTwin 2.0** needs a checkout with assets, its simulator dependencies, PyYAML and Pillow. Replace the last three agent fields above with the following.
+
+```yaml
+  environment: roboareal.simulation.robotwin:RoboTwin
+  tasks: [{task: adjust_bottle, seed: 0, profile: demo_clean, cameras: [head_camera]}]
+  workers:
+    - {python: /srv/bin/twin-python, root: /srv/RoboAReaL, timeout: 300}
+```
+
+RoboTwin resolves assets relative to its checkout. Make `/srv/bin/twin-python` an executable wrapper like this one.
+
+```sh
+#!/bin/sh
+cd /srv/RoboTwin || exit 1
+exec /opt/robotwin/bin/python "$@"
+```
+
+Send absolute joint and gripper targets in the order returned by `qpos`. The worker reads cameras once after each chunk. Choose `head_camera`, `left_camera`, `right_camera` or `cameras: []` for joint state only. A successful task earns 1. A step-limit timeout earns 0. Use validated seeds for the selected task and profile. Failed resets surface as errors so the worker never substitutes another seed.
+
 ## Recovery
 
 If a reply is lost after a motion, the worker retires. A fresh worker restores a snapshot and checks replies while replaying accepted actions. It executes the uncertain action only after the checks pass. The agent and policy stay in their original session.

@@ -81,6 +81,6 @@ python -m recipes.libero.native_study runs/pair --status
 | 任务 | 入口 |
 | --- | --- |
 | 接入工具 | [REST 和 MCP](docs/integration.md#rest-and-mcp) · [脚本智能体、Qwen Code 和 Uni-Robot-Agent](examples/blackbox_agent/README.md) |
-| 运行仿真 | [CPU 上的 ManiSkill](docs/simulation.md#maniskill) · [LIBERO 回放](docs/simulation.md#libero-replay) |
+| 运行仿真 | [CPU 上的 ManiSkill](docs/simulation.md#maniskill) · [LIBERO 回放](docs/simulation.md#libero-replay) · [Isaac Lab / RoboTwin](docs/simulation.md#isaac-lab-and-robotwin) |
 | 检查训练 | [时间线](docs/training.md#profiling) · [评测](docs/training.md#evaluation) · [检查点](docs/training.md#checkpoints) |
 | 扩展框架 | [开发指南](docs/development.md) · [参与贡献](.github/CONTRIBUTING.md) · [安全反馈](.github/SECURITY.md) |

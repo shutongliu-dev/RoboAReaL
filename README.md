@@ -81,6 +81,6 @@ Choose a [single GPU](configs/cluster/libero-1gpu.yaml) or [two](configs/cluster
 | Task | Start here |
 | --- | --- |
 | Connect tools | [REST and MCP](docs/integration.md#rest-and-mcp) · [Scripted agent, Qwen Code and Uni-Robot-Agent](examples/blackbox_agent/README.md) |
-| Run a simulation | [ManiSkill on CPU](docs/simulation.md#maniskill) · [LIBERO replay](docs/simulation.md#libero-replay) |
+| Run a simulation | [ManiSkill on CPU](docs/simulation.md#maniskill) · [LIBERO replay](docs/simulation.md#libero-replay) · [Isaac Lab / RoboTwin](docs/simulation.md#isaac-lab-and-robotwin) |
 | Inspect training | [Timeline](docs/training.md#profiling) · [Evaluation](docs/training.md#evaluation) · [Checkpoints](docs/training.md#checkpoints) |
 | Extend RoboAReaL | [Developer guide](docs/development.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) |

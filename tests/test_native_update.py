@@ -60,7 +60,7 @@ class ParityTests(unittest.TestCase):
 
 
 def exercise_recovery(actor, mesh, root):
-    """Two ranks resume the same next AdamW step from compact and stock DCP."""
+    """Resume the same next AdamW step from compact and stock DCP."""
     import torch
     from torch.distributed.checkpoint import FileSystemReader
     from torch.distributed.fsdp import fully_shard
@@ -86,7 +86,7 @@ def exercise_recovery(actor, mesh, root):
 
     def advance(index):
         actor.optimizer.zero_grad()
-        actor.model(torch.tensor([index, 2, 3])).square().sum().backward()
+        actor.model(torch.tensor([index, 2, 3], device=actor.device)).square().sum().backward()
         actor.optimizer.step()
         actor.model.count.add_(1)
         return actor.model.adapter.weight.full_tensor().detach().clone()
@@ -194,7 +194,7 @@ def exercise_frozen_lora(rank, mesh, config, root):
     torch.testing.assert_close(independent, steps(True, packed=True), rtol=1e-5, atol=1e-6)
 
 
-def exercise_actor(rank, world_size, folder, method):
+def exercise_actor(rank, world_size, folder, method, *, cuda=False):
     import torch
     import torch.distributed as dist
     from torch.distributed.device_mesh import init_device_mesh
@@ -211,20 +211,26 @@ def exercise_actor(rank, world_size, folder, method):
     class TinyPolicy(torch.nn.Module):
         def __init__(self):
             super().__init__()
-            self.head = torch.nn.Embedding(8, 8)
+            self.head = torch.nn.Embedding(16, 8)
             torch.nn.init.zeros_(self.head.weight)
 
         def forward(self, input_ids, logits_to_keep, **kwargs):
             return Output(logits=self.head(input_ids.reshape(-1)[logits_to_keep]).unsqueeze(0))
 
     root = Path(folder)
-    dist.init_process_group(
-        "gloo",
-        init_method=(root / "store").as_uri(),
-        rank=rank,
-        world_size=world_size,
-        timeout=timedelta(seconds=80),
-    )
+    if cuda:
+        from roboareal.trainer.distributed import init_actor_collectives
+
+        torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
+        init_actor_collectives(dist, timedelta(minutes=5))
+    else:
+        dist.init_process_group(
+            "gloo",
+            init_method=(root / "store").as_uri(),
+            rank=rank,
+            world_size=world_size,
+            timeout=timedelta(seconds=80),
+        )
     try:
         cfg = Path(__file__).resolve().parents[1] / "configs/cluster/libero-6gpu.yaml"
         reuse = method != "recompute"
@@ -233,11 +239,12 @@ def exercise_actor(rank, world_size, folder, method):
         assert actor.config.should_compute_prox_logp() is not reuse
         actor._initialized = True
         actor.rank = actor.dp_rank = rank
-        actor._cpu_group = actor.dp_group = dist.group.WORLD
+        actor.dp_group = dist.group.WORLD
+        actor._cpu_group = dist.new_group(backend="gloo") if cuda else dist.group.WORLD
         actor.logger = logging.getLogger(__name__)
-        actor.device = torch.device("cpu")
+        actor.device = torch.device("cuda", torch.cuda.current_device()) if cuda else torch.device("cpu")
         actor.parallel_helper = SimpleNamespace(sp_size=1, tp_size=1, dp_size=world_size)
-        mesh = init_device_mesh("cpu", (world_size, 1), mesh_dim_names=("dp_sp", "tp"))
+        mesh = init_device_mesh(actor.device.type, (world_size, 1), mesh_dim_names=("dp_sp", "tp"))
         actor.world_mesh = mesh
         actor.model = fully_shard(TinyPolicy(), mesh=mesh["dp_sp"], reshard_after_forward=True)
         actor.optimizer = torch.optim.SGD(actor.model.parameters(), lr=0.1)
@@ -245,8 +252,10 @@ def exercise_actor(rank, world_size, folder, method):
 
         for version in range(3 if reuse else 2):
             actor.set_version(version)
-            lengths = [1, 2] if rank == 0 else [1, 2, 3]
+            lengths = [1, 2] if rank < world_size // 2 else [1, 2, 3]
             group = toy_group(lengths, [1, len(lengths) - 1], [0.0, 1.0], revision=version)
+            if cuda:
+                group = {k: v.to(actor.device) if torch.is_tensor(v) else v for k, v in group.items()}
             group["input_ids"][0, 2] = 7
             group["robot_dispatch"] = [
                 dict(id=f"{rank + world_size * version:032x}", revision=version)
@@ -256,8 +265,8 @@ def exercise_actor(rank, world_size, folder, method):
             if not reuse:
                 group["prox_logp"] = logp
             group["logprobs"] = logp.reshape_as(group["loss_mask"]).roll(1, -1)
-            if version == 2 and rank == 1:
-                # Only one rank disagrees with the learner. Neither may step.
+            if version == 2 and rank == world_size - 1:
+                # One bad shard must prevent every optimizer from stepping.
                 group["logprobs"] += 0.3
             data = actor.compute_advantages([group], max_lag=1, ledger=root / "learner.jsonl")
             before = actor.model.head.weight.full_tensor().detach().clone()
@@ -265,7 +274,7 @@ def exercise_actor(rank, world_size, folder, method):
                 try:
                     actor.ppo_update(data)
                 except ValueError as exc:
-                    assert ("parity" if rank == 1 else "Another actor rank") in str(exc)
+                    assert ("parity" if rank == world_size - 1 else "Another actor rank") in str(exc)
                 else:
                     raise AssertionError("Bad behavior probabilities reached the optimizer")
                 torch.testing.assert_close(actor.model.head.weight.full_tensor(), before, rtol=0, atol=0)
@@ -275,7 +284,7 @@ def exercise_actor(rank, world_size, folder, method):
             after = actor.model.head.weight.full_tensor().detach()
             if rank == 0:
                 torch.save(after, root / f"weights-{version}.pt")
-            # Independent dense objective over all four episodes. At the behavior
+            # Each half of the mesh repeats one pair of episodes. At the behavior
             # policy the PPO ratio is one. The winning episodes use 2 and 5
             # supervised tokens respectively, the latter split across two calls.
             dense = before.requires_grad_()
@@ -287,8 +296,9 @@ def exercise_actor(rank, world_size, folder, method):
             torch.testing.assert_close(after, before - 0.1 * grad, rtol=1e-5, atol=1e-6)
         if rank == 0:
             actor.ledger.close()
-        if not reuse:
+        if cuda or not reuse:
             exercise_recovery(actor, mesh["dp_sp"], root)
+        if not reuse:
             exercise_frozen_lora(rank, mesh, actor.config, root)
             from roboareal.trainer.logprob_parity import TrainingLogprobs
 
@@ -306,12 +316,38 @@ def exercise_actor(rank, world_size, folder, method):
         dist.destroy_process_group()
 
 
-@unittest.skipUnless(os.getenv("ROBOAREAL_TEST_PROCESSOR"), "requires AReaL and the Qwen processor")
 class NativeUpdateTests(unittest.TestCase):
+    def check_updates(self, root, world):
+        from roboareal.rollout.ledger import read_ledger
+
+        events, damage = read_ledger(root / "learner.jsonl")
+        self.assertFalse(any(damage.values()))
+        self.assertEqual([e["kind"] for e in events], ["open", "step", "step"])
+        half = world // 2
+        for revision, step in enumerate(events[1:], 1):
+            self.assertTrue(step["applied"])
+            self.assertEqual(step["revision"], revision)
+            self.assertEqual(step["rank_tokens"], [3] * half + [6] * half)
+            self.assertEqual(step["logp_error"], [0.0, 0.0])
+            self.assertGreater(step["grad_norm"], 0.0)
+            self.assertEqual(
+                [(g["rank"], g["calls"], g["input_tokens"]) for g in step["groups"]],
+                [(r, 2, 7) if r < half else (r, 3, 12) for r in range(world)],
+            )
+
+    @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_MESH"), "requires a torchrun GPU job")
+    def test_native_actor(self):
+        rank, world = int(os.environ["RANK"]), int(os.environ["WORLD_SIZE"])
+        self.assertEqual(world % 2, 0, "The dense reference needs two equal halves")
+        root = Path(os.environ["ROBOAREAL_TEST_MESH"])
+        exercise_actor(rank, world, root, "reuse_train_logp", cuda=True)
+        if rank == 0:
+            self.check_updates(root, world)
+
+    @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_PROCESSOR"), "requires AReaL and the Qwen processor")
     def test_two_sharded_updates(self):
         import torch
         import torch.multiprocessing as mp
-        from roboareal.rollout.ledger import read_ledger
 
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -327,19 +363,7 @@ class NativeUpdateTests(unittest.TestCase):
                 root = Path(tmp) / name
                 root.mkdir()
                 mp.spawn(exercise_actor, args=(2, str(root), name), nprocs=2)
-                events, damage = read_ledger(root / "learner.jsonl")
-                self.assertFalse(any(damage.values()))
-                self.assertEqual([e["kind"] for e in events], ["open", "step", "step"])
-                self.assertEqual([e["revision"] for e in events[1:]], [1, 2])
-                for step in events[1:]:
-                    self.assertTrue(step["applied"])
-                    self.assertEqual(step["logp_error"], [0.0, 0.0])
-                    self.assertEqual(step["rank_tokens"], [3, 6])
-                    self.assertEqual(
-                        [(g["rank"], g["calls"], g["input_tokens"]) for g in step["groups"]],
-                        [(0, 2, 7), (1, 3, 12)],
-                    )
-                    self.assertGreater(step["grad_norm"], 0.0)
+                self.check_updates(root, 2)
             for version in range(2):
                 weights = [
                     torch.load(Path(tmp) / name / f"weights-{version}.pt", weights_only=True)

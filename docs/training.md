@@ -126,6 +126,20 @@ The probe runs fresh SGLang processes sequentially with deterministic inference,
 
 ### Multiple hosts
 
+To check the learner first, run this from the checkout on both hosts. Use the same fresh shared directory, a local Qwen3.5 processor directory at `MODEL`, and a reachable `MASTER_ADDR` and free `MASTER_PORT`. Set `NODE_RANK` to 0 or 1.
+
+```bash
+export PYTHONPATH="$PWD:$PWD/tests:$PYTHONPATH" TORCH_COMPILE_DISABLE=1
+export AREAL_ROOT=/shared/robo-experiments MODEL=/models/Qwen3.5-4B
+export ROBOAREAL_TEST_MESH="$AREAL_ROOT/mesh-01"
+mkdir -p "$ROBOAREAL_TEST_MESH"
+torchrun --nnodes=2 --nproc-per-node=8 --node-rank="$NODE_RANK" \
+  --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+  -m unittest -v test_native_update.NativeUpdateTests.test_native_actor
+```
+
+The test uses a tiny FSDP policy and unequal episode lengths. It compares two RobotActor updates with a dense calculation, rejects a bad log probability on one rank across the whole group, and checks that full and compact checkpoints reproduce the next AdamW step. It needs no simulator, Ray cluster or inference server.
+
 Mount the checkout, model, data and writable storage at identical paths. Set the agent and simulator variables on all workers. Check `ray status`, NCCL and inter-node networking before launching one controller. The [Ray configuration](../configs/cluster/libero.yaml) targets two 8-GPU nodes. Preview placement before removing `--dry-run`.
 
 ```bash

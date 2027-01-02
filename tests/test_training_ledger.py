@@ -83,7 +83,7 @@ class SimulatedTrial:
         self.write(self.worker, "group", **tally.record(policy, revision))
         return self.next, revision
 
-    def take(self, version, groups, expired=()):
+    def take(self, version, groups, expired=(), **fields):
         started = self.now
         self.write(
             self.controller,
@@ -94,6 +94,7 @@ class SimulatedTrial:
             held=0,
             groups=[(token(i), r) for i, r in groups],
             expired=[(token(i), r) for i, r in expired],
+            **fields,
         )
 
     def step(self, version, groups, applied=True):
@@ -107,7 +108,7 @@ class SimulatedTrial:
             groups=[dict(dispatch=token(i), revision=r, episodes=self.samples, tokens=10) for i, r in groups],
         )
 
-    def publish(self, revision, salt=0):
+    def publish(self, revision, salt=0, *, queue=None, **fields):
         started = self.now
         self.weights[revision] = f"{revision + salt:064x}"
         self.write(
@@ -117,7 +118,8 @@ class SimulatedTrial:
             revision=revision,
             started_ns=started,
             weight_sha256=f"{revision + salt:064x}",
-            queue=dict(accepted=2, rejected=0, running=1),
+            queue=queue or dict(accepted=2, rejected=0, running=1),
+            **fields,
         )
 
     def update(self, version, lag=0, salt=0):
@@ -248,6 +250,42 @@ class TrainingReportTests(unittest.TestCase):
         report = training_report(self.root)
         json.dumps(report, allow_nan=False)
         return report
+
+    def test_rollout_progress_uses_only_controller_counters(self):
+        t = self.trial
+        t.launch()
+        t.update(0)
+        self.assertNotIn("rollout_completions", self.report())
+        for version, start, mid, end in [(1, 4, 7, 8), (2, 9, 9, 11)]:
+            groups = [t.settle(version) for _ in range(t.batch)]
+            t.take(version, groups, completed_groups=start)
+            t.step(version, groups)
+            t.publish(
+                version + 1,
+                completed_before_publish=mid,
+                queue=dict(accepted=end - 2, rejected=2, running=4),
+            )
+        t.finish()
+        report = self.report()
+        self.assertTrue(report["verified"])
+        self.assertEqual(
+            report["rollout_completions"],
+            dict(
+                measured_updates=2, updates_with_completions_during_train=1, during_train=3, during_publish=3
+            ),
+        )
+
+    def test_counting_rejects_a_reset_in_the_middle_of_an_update(self):
+        t = self.trial
+        t.launch()
+        groups = [t.settle(0) for _ in range(t.batch)]
+        t.take(0, groups, completed_groups=3)
+        t.step(0, groups)
+        t.publish(1, completed_before_publish=2)
+        t.finish()
+        report = self.report()
+        self.assertEqual(report["problems"], {"rollout_counter_regressed": 1})
+        self.assertNotIn("rollout_completions", report)
 
     def test_mixed_policies_rejections_and_expiry(self):
         t = self.trial

@@ -20,6 +20,26 @@ CONFIG = Path(__file__).resolve().parents[1] / "configs/cluster/libero-robot.jso
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_libero_agent_subset_uses_the_same_integrated_arm(self):
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.dict(os.environ, LIBERO_DATA=root, LIBERO_PYTHON=sys.executable),
+        ):
+            path = Path(root) / "robot.json"
+            spec = json.loads(CONFIG.read_text())
+            path.write_text(json.dumps(dict(spec, agents=["qwen-code"])))
+            robot = load_robot(path)
+            validate_robot(robot)
+            default = load_robot(CONFIG)
+            adapter = default["options"]["adapter_options"]
+            self.assertEqual(adapter["agents"], ["ura", "qwen-code"])
+            adapter["agents"] = ["qwen-code"]
+            self.assertEqual(robot, default)
+            for invalid in ([], "ura", ["unknown"]):
+                path.write_text(json.dumps(dict(spec, agents=invalid)))
+                with self.assertRaisesRegex(ValueError, "LIBERO agents"):
+                    load_robot(path)
+
     def test_cluster_uses_integrated_study_arm(self):
         from recipes.libero.execution import Execution
         from recipes.libero.execution_study import job_templates
@@ -405,6 +425,7 @@ class ActorTests(unittest.TestCase):
         self.assertEqual((stats.accepted, stats.rejected, stats.running), (count - 1, 1, 0))
         self.assertEqual([len(e["expired"]) for e in events[1:]], [0, 1, 0])
         self.assertEqual([e["held"] for e in events[1:]], [0, 1, 1])
+        self.assertEqual([e["completed_groups"] for e in events[1:]], [2, 6, 8])
 
     def test_publication_is_recorded_after_replicas_load_it(self):
         from areal import PPOTrainer
@@ -433,6 +454,7 @@ class ActorTests(unittest.TestCase):
                 (event["kind"], event["revision"], event["weight_sha256"]), ("published", 1, "b" * 64)
             )
             self.assertEqual(event["queue"], dict(accepted=2, rejected=1, running=3))
+            self.assertEqual(event["completed_before_publish"], 3)
 
     def test_exported_adapters_outlive_the_transport_directory(self):
         import shutil

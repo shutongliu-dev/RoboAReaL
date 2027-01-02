@@ -43,7 +43,13 @@ def load_robot(path):
     stop = robot.pop("stop_ura_on_terminal", False)
     if type(stop) is not bool:
         raise ValueError("stop_ura_on_terminal must be a boolean")
-    robot["options"]["adapter_options"]["stop_ura_on_terminal"] = stop
+    adapter = robot["options"]["adapter_options"]
+    adapter["stop_ura_on_terminal"] = stop
+    if "agents" in robot:
+        agents = robot.pop("agents")
+        if not isinstance(agents, list) or not agents or any(a not in ("ura", "qwen-code") for a in agents):
+            raise ValueError("Select LIBERO agents from ura and qwen-code")
+        adapter["agents"] = agents
     return robot
 
 

@@ -409,6 +409,12 @@ class RobotActor(ResponseLogits, FSDPPPOActor):
         return stats
 
 
+def _completed_groups(rollout):
+    # A late rejection moves a group from accepted to rejected without completing it twice.
+    stats = rollout.staleness_manager.get_stats()
+    return stats.accepted + stats.rejected
+
+
 class RobotController(PPOActorController):
     """Account for groups between AReaL's ready queue and the actor ranks."""
 
@@ -444,6 +450,7 @@ class RobotController(PPOActorController):
             version=version,
             started_ns=started,
             held=len(self.ready.held),
+            completed_groups=_completed_groups(self.rollout),
             groups=list(map(group_ticket, batch)),
             expired=expired,
         )
@@ -501,12 +508,14 @@ class RobotTrainer(PPOTrainer):
 
     def _update_weights_and_publish_version(self, meta, new_version):
         started = time.time_ns()
+        completed = _completed_groups(self.rollout)
         result = super()._update_weights_and_publish_version(meta, new_version)
         # Reached only after every inference replica loaded the revision.
         stats = self.rollout.staleness_manager.get_stats()
         self.ledger.append(
             "published",
             started_ns=started,
+            completed_before_publish=completed,
             **read_adapter_record(self.weight_update_meta.path, new_version),
             queue=dict(accepted=stats.accepted, rejected=stats.rejected, running=stats.running),
         )

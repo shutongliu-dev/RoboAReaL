@@ -50,6 +50,7 @@ class Update:
     # Optional on older ledgers. These counts exclude padding for rank synchronization.
     work: dict[str, dict] | None = None
     logp_error: tuple[float, float] | None = None
+    completions: tuple[int, int] | None = None
 
 
 @dataclass
@@ -197,8 +198,18 @@ def _launch(events: list[dict], steps: dict[int, dict], trial: Trial) -> list[Up
             except ValueError:
                 trial.problems["invalid_learner_workload"] += 1
                 work = None
+            # All three snapshots come from the controller, even on different learner and rollout hosts.
+            completions = None
+            if "completed_groups" in taken and "completed_before_publish" in event:
+                start, mid = taken["completed_groups"], event["completed_before_publish"]
+                end = event["queue"]["accepted"] + event["queue"]["rejected"]
+                if 0 <= start <= mid <= end:
+                    completions = mid - start, end - mid
+                else:
+                    trial.problems["rollout_counter_regressed"] += 1
             updates.append(
                 Update(
+                    completions=completions,
                     work=work,
                     logp_error=_logp_error(step, trial),
                     revision=event["revision"],
@@ -381,6 +392,14 @@ def summarize_trial(trial: Trial | None) -> dict | None:
         return report
     if workload := _workload(updates):
         report["workload"] = workload
+    measured = [u.completions for u in updates if u.completions is not None]
+    if measured:
+        report["rollout_completions"] = dict(
+            measured_updates=len(measured),
+            updates_with_completions_during_train=sum(train > 0 for train, _ in measured),
+            during_train=sum(train for train, _ in measured),
+            during_publish=sum(publish for _, publish in measured),
+        )
     current = [u for u in updates if 0 in u.lags]
     if current and all(u.logp_error is not None for u in current):
         report["logp_error"] = dict(

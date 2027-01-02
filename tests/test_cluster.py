@@ -101,6 +101,22 @@ assert os.environ["ROBOAREAL_GATEWAY_TOKEN"] != os.environ["OPENAI_API_KEY"]
         self.assertFalse(list(Path(self.output).rglob("episode.json")))
 
 
+class RayWorkerTests(unittest.TestCase):
+    def test_ray_preserves_explicit_worker_indices_under_srun(self):
+        from types import SimpleNamespace
+
+        cmd = "python3 -m areal.infra.rpc.rpc_server"
+        worker = SimpleNamespace(cmd=cmd)
+        custom = SimpleNamespace(cmd="launch-worker")
+        role = SimpleNamespace(scheduling_spec=[worker, custom])
+        config = SimpleNamespace(scheduler=SimpleNamespace(type="slurm"), actor=role, rollout=role)
+        for scheduler in ("slurm", "local", "ray"):
+            config.scheduler.type = scheduler
+            driver._configure_ray_workers(config)
+            self.assertEqual(worker.cmd, f"env -u SLURM_PROCID {cmd}" if scheduler == "ray" else cmd)
+            self.assertEqual(custom.cmd, "launch-worker")
+
+
 @unittest.skipUnless(os.getenv("ROBOAREAL_TEST_PROCESSOR"), "requires AReaL 2.1.1 and local processor")
 class NativeTests(unittest.TestCase):
     def test_local_one_gpu_counts_a_shared_device_once_and_checks_offload(self):

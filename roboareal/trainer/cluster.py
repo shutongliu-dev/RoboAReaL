@@ -329,6 +329,17 @@ def train(config, robot):
             ledger.close()
 
 
+def _configure_ray_workers(config):
+    if config.scheduler.type != "ray":
+        return
+    # Under srun, every child of a Ray node inherits the same Slurm task ID.
+    # AReaL 2.1.1 would use it instead of Ray's explicit --worker-index.
+    for role in (config.actor, config.rollout):
+        for spec in role.scheduling_spec:
+            if spec.cmd in ("python3 -m areal.infra.rpc.rpc_server", "python -m areal.infra.rpc.rpc_server"):
+                spec.cmd = f"env -u SLURM_PROCID {spec.cmd}"
+
+
 def _train(config, robot, root, ledger, learner_path):
     from areal import PPOTrainer
     from areal.infra.utils.http import DEFAULT_ADMIN_API_KEY
@@ -336,6 +347,7 @@ def _train(config, robot, root, ledger, learner_path):
 
     from .sglang import configure_server
 
+    _configure_ray_workers(config)
     configure_server(config)
     # One shared credential per launch, before AReaL forks the proxy workers.
     agent = config.rollout.agent

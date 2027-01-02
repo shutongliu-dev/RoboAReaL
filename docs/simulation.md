@@ -163,6 +163,8 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 "$LIBERO_PYTHON" -m recipes.libero.native.check
 ```
 
+If fused OSC rejects its first feedback sample, check which BLAS kernels NumPy and SciPy selected with `OPENBLAS_VERBOSE=2`. Different kernels can round the same matrix product differently. Set `OPENBLAS_CORETYPE` to a kernel supported by both libraries and all simulator CPUs, then repeat the comparison on each host. Keep the byte-for-byte check enabled.
+
 Preview job definitions from a checkout without simulator dependencies or recorded decisions.
 
 ```bash

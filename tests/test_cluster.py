@@ -283,6 +283,10 @@ class NativeTests(unittest.TestCase):
 
         local = record("libero-6gpu.yaml", "trial_name=a")
         ray = record("libero.yaml", "trial_name=b", "sglang.mem_fraction_static=0.5")
+        self.assertEqual(ray["deployment"]["allocated_gpus"], 4)
+        resized = record("libero.yaml", "cluster.n_gpus_per_node=4")
+        self.assertEqual(resized["deployment"]["allocated_gpus"], 8)
+        self.assertEqual(resized["experiment_sha256"], ray["experiment_sha256"])
         self.assertEqual(differences(local["experiment"], ray["experiment"]), [])
         self.assertEqual(local["experiment_sha256"], ray["experiment_sha256"])
         self.assertNotEqual(local["deployment"], ray["deployment"])
@@ -477,6 +481,7 @@ class NativeTests(unittest.TestCase):
                     "--config",
                     str(config),
                     "cluster.n_nodes=16",
+                    "cluster.n_gpus_per_node=8",
                     "actor.backend=fsdp:d32",
                     "rollout.backend=sglang:d96",
                     "train_dataset.batch_size=64",
@@ -503,6 +508,7 @@ class NativeTests(unittest.TestCase):
                     "--config",
                     str(config),
                     "cluster.n_nodes=16",
+                    "cluster.n_gpus_per_node=8",
                     "actor.backend=fsdp:d32",
                     "rollout.backend=sglang:d96",
                     "train_dataset.batch_size=64",

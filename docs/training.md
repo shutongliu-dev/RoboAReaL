@@ -129,29 +129,29 @@ The probe runs fresh SGLang processes sequentially with deterministic inference,
 
 ### Multiple hosts
 
-To check the learner first, run this from the checkout on both hosts. Use the same fresh shared directory, a local Qwen3.5 processor directory at `MODEL`, and a reachable `MASTER_ADDR` and free `MASTER_PORT`. Set `NODE_RANK` to 0 or 1.
+To check the learner, run this on each host. Set `NNODES`, `GPUS_PER_NODE` and the zero-based `NODE_RANK` for your allocation. The test needs an even total number of ranks. Use a fresh shared directory, a local Qwen3.5 processor at `MODEL`, and the same reachable `MASTER_ADDR` and free `MASTER_PORT` on all hosts.
 
 ```bash
 export PYTHONPATH="$PWD:$PWD/tests:$PYTHONPATH" TORCH_COMPILE_DISABLE=1
 export AREAL_ROOT=/shared/robo-experiments MODEL=/models/Qwen3.5-4B
 export ROBOAREAL_TEST_MESH="$AREAL_ROOT/mesh-01"
 mkdir -p "$ROBOAREAL_TEST_MESH"
-torchrun --nnodes=2 --nproc-per-node=8 --node-rank="$NODE_RANK" \
+torchrun --nnodes="$NNODES" --nproc-per-node="$GPUS_PER_NODE" --node-rank="$NODE_RANK" \
   --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
   -m unittest -v test_native_update.NativeUpdateTests.test_native_actor
 ```
 
 The test uses a tiny FSDP policy and unequal episode lengths. It compares two RobotActor updates with a dense calculation, rejects a bad log probability on one rank across the whole group, and checks that full and compact checkpoints reproduce the next AdamW step. It needs no simulator, Ray cluster or inference server.
 
-Mount the checkout, model and data at identical paths. Share `AREAL_ROOT` across both hosts so SGLang can read each published LoRA adapter. Set the agent and simulator variables on all workers. Check `ray status` before launching one controller. The [Ray configuration](../configs/cluster/libero.yaml) places eight workers per host. With AReaL 2.1.1 defaults, each host needs at least 64 logical CPUs and 256 GiB of memory available to Ray. Preview placement before removing `--dry-run`.
+Mount the checkout, model and data at identical paths. Share `AREAL_ROOT` so SGLang can read each published LoRA adapter. Set the agent and simulator variables on all workers. Check `ray status` before launching one controller. The [Ray example](../configs/cluster/libero.yaml) uses one host per role and defaults to two GPUs per host. Set `cluster.n_gpus_per_node` to size both roles together. Each worker requests one GPU, eight logical CPUs and 32 GiB of memory. Preview placement before starting training.
 
 ```bash
 export AREAL_ROOT=/shared/robo-experiments
 mkdir -p "$AREAL_ROOT/names"
-roboareal cluster --config configs/cluster/libero.yaml --dry-run trial_name=scale16 +total_train_steps=3
-# After checking the plan and preflight results on both nodes:
-roboareal cluster --config configs/cluster/libero.yaml trial_name=scale16 +total_train_steps=3
-roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/scale16" --require-updates 3
+roboareal cluster --config configs/cluster/libero.yaml --dry-run trial_name=smoke +total_train_steps=3
+# After checking the plan and preflight results on each host:
+roboareal cluster --config configs/cluster/libero.yaml trial_name=smoke +total_train_steps=3
+roboareal cluster-report "$AREAL_ROOT/robot/robo_libero/smoke" --require-updates 3
 ```
 
 See [measured coverage](benchmarks.md#native-areal) before sizing a cluster.

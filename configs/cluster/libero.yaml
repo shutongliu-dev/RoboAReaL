@@ -6,7 +6,7 @@ total_train_epochs: 1
 tokenizer_path: ${actor.path}
 cluster:
   n_nodes: 2
-  n_gpus_per_node: 8
+  n_gpus_per_node: 2
   fileroot: ${oc.env:AREAL_ROOT}
   name_resolve:
     type: nfs
@@ -33,7 +33,7 @@ gconfig:
   reward_normalization: false
 
 rollout:
-  backend: sglang:d8
+  backend: sglang:d${cluster.n_gpus_per_node}
   experiment_name: ${experiment_name}
   trial_name: ${trial_name}
   tokenizer_path: ${tokenizer_path}
@@ -60,7 +60,7 @@ rollout:
     engine_max_tokens: 24576
 
 actor:
-  backend: fsdp:d8
+  backend: fsdp:d${cluster.n_gpus_per_node}
   experiment_name: ${experiment_name}
   trial_name: ${trial_name}
   path: ${oc.env:MODEL}
